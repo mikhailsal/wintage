@@ -1,0 +1,81 @@
+# wintage
+
+**Windows + vintage.** A test bench for vintage software: old operating systems and old
+browsers run in emulators, and scripts, automated tests and AI agents drive them.
+
+## Why
+
+Some software has to keep working on computers from the 1990s and early 2000s:
+
+- **Retro websites.** starcraft.7x.ru is a "living museum" and must open in Internet
+  Explorer 5 and Netscape 4. To be sure, you look at the pages in those browsers, not at
+  guesses about them.
+- **Vintage development.** Programs for DOS and Windows 9x are written and tested today. They
+  need a machine to run on, and that machine should be scriptable like a CI runner.
+- **AI agents at old computers.** An agent sees the screen (as text where possible), types,
+  clicks, and checks the result, with one tool call per step.
+
+wintage is the shared base for all of them. It knows nothing about any one project.
+Projects use it through its command line, its Python library or its MCP server, and keep
+their own tests.
+
+## Principles
+
+1. **Machines are code.** A machine is a definition in git (`machines/*.toml`), plus media the
+   owner supplies (`local.toml`, not in git), plus a disk built by a documented, later scripted,
+   installation. Anyone with the media can rebuild it.
+2. **Installation media never go into git.** Operating systems and programs are the owner's
+   licensed copies. The repository holds definitions, scripts and notes only.
+3. **Text first.** A text screen is read straight from video memory (no guest cooperation,
+   exact characters, cursor and colours). Browsers report script errors as text through a
+   proxy. Pixels are for what has no text.
+4. **Tests never change a base machine.** A test starts from a saved state on a throwaway
+   layer and is gone afterwards. An installed system is built once and reused.
+5. **One observation per call.** For an agent, a screenshot or a text screen is one tool call,
+   and so is each key press or click.
+6. **Precise input.** The keyboard comes first. For the mouse: absolute pointing where the
+   guest supports it, and calibrated relative moves where it does not.
+7. **Several emulators, one interface.** QEMU first. VMware (through VNC and its parallel-port
+   file) and others later, behind the same commands.
+
+## What works now
+
+- Machine definitions with strict validation (`machines/bios-only.toml`, `machines/win98se.toml`).
+- QEMU started daemonized per machine, with its state in `var/<machine>/`: disk, QMP socket,
+  pid file, LPT1 file.
+- The `wintage` command: `machines`, `up`, `down`, `status`, `text` (the text screen from video
+  memory, in the machine's DOS code page), `shot` (PNG), `key`, `type`, `wait` (for a regular
+  expression on the screen), `save`/`load` (the whole machine state).
+- A QMP client, a text-screen decoder and a PPM-to-PNG converter, standard library only.
+- A vnc-controller MCP server for Claude Code: copy `.mcp.example.json` to `.mcp.json`
+  (gitignored) and set the paths. It looks at 127.0.0.1:5900, which is where the `win98se`
+  machine shows its screen.
+- Quality gates: ruff (all rules), mypy --strict, shellcheck, size limits, unit tests. The
+  pre-push hook and CI run the same script. Emulator tests on the `bios-only` machine run
+  locally and in CI.
+
+What comes next is in [TODOS.md](TODOS.md); the design is in
+[docs/architecture.md](docs/architecture.md).
+
+## Quick start
+
+```sh
+make sync                      # Python 3.12 environment with the dev tools (uv)
+make install-hooks             # pre-push hook: the same gates as CI
+make check                     # all gates
+make test-integration          # boots the bios-only machine in QEMU
+
+uv run wintage machines
+uv run wintage up bios-only
+uv run wintage wait bios-only "Press ESC"
+uv run wintage key bios-only esc
+uv run wintage text bios-only
+uv run wintage shot bios-only /tmp/menu.png
+uv run wintage down bios-only
+```
+
+Windows 98 SE: copy `local.example.toml` to `local.toml`, set the path to the CD image, then
+follow [docs/win98se-install.md](docs/win98se-install.md).
+
+Needs: Linux, `qemu-system-i386` and `qemu-img` (QEMU 6.2 or later), uv, shellcheck.
+Without `/dev/kvm` QEMU emulates the CPU in software, and Windows 9x prefers that anyway.

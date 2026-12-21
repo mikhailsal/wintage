@@ -1,0 +1,189 @@
+# TODOS
+
+Follow-ups we noticed and have not done yet. Format: `~/.claude/skills/gstack/review/TODOS-format.md`.
+Priorities: P0 blocks the next release, P1 this cycle, P2 when P0/P1 are clear, P3 nice to have,
+P4 someday.
+
+## Machines
+
+### Unattended Windows 98 install
+
+**What:** `wintage build win98se`: rebuild the installed disk from the CD with no human (msbatch.inf answers, the product key from `local.toml`, `wait`/`key` steps for what msbatch cannot answer).
+
+**Why:** A base disk anyone can rebuild is the point of "machines are code"; a hand-made disk is a pet.
+
+**Context:** Windows 98 setup reads `msbatch.inf` (`setup msbatch.inf`). Deliver it on a second CD built with genisoimage, or on a FAT floppy image made with mtools. The steps by hand are in `docs/win98se-install.md`. The longest detour there was the missing PCI bus (Windows 98 misreads SeaBIOS's PnP BIOS; fixed by hand with the "PCI bus" driver and several reboots). For a script, try instead: `setup /p j` (Windows 98 SE enumerates through ACPI, per sporks.space 2025), or a SeaBIOS built without `CONFIG_PNPBIOS` (computernewb wiki, JHRobotics/softgpu); the second is a new piece of firmware, so the owner decides. Keep `-apic` either way (see "Local APIC LINT0 after a Windows 98 reboot").
+
+**Effort:** L
+**Priority:** P2
+**Depends on:** None (the manual install is done)
+
+### More machines
+
+**What:** MS-DOS 6.22, Windows 3.11, Windows 2000/XP with IE 6, an old Linux; each with an install doc.
+
+**Why:** Retro sites and vintage software target more than Windows 98.
+
+**Context:** Add a TOML each. Windows 2000/XP can use `pointer = "usb-tablet"` (absolute mouse with built-in drivers).
+
+**Effort:** M per machine
+**Priority:** P3
+**Depends on:** the owner's media
+
+## Control
+
+### wintage MCP server
+
+**What:** `wintage mcp` (stdio): tools `machines`, `up`, `down`, `screenshot` (image), `text_screen` (text), `key`, `type`, `click`, `wait_for_text`, `save`, `load`, each with a machine name.
+
+**Why:** The vnc-controller sees only 127.0.0.1:5900 (one machine at a time) and reads text through DOS Print Screen. Our own server reaches any machine and reads text from video memory with nothing from the guest.
+
+**Context:** All the parts exist in `vm.py`. Use the MCP stdio protocol directly (JSON-RPC lines) or the `mcp` package as the only runtime dependency; decide when building. Keep the vnc-controller in `.mcp.json` for VMware machines.
+
+**Effort:** M
+**Priority:** P1
+**Depends on:** None
+
+### Throwaway runs
+
+**What:** Start a machine from its base on a temporary qcow2 overlay plus a saved memory state, and throw both away afterwards.
+
+**Why:** Tests must never change a base machine, and booting Windows 98 for every test is slow.
+
+**Context:** `qemu-img create -b base.qcow2 -F qcow2 overlay.qcow2`; memory state through QMP `migrate` to `exec:cat > state` and `-incoming`. `savevm` stores states inside the disk, which an overlay cannot share. Add a pytest fixture (`wintage.pytest_plugin`) so consumer projects get a ready machine in one line.
+
+**Effort:** M
+**Priority:** P1
+**Depends on:** None (testable on `bios-only`)
+
+### Absolute mouse in Windows 98 and DOS
+
+**What:** Click at screen coordinates in Windows 98.
+
+**Why:** Relative PS/2 moves drift with mouse acceleration; clicking a button at (x, y) is unreliable.
+
+**Context:** Options: QEMU `-device vmmouse` (VMware protocol) with a guest driver (VBADOS has one for DOS and Windows 3.x/9x; check its license and whether it works on 9x), or `usb-tablet` if a Windows 98 HID driver handles it. Fallback: switch acceleration off in the guest and calibrate relative moves. Seen 2026-12-21 on the installed `win98se` (`info mice`: QEMU PS/2 Mouse active): `vnc_click` did not move the cursor; QMP `input-send-event` with `rel` moves of 3-4 units 40 ms apart, after slamming into the top-left corner, then a left click: the click took the focus away from the active window, but a click aimed at the Start button did not open the menu, and the cursor did not show in `wintage shot` meanwhile. The whole install was done with the keyboard.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** None (Windows 98 SE is installed)
+
+### Local APIC LINT0 after a Windows 98 reboot
+
+**What:** Find out why a reboot started from Windows 98 leaves the local APIC's LINT0 masked, and whether `-apic` is the right permanent answer.
+
+**Why:** With the default `pentium3` CPU every reboot from Windows 98 itself hung the machine on the splash screen; `cpu = "pentium3,-apic"` fixed it (checked 2026-12-21: several reboots, also right after `wintage load`). A guest without an APIC is fine for Windows 98, but the same trap may wait for other machines.
+
+**Context:** In the hung state `info lapic` showed LVT0 = 0x00010000 (masked) and SPIV 0xff (APIC software-disabled), `info pic` had IRQ0 pending, the BIOS tick count at 0x46C stood still, and IO.SYS looped at 8505:9DFB (`mov dx,es:[46Ch]; cmp dx,ax; je`) waiting for a tick. A fresh QEMU process shows LVT0 = 0x00008700 (ExtINT, set by SeaBIOS) and keeps it after `system_reset` on `bios-only`; the reboots of setup's DOS phase worked too. So the Windows reboot path (probably a reset that SeaBIOS treats as a resume and skips its APIC setup) is the suspect. QEMU 6.2, its bundled SeaBIOS. A watchdog in wintage could spot this class of hang: the tick count not moving for seconds.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Typing Russian text
+
+**What:** `type` for Cyrillic characters (the guest's Russian layout and its switch key).
+
+**Why:** Russian software and sites need Russian input.
+
+**Context:** `keys.py` maps US characters only. Add a layout table for the ЙЦУКЕН layout and the guest's switch combination (Ctrl+Shift or Alt+Shift). Seen 2026-12-21: the graphical part of the Russian Windows 98 setup has only the Russian layout and no switch key, so Latin letters cannot be typed there at all (the US key W gives Ц); a lone Alt press moves the focus to the window menu and eats the next keys.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Highlighted line in `wintage text`
+
+**What:** Mark the highlighted (selected) line of text-mode menus in `text` output, for example with `>` in front, and let `wait` match it.
+
+**Why:** In the Windows 98 setup menus the text alone does not say which option is selected; on the "large disk support" screen the highlighted default was "No", and only a screenshot showed it.
+
+**Context:** The attribute bytes are already read with the characters (`textscreen.py`); a line whose background differs from the screen's main background is the selection.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
+### Boot device of a running machine
+
+**What:** `wintage boot <machine> d|c`: the device for the next guest reboot.
+
+**Why:** Windows 98 setup partitions the disk, then reboots and must boot from the CD again; `--boot-once d` is spent by then. During the first install this was done with the HMP command `boot_set d`, then `boot_set c` before the file copy.
+
+**Context:** `Vm.qmp.hmp("boot_set d")` works on QEMU 6.2 (`pc` machine). The CD's own menu waits about 10 s and then boots from the hard disk.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
+### Monitor commands for debugging
+
+**What:** `wintage monitor <machine> "info registers"`: run any HMP command and print its answer.
+
+**Why:** A blank screen during the first install was explained by `info registers` (CPU at 0000:7E00 with DL=80h: booting an empty hard disk). It needed a throwaway script.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### OCR for graphics screens
+
+**What:** Text out of a screenshot when the machine is in a graphics mode (Windows desktop).
+
+**Why:** `wait_for_text` works only in text modes now.
+
+**Context:** Bitmap fonts of Windows 9x are fixed; template matching against MS Sans Serif may beat general OCR. Or tesseract, if installed.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
+
+## Web
+
+### Retro web proxy
+
+**What:** An HTTP proxy for old browsers: maps public host names to local test servers, injects a `window.onerror` reporter into pages (script errors come back as text), logs requests and cookies, and fetches HTTPS-only sites for browsers that speak only HTTP.
+
+**Why:** In IE 5, starcraft.7x.ru showed "Error on page" with no way to read the error (seen through oldweb.today on 2026-12-21). Testing the dev stack needs its host names inside the guest.
+
+**Context:** The guest reaches the host at 10.0.2.2 (QEMU user networking); set the proxy in IE's settings once in the base machine. The reporter must itself run in IE 4/5 and Netscape 4 (no `getElementById`, no `XMLHttpRequest`: report through an image request). starcraft7x is the first consumer: its home page and forum check page.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** None (Windows 98 SE is installed)
+
+## Backends
+
+### VMware backend
+
+**What:** The same commands for VMware machines: screen and keys through VNC, text through the LPT file.
+
+**Why:** The owner's MS-DOS VM lives in VMware (outside this repository).
+
+**Context:** The vnc-controller already speaks to VMware's VNC; port its client or call `vmrun`. Keep one `Vm` interface (`vm.py`) with a backend behind it.
+
+**Effort:** L
+**Priority:** P3
+**Depends on:** wintage MCP server
+
+## Infrastructure
+
+### First push to GitHub
+
+**What:** Create the GitHub repository, push, and watch the first CI run.
+
+**Why:** CI is configured (`.github/workflows/quality.yml`) but has never run.
+
+**Context:** Needs the owner's go-ahead (name, private or public). The integration job installs `qemu-system-x86` on ubuntu-latest; check that SeaBIOS shows the same boot menu there.
+
+**Effort:** S
+**Priority:** P1
+**Depends on:** the owner's decision
+
+## Completed
+
+### Install Windows 98 SE on the `win98se` machine
+
+**What:** The first install from the owner's Russian OEM CD, by hand, then a saved state `installed`.
+
+**Completed:** 2026-12-21. Steps, detours and fixes in `docs/win98se-install.md`: the PCI bus driver by hand, `-apic` against the reboot hang, network files repaired after the CD vanished mid-enumeration, English as the default input language, no start-up sounds, no welcome window, 800x600 at 16 bits, computer name `WIN98SE`, network checked (DHCP 10.0.2.15, ping 10.0.2.2). State `installed` lives in `var/win98se/disk.qcow2`; a copy of the disk is `var/win98se/disk.installed-2026-12-21.qcow2`.

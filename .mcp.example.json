@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "vnc-controller": {
+      "command": "node",
+      "args": ["/path/to/mcp-vnc/dist/index.js"],
+      "env": {
+        "VNC_HOST": "127.0.0.1",
+        "VNC_PORT": "5900",
+        "VNC_TEXT_SCREENSHOT_PATH": "/path/to/wintage/var/win98se/lpt1.txt"
+      }
+    }
+  }
+}

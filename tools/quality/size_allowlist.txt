@@ -1,0 +1,2 @@
+# Exceptions to the size limits: "<path>[::<function>] <current size>".
+# An exception may shrink, never grow. Adding one needs the owner's agreement.

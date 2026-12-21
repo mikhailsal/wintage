@@ -1,0 +1,29 @@
+# Machine state: disks, saved states, sockets, logs. Never in git (licences, size).
+/var/
+# Paths to the owner's installation media, product keys and other local settings.
+/local.toml
+# MCP servers with paths on this computer (template: .mcp.example.json).
+/.mcp.json
+# The owner's installation media (ISO, floppies, drivers). Never in git.
+/media/
+# Installation media, wherever someone drops them.
+*.iso
+*.img
+*.ima
+*.vfd
+*.qcow2
+*.vmdk
+*.vdi
+*.vhd
+*.vhdx
+*.cue
+*.nrg
+*.mdf
+*.mds
+*.ccd
+
+.venv/
+__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/

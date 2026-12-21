@@ -1,0 +1,61 @@
+# Architecture
+
+## Layers
+
+```
+ consumers         starcraft7x tests | vintage software projects | AI agents
+                          |                    |                       |
+ interfaces        Python library      `wintage` command          MCP server
+                          \____________________|______________________/
+ control           Vm: screen (text, pixels), keyboard, mouse, saved states, files
+                          |
+ backends          QEMU over QMP (now)  |  VMware over VNC + LPT file (later)  |  ...
+                          |
+ machines          machines/*.toml (git) + local.toml media (local) + var/<name>/ state
+```
+
+- **Machines** (`src/wintage/machine.py`, `machines/`): definitions validated field by field.
+  An unknown field is an error, so a typo never silently falls back to a default.
+- **Backend: QEMU** (`src/wintage/qemu.py`): builds the command line, starts QEMU daemonized
+  (`-daemonize`, `-pidfile`), stops it through QMP `quit` (then SIGTERM, then SIGKILL). State
+  lives in `var/<name>/`. Daemonizing means QEMU is never a child of a long test process, so it
+  can't linger there as a zombie.
+- **Control** (`src/wintage/vm.py`, `qmp.py`, `textscreen.py`, `keys.py`, `png.py`):
+  - text screen: QMP `pmemsave` of the BIOS data area (0x400) and of the text buffer (0xB8000
+    or 0xB0000), decoded in the machine's DOS code page with the PC glyphs for control bytes;
+  - pixels: QMP `screendump` (PPM) converted to PNG with zlib;
+  - keyboard: QMP `send-key` with QEMU qcodes; text typed with the US layout;
+  - saved states: HMP `savevm`/`loadvm` inside the qcow2 disk.
+- **Interfaces**: the `wintage` command (`cli.py`) now. Next come the MCP server and pytest
+  fixtures for consumers.
+
+## Decisions
+
+- **QMP, not VNC, for QEMU.** QMP gives the screen, the keys, absolute pointer events, guest
+  memory and saved states in one channel, with errors as data. VNC stays for watching, and for
+  backends that offer nothing else (VMware).
+- **Video memory, not Print Screen, for text.** Print Screen needs the guest's DOS to print it,
+  goes through the guest's keyboard handler, and fails in programs that take that key. Memory
+  needs nothing from the guest. The LPT1 file is still there (`parallel_file = true`) for the
+  vnc-controller's `vnc_text_screenshot`, which works this way with VMware today.
+- **Standard library only in the core.** No Pillow, no VNC library: the core is small and runs
+  wherever Python 3.11 runs. Dev tools are pinned in `pyproject.toml`, `uv.lock`.
+- **Software CPU (TCG).** Windows 9x often breaks under KVM, and the host may have no KVM. TCG
+  is slower but behaves the same everywhere, including CI.
+
+## Planned pieces (details in TODOS.md)
+
+- **MCP server** (`wintage mcp`): every tool takes a machine name; a screenshot comes back as an
+  image and a text screen as text, one call each. It replaces the vnc-controller for QEMU.
+- **Throwaway runs**: a qcow2 overlay over the base disk plus a saved memory state (QEMU
+  migration to a file), so tests start in seconds from a ready desktop and never change the base.
+- **Retro web proxy**: an HTTP proxy for old browsers. It maps public host names to local test
+  servers, injects a `window.onerror` reporter into every page (script errors come back as
+  text), logs requests and cookies, and can serve HTTPS-only sites to browsers that only speak
+  HTTP.
+- **File exchange**: ISO images built on the fly (`genisoimage`) and inserted through QMP; FAT
+  disk images read and written with mtools while the machine is off.
+- **Absolute mouse in Windows 9x/DOS**: QEMU's `vmmouse` (VMware protocol) with a guest driver,
+  or `usb-tablet` where the guest has HID tablet support.
+- **More backends and machines**: VMware (the existing MS-DOS VM), MS-DOS 6.22, Windows 3.11,
+  Windows 2000/XP with IE 6, old Linux.

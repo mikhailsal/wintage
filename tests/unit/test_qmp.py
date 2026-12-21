@@ -1,0 +1,104 @@
+"""The QMP client against a scripted fake QEMU on a Unix socket."""
+
+from __future__ import annotations
+
+import json
+import socket
+import threading
+from typing import TYPE_CHECKING
+
+import pytest
+
+from wintage.qmp import QmpClient, QmpError
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+GREETING: dict[str, object] = {"QMP": {"version": {}, "capabilities": []}}
+Script = list[tuple[str, list[dict[str, object]]]]
+
+
+def serve(server: socket.socket, script: Script, seen: list[dict[str, object]]) -> None:
+    """Accept one client; for each expected command send the scripted messages."""
+    conn, _ = server.accept()
+    with conn, conn.makefile("rwb") as stream:
+        stream.write(json.dumps(GREETING).encode() + b"\r\n")
+        stream.flush()
+        for expected, replies in script:
+            line = stream.readline()
+            if not line:
+                return
+            request = json.loads(line)
+            seen.append(request)
+            assert request["execute"] == expected
+            for reply in replies:
+                stream.write(json.dumps(reply).encode() + b"\r\n")
+            stream.flush()
+
+
+def start_server(path: Path, script: Script, seen: list[dict[str, object]]) -> threading.Thread:
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(str(path))
+    server.listen(1)
+    thread = threading.Thread(target=serve, args=(server, script, seen), daemon=True)
+    thread.start()
+    return thread
+
+
+def test_command_returns_its_value_and_keeps_events(tmp_path: Path) -> None:
+    path = tmp_path / "qmp.sock"
+    seen: list[dict[str, object]] = []
+    event: dict[str, object] = {
+        "event": "RESET",
+        "data": {},
+        "timestamp": {"seconds": 1, "microseconds": 0},
+    }
+    script: Script = [
+        ("qmp_capabilities", [{"return": {}}]),
+        ("query-status", [event, {"return": {"status": "running", "running": True}}]),
+    ]
+    thread = start_server(path, script, seen)
+    with QmpClient(path, timeout=5) as qmp:
+        assert qmp.execute("query-status") == {"status": "running", "running": True}
+        assert qmp.events == [event]
+    thread.join(5)
+    assert seen[1] == {"execute": "query-status"}
+
+
+def test_arguments_are_sent(tmp_path: Path) -> None:
+    path = tmp_path / "qmp.sock"
+    seen: list[dict[str, object]] = []
+    script: Script = [
+        ("qmp_capabilities", [{"return": {}}]),
+        ("human-monitor-command", [{"return": ""}]),
+    ]
+    thread = start_server(path, script, seen)
+    with QmpClient(path, timeout=5) as qmp:
+        assert qmp.hmp("savevm clean") == ""
+    thread.join(5)
+    assert seen[1] == {
+        "execute": "human-monitor-command",
+        "arguments": {"command-line": "savevm clean"},
+    }
+
+
+def test_errors_raise(tmp_path: Path) -> None:
+    path = tmp_path / "qmp.sock"
+    error: dict[str, object] = {"error": {"class": "GenericError", "desc": "no such device"}}
+    script: Script = [("qmp_capabilities", [{"return": {}}]), ("eject", [error])]
+    start_server(path, script, [])
+    with QmpClient(path, timeout=5) as qmp, pytest.raises(QmpError, match="no such device"):
+        qmp.execute("eject", {"device": "cd9"})
+
+
+def test_closed_connection_raises(tmp_path: Path) -> None:
+    path = tmp_path / "qmp.sock"
+    script: Script = [("qmp_capabilities", [{"return": {}}]), ("query-status", [])]
+    start_server(path, script, [])  # reads the command, then hangs up without an answer
+    with QmpClient(path, timeout=5) as qmp, pytest.raises(QmpError, match="closed"):
+        qmp.execute("query-status")
+
+
+def test_unused_client_refuses_commands(tmp_path: Path) -> None:
+    with pytest.raises(QmpError, match="not connected"):
+        QmpClient(tmp_path / "none.sock").execute("query-status")

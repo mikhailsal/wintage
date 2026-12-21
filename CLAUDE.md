@@ -1,0 +1,68 @@
+# wintage: notes for coding agents
+
+A test bench for vintage software: old operating systems and browsers in emulators, driven
+by scripts, tests and agents. Read README.md (what and why) and docs/architecture.md (how).
+wintage serves many projects (starcraft7x is the first): keep project-specific logic out of
+`src/wintage/`, and put it in the consumer project or in a plugin-like module with a generic
+interface.
+
+## Layout
+- `src/wintage/`: the library and the `wintage` command (Python 3.11+, standard library only).
+  `qmp.py` (QMP client), `qemu.py` (command line, start/stop), `vm.py` (screen, keys, states),
+  `textscreen.py`, `keys.py`, `png.py`, `machine.py` (definitions), `workspace.py`, `cli.py`.
+- `machines/*.toml`: machine definitions, in git. Every field is validated; unknown ones fail.
+- `local.toml` (gitignored, from `local.example.toml`): paths to installation media, product keys.
+- `.mcp.json` (gitignored, from `.mcp.example.json`): MCP servers with paths on this computer.
+- `media/` (gitignored): the owner's installation media (ISO and the like) on this computer.
+- `var/<machine>/` (gitignored): disk, `qmp.sock`, `qemu.pid`, `lpt1.txt`, `tmp/`.
+- `tests/unit/` (no emulator), `tests/integration/` (real QEMU, marker `integration`).
+
+## Rules
+- **Media never go into git**: no ISO, disk image, ROM, driver or installer, nor any part of
+  one. They are the owner's licensed copies. The owner decides about every new piece of media.
+  Downloading anything needs the owner's permission (say the file, its source and its size).
+- **Never change a base machine from a test.** Tests run on throwaway layers (see TODOS.md);
+  until those exist, a test that needs Windows 98 runs only on a machine the owner names.
+- Never print secrets. A Windows product key lives in `local.toml` only, never in git or chat.
+- QEMU runs daemonized. Stop machines you started (`wintage down <name>`) before you answer.
+- Port 5900 (VNC display 0) belongs to `win98se`; the vnc-controller MCP looks there.
+- Don't commit or push unless the owner asks. Never force-push.
+
+## Quality gates
+Limits (checker: `tools/quality/check_sizes.py`, folders in `CHECKED`):
+- source files <= 500 lines, test files <= 1000 lines, functions <= 80 lines;
+- exceptions go into `tools/quality/size_allowlist.txt` with their current size; they may
+  shrink, never grow; adding one needs the owner's agreement. Split by responsibility first.
+- ruff with every rule (`select = ["ALL"]`, ignores in `pyproject.toml`), mypy `--strict`,
+  shellcheck for shell scripts and `hooks/`.
+
+Commands:
+- `make sync`: the environment (uv, Python 3.12, pinned ruff/mypy/pytest from `uv.lock`).
+- `make check`: format check, lint, types, shellcheck, sizes, unit tests
+  (`tools/quality/check.sh`; the pre-push hook and CI run the same script).
+- `make test-integration`: boots the `bios-only` machine in QEMU (needs `qemu-system-i386`).
+- `make install-hooks`: sets `core.hooksPath` to `hooks/` (pre-push runs `make check`'s script).
+- CI: `.github/workflows/quality.yml` runs the gates and the integration tests.
+
+## Driving a machine
+```sh
+uv run wintage up win98se [--boot-once d]   # d = boot from the CD once
+uv run wintage text win98se                 # text modes only (DOS, setup, BIOS)
+uv run wintage shot win98se /tmp/s.png      # any mode
+uv run wintage key win98se alt-f4 ret
+uv run wintage type win98se "dir c:"        # US layout only, for now
+uv run wintage wait win98se "regex" --timeout 120
+uv run wintage save win98se tag; uv run wintage load win98se tag
+uv run wintage down win98se
+```
+MCP: `.mcp.json` (gitignored, from `.mcp.example.json`) starts a vnc-controller on 127.0.0.1:5900
+with no password. `vnc_screenshot` returns QEMU's screen as an image in one call (checked
+2026-12-21 against the BIOS menu). `vnc_text_screenshot` reads new lines of
+`var/win98se/lpt1.txt`, which DOS Print Screen fills. Prefer `wintage text`: it needs nothing
+from the guest.
+
+## Follow-ups (TODOS.md)
+Anything noticed but not done goes into `TODOS.md` in gstack's format
+(`~/.claude/skills/gstack/review/TODOS-format.md`): a component section, then
+What / Why / Context / Effort / Priority (P0 blocks the next release ... P4 someday).
+Done items move to `## Completed`.

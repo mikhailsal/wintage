@@ -1,0 +1,3 @@
+#!/bin/sh
+# Pre-push quality gates. Install with: make install-hooks
+exec sh "$(git rev-parse --show-toplevel)/tools/quality/check.sh"

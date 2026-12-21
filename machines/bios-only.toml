@@ -1,0 +1,15 @@
+# A PC with no disks: the BIOS shows its boot menu and then finds nothing to boot.
+# Needs no media, so the emulator tests (make test-integration) and CI use it.
+description = "No disks: BIOS boot menu only (smoke tests)"
+
+[qemu]
+memory_mb = 16
+vga = "std"
+nic = "none"
+
+[boot]
+order = "c"
+menu_timeout_ms = 30000
+
+[screen]
+codepage = "cp437"

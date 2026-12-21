@@ -1,0 +1,9 @@
+# Copy to local.toml (not in git) and fill in the paths on this computer.
+# Installation media are the owner's licensed copies; they never go into git.
+
+[media]
+win98se-ru = "/home/<you>/myprojects/wintage/media/win98se_2222.ru.iso"   # media/ is gitignored
+
+# Product keys of the owner's media. Never in git, never in chat.
+[secrets]
+win98se-ru-key = "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"

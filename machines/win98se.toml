@@ -1,0 +1,36 @@
+# Windows 98 SE, Russian OEM edition, with Internet Explorer 5.
+# Install: put the CD's path into local.toml ([media] win98se-ru = "..."), then
+#   wintage up win98se --boot-once d
+# and follow docs/win98se-install.md. Every field below is shown, also those left at defaults.
+description = "Windows 98 SE (Russian OEM), Internet Explorer 5"
+emulator = "qemu"
+
+[qemu]
+binary = "qemu-system-i386"
+machine = "pc"           # i440FX + PIIX, the chipset Windows 98 knows
+cpu = "pentium3,-apic"   # no local APIC: after Windows 98 reboots the guest, QEMU 6.2 leaves
+                         # LINT0 masked, the BIOS timer stops and IO.SYS hangs (seen 2026-12-21)
+memory_mb = 256          # Windows 98 misbehaves above 512 MB
+vga = "cirrus"           # Cirrus Logic GD5446: Windows 98 has the driver
+nic = "pcnet"            # AMD PCnet: Windows 98 has the driver; the host is 10.0.2.2 from inside
+sound = "sb16"
+pointer = "ps2"          # relative mouse; see TODOS.md for absolute pointing in Windows 98
+rtc_localtime = true     # Windows keeps the clock in local time
+
+[disk]
+file = "disk.qcow2"
+size = "2G"              # FAT32; plenty for Windows 98 and test software
+
+[cdrom]
+media = "win98se-ru"     # key of [media] in local.toml
+
+[boot]
+order = "c"
+menu_timeout_ms = 0
+
+[screen]
+codepage = "cp866"       # Russian DOS screens (setup, ScanDisk, MS-DOS mode)
+vnc_display = 0          # 127.0.0.1:5900, where the vnc-controller MCP looks (.mcp.json)
+
+[ports]
+parallel_file = true     # LPT1 -> var/win98se/lpt1.txt: DOS Print Screen prints the screen there

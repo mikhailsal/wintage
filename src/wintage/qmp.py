@@ -1,0 +1,116 @@
+"""A small client for the QEMU Machine Protocol (QMP) over a Unix socket.
+
+QMP sends one JSON object per line. On connect QEMU sends a greeting, and the client
+must answer with ``qmp_capabilities`` before any other command. Events can arrive
+between a command and its answer; the client keeps them in ``events``.
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+from typing import TYPE_CHECKING, Self
+
+if TYPE_CHECKING:
+    import io
+    from collections.abc import Mapping
+    from pathlib import Path
+    from types import TracebackType
+
+JsonObject = dict[str, object]
+
+
+class QmpError(RuntimeError):
+    """QEMU refused a command, or the connection broke."""
+
+
+class QmpClient:
+    """One QMP connection. Use it as a context manager."""
+
+    def __init__(self, socket_path: Path, timeout: float = 30.0) -> None:
+        """Remember where to connect; ``timeout`` is per read, in seconds."""
+        self._path = socket_path
+        self._timeout = timeout
+        self._sock: socket.socket | None = None
+        self._reader: io.BufferedReader | None = None
+        self.events: list[JsonObject] = []
+
+    def connect(self) -> None:
+        """Connect, read the greeting and enter command mode."""
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self._timeout)
+        try:
+            sock.connect(str(self._path))
+        except OSError:
+            sock.close()
+            raise
+        self._sock = sock
+        self._reader = sock.makefile("rb")
+        greeting = self._read_message()
+        if "QMP" not in greeting:
+            self.close()
+            raise QmpError(f"not a QMP greeting: {greeting!r}")
+        self.execute("qmp_capabilities")
+
+    def execute(self, command: str, arguments: Mapping[str, object] | None = None) -> object:
+        """Run one command and return its ``return`` value."""
+        request: JsonObject = {"execute": command}
+        if arguments:
+            request["arguments"] = dict(arguments)
+        self._send(request)
+        while True:
+            message = self._read_message()
+            if "event" in message:
+                self.events.append(message)
+            elif "error" in message:
+                raise QmpError(f"{command}: {message['error']}")
+            elif "return" in message:
+                return message["return"]
+            else:
+                raise QmpError(f"{command}: unexpected message {message!r}")
+
+    def hmp(self, command_line: str) -> str:
+        """Run a human monitor command (for those QMP lacks, such as ``savevm``)."""
+        result = self.execute("human-monitor-command", {"command-line": command_line})
+        if not isinstance(result, str):
+            raise QmpError(f"{command_line}: unexpected answer {result!r}")
+        return result
+
+    def close(self) -> None:
+        """Close the connection; safe to call twice."""
+        if self._reader is not None:
+            self._reader.close()
+            self._reader = None
+        if self._sock is not None:
+            self._sock.close()
+            self._sock = None
+
+    def __enter__(self) -> Self:
+        """Connect on entering the ``with`` block."""
+        self.connect()
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Close on leaving the ``with`` block."""
+        self.close()
+
+    def _send(self, message: JsonObject) -> None:
+        if self._sock is None:
+            raise QmpError("not connected")
+        self._sock.sendall(json.dumps(message).encode() + b"\n")
+
+    def _read_message(self) -> JsonObject:
+        if self._reader is None:
+            raise QmpError("not connected")
+        line = self._reader.readline()
+        if not line:
+            raise QmpError("QEMU closed the QMP connection")
+        message = json.loads(line)
+        if not isinstance(message, dict):
+            raise QmpError(f"not a JSON object: {line!r}")
+        return message

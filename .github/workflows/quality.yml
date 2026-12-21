@@ -1,0 +1,21 @@
+# The same gates as the pre-push hook (tools/quality/check.sh), then the emulator tests.
+name: quality
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv, shellcheck and QEMU
+        run: |
+          pipx install uv==0.10.11
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck qemu-system-x86 qemu-utils
+      - name: Quality gates
+        run: sh tools/quality/check.sh
+      - name: Emulator tests
+        run: uv run --locked pytest -m integration
