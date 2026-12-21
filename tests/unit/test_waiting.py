@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -186,6 +186,6 @@ def test_describe(spec: WaitSpec, words: str) -> None:
         ({"text": "Setup ("}, "bad regular expression 'Setup \\(': missing \\)"),
     ],
 )
-def test_spec_refuses(arguments: dict[str, object], message: str) -> None:
+def test_spec_refuses(arguments: dict[str, Any], message: str) -> None:
     with pytest.raises(ValueError, match=message):
-        WaitSpec(**arguments)  # type: ignore[arg-type]
+        WaitSpec(**arguments)

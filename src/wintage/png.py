@@ -11,6 +11,7 @@ _PPM_HEADER_FIELDS = 4  # magic, width, height, maximum sample value
 _RGBA = 4
 _PNG_BYTES_PER_PIXEL = {2: 3, 6: _RGBA}  # colour type: RGB, RGBA
 _PNG_LAST_FILTER = 4  # Paeth
+_PNG_DEPTH = 8  # bits per channel: the only depth decode_png reads
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,7 @@ def decode_png(data: bytes) -> RgbImage:
     """
     chunks = _png_chunks(data)
     width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", chunks[b"IHDR"][0])
-    if depth != 8 or colour not in _PNG_BYTES_PER_PIXEL or interlace:  # noqa: PLR2004
+    if depth != _PNG_DEPTH or colour not in _PNG_BYTES_PER_PIXEL or interlace:
         raise ValueError(f"unsupported PNG: depth {depth}, colour type {colour}, interlace")
     bpp = _PNG_BYTES_PER_PIXEL[colour]
     raw = zlib.decompress(b"".join(chunks[b"IDAT"]))
