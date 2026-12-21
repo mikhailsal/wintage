@@ -74,6 +74,8 @@ def test_waits_for_the_change_a_key_makes_then_for_stillness(vm: Vm) -> None:
     before = vm.frame()
     vm.press("esc")
     result = vm.wait(WaitSpec(change=True, stable=1, timeout=20), reference=before)
+    # A blink counted as motion would restart the stillness clock until the 20 s timeout.
+    # gstack-timing-ok: the bound is the contract; 1.3-1.6 s measured here and in CI
     assert result.elapsed < 5  # the blinking cursor neither counts as a change nor as motion
     screen = vm.text_screen()
     assert screen is not None

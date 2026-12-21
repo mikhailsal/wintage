@@ -1,7 +1,7 @@
 """Waiting from the command line: options shared by ``wait``, ``key`` and ``type``; ``health``.
 
 Exit codes: 0 done, 1 error, 2 bad arguments, 3 the wait timed out (the screen is described,
-and saved with --shot), 4 the machine stopped or hung.
+and saved with --shot), 4 the machine stopped or hung (--shot saves the screen while QEMU runs).
 """
 
 from __future__ import annotations
@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING
 from wintage.health import ticks_between, verdict
 from wintage.image import Region, diff_box
 from wintage.png import decode_png
+from wintage.qmp import QmpError
 from wintage.vm import save_png
-from wintage.waiting import WaitSpec, WaitTimeoutError
+from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError
 
 if TYPE_CHECKING:
     import argparse
@@ -50,7 +51,12 @@ def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> 
     parser.add_argument(
         "--image", type=Path, metavar="PNG", help=then + "until this picture shows (exact)"
     )
-    parser.add_argument("--region", type=region, metavar="X,Y,W,H", help="look only here")
+    parser.add_argument(
+        "--region",
+        type=region,
+        metavar="X,Y,W,H",
+        help="look only here (pixels; for --image, --change and --stable, not for text)",
+    )
     parser.add_argument("--timeout", type=float, default=60.0, metavar="S")
     parser.add_argument(
         "--hang-after",
@@ -84,6 +90,17 @@ def _save_shot(vm: Vm, out: Path | None, frame: RgbImage | None) -> None:
     print(f"{out}: {width}x{height}")
 
 
+def _save_last_screen(vm: Vm, out: Path | None) -> None:
+    """After a stop or a hang: save the screen if QEMU still has one to give."""
+    if out is None:
+        return
+    try:
+        frame = vm.frame()
+    except (QmpError, OSError):
+        return  # QEMU has exited: there is no screen left
+    _save_shot(vm, out, frame)
+
+
 def _report(spec: WaitSpec, result: WaitResult) -> None:
     if spec.text is not None and result.screen is not None:
         print(result.screen.text())
@@ -105,6 +122,9 @@ def run_wait(
         result = vm.wait(spec, reference)
     except WaitTimeoutError as error:
         _save_shot(vm, args.shot, error.frame)
+        raise
+    except MachineStateError:
+        _save_last_screen(vm, args.shot)
         raise
     _report(spec, result)
     _save_shot(vm, args.shot, result.frame)

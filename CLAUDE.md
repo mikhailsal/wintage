@@ -62,8 +62,9 @@ Waiting (`wait`, and `key`/`type` with the same options):
 - Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys),
   `--stable S` (nothing moves for S seconds: a dialog has finished drawing), `--image PNG`
   (exact match; cut templates with `shot --region`, in the same video mode and colour depth),
-  a text regex (text modes only), `--region` to look at one part. `--shot` saves the screen
-  at the end, also on a timeout. Blinking cursors are ignored.
+  a text regex (text modes only), `--region` to look at one part of the picture (not text).
+  `--shot` saves the screen at the end, also on a timeout or a hang. Blinking cursors are
+  ignored.
 - Keep `--timeout` (default 60 s) under the tool's own limit (Bash: 120 s) and call `wait`
   again if needed. Exit codes: 0 done, 1 error, 2 bad arguments, 3 timeout (the message says
   what the screen shows), 4 the machine stopped or hung. A hang here means the BIOS timer stood

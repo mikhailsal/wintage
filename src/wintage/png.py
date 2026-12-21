@@ -109,11 +109,15 @@ def decode_png(data: bytes) -> RgbImage:
     Enough for templates cut from screenshots by wintage or by an image editor.
     """
     chunks = _png_chunks(data)
-    width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", chunks[b"IHDR"][0])
+    try:
+        header = struct.unpack(">IIBBBBB", chunks[b"IHDR"][0])
+        raw = zlib.decompress(b"".join(chunks[b"IDAT"]))
+    except (struct.error, zlib.error) as error:
+        raise ValueError(f"damaged PNG: {error}") from error
+    width, height, depth, colour, _, _, interlace = header
     if depth != _PNG_DEPTH or colour not in _PNG_BYTES_PER_PIXEL or interlace:
         raise ValueError(f"unsupported PNG: depth {depth}, colour type {colour}, interlace")
     bpp = _PNG_BYTES_PER_PIXEL[colour]
-    raw = zlib.decompress(b"".join(chunks[b"IDAT"]))
     stride = width * bpp
     if len(raw) < height * (stride + 1):
         raise ValueError("PNG pixel data ends early")

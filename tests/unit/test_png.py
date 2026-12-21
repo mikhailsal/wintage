@@ -61,16 +61,19 @@ def test_png_holds_the_same_pixels() -> None:
     assert raw == b"\x00" + pixels[:6] + b"\x00" + pixels[6:]
 
 
+def png_chunk(kind: bytes, payload: bytes) -> bytes:
+    crc = zlib.crc32(kind + payload) & 0xFFFFFFFF
+    return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", crc)
+
+
+def png_header(width: int, height: int, colour: int) -> bytes:
+    return png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, colour, 0, 0, 0))
+
+
 def png_from_rows(width: int, height: int, colour: int, rows: list[bytes]) -> bytes:
     """A PNG whose rows (filter byte first) are given as they are stored."""
-    header = struct.pack(">IIBBBBB", width, height, 8, colour, 0, 0, 0)
-
-    def chunk(kind: bytes, payload: bytes) -> bytes:
-        crc = zlib.crc32(kind + payload) & 0xFFFFFFFF
-        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", crc)
-
-    data = zlib.compress(b"".join(rows))
-    return PNG_SIGNATURE + chunk(b"IHDR", header) + chunk(b"IDAT", data) + chunk(b"IEND", b"")
+    data = png_chunk(b"IDAT", zlib.compress(b"".join(rows)))
+    return PNG_SIGNATURE + png_header(width, height, colour) + data + png_chunk(b"IEND", b"")
 
 
 def test_decodes_what_it_encodes() -> None:
@@ -115,6 +118,9 @@ def test_drops_alpha() -> None:
         (png_from_rows(1, 1, 0, [b"\x00\x00"]), "unsupported PNG"),
         (png_from_rows(1, 1, 2, [b"\x07\x00\x00\x00"]), "unknown PNG filter"),
         (png_from_rows(2, 2, 2, [b"\x00" + bytes(6)]), "ends early"),
+        (PNG_SIGNATURE + png_header(1, 1, 2), "without IHDR or IDAT"),
+        (PNG_SIGNATURE + png_header(1, 1, 2) + png_chunk(b"IDAT", b"not zlib"), "damaged PNG"),
+        (PNG_SIGNATURE + png_chunk(b"IHDR", bytes(4)) + png_chunk(b"IDAT", b""), "damaged PNG"),
     ],
 )
 def test_refuses_a_png_it_cannot_read(data: bytes, message: str) -> None:

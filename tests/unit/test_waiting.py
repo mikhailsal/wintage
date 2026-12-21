@@ -85,6 +85,7 @@ def test_image_wait_reports_where() -> None:
     machine = Machine(screen=lambda t: frame((10, 10, 3, 2)) if t >= 2 else frame())
     result = wait(machine, WaitSpec(image=template), now=machine.now, sleep=machine.sleep)
     assert result.found_at == (10, 10)
+    # gstack-timing-ok: machine.now is a fake clock, so elapsed is deterministic
     assert 2 <= result.elapsed < 2.3
 
 
