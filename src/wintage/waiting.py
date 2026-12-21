@@ -1,0 +1,254 @@
+"""Waiting on what the screen does instead of sleeping a guessed time.
+
+A wait has up to two phases:
+1. a condition: text on the text screen (a regular expression), a template image somewhere
+   on the screen, or any change against a reference frame (taken before an action);
+2. then, if asked, stability: the screen (or a region of it) stays the same for N seconds,
+   which is how a dialog that has finished drawing looks.
+
+Cursors blink (the DOS cursor about three times a second, the Windows caret twice), so a
+change no bigger than a cursor counts only once it has lasted a second, and stability
+ignores a cursor-sized spot that keeps blinking in one place.
+
+While it waits it watches the machine: a machine that stopped running, or one whose BIOS
+timer stands still in real mode (see :mod:`wintage.health`), fails the wait at once instead
+of letting it sit out its whole timeout.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol
+
+from wintage.health import Probe, timer_stopped, verdict
+from wintage.image import Region, diff_box, find
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from wintage.png import RgbImage
+    from wintage.textscreen import TextScreen
+
+PROBE_EVERY_S = 2.0
+BLINK_PERSIST_S = 1.0  # a cursor-sized change must last this long to count (a blink does not)
+
+
+class WaitTimeoutError(TimeoutError):
+    """The screen did not do what we waited for in time."""
+
+    def __init__(self, message: str, frame: RgbImage | None, screen: TextScreen | None) -> None:
+        """Keep the last frame and text screen for the caller to show."""
+        super().__init__(message)
+        self.frame = frame
+        self.screen = screen
+
+
+class MachineStateError(RuntimeError):
+    """The machine stopped running or hung while we waited."""
+
+
+class Screen(Protocol):
+    """What a wait needs from a machine (:class:`wintage.vm.Vm` has it)."""
+
+    def frame(self) -> RgbImage:
+        """Return the screen's pixels."""
+        ...
+
+    def text_screen(self) -> TextScreen | None:
+        """Return the text screen, or None in a graphics mode."""
+        ...
+
+    def probe(self) -> Probe:
+        """Return the run state, BIOS ticks and registers."""
+        ...
+
+
+@dataclass(frozen=True)
+class WaitSpec:
+    """What to wait for. At most one of text, image and change; stable may follow any."""
+
+    text: str | None = None
+    image: RgbImage | None = None
+    change: bool = False
+    stable: float = 0.0
+    region: Region | None = None
+    timeout: float = 60.0
+    interval: float = 0.25
+    hang_after: float = 10.0  # seconds of a still BIOS timer in real mode; 0 turns it off
+
+    def __post_init__(self) -> None:
+        """Refuse a wait with no condition or with competing ones."""
+        conditions = sum((self.text is not None, self.image is not None, self.change))
+        if conditions > 1:
+            raise ValueError("wait for one of text, image or change, not several")
+        if conditions == 0 and self.stable <= 0:
+            raise ValueError("nothing to wait for: give text, an image, change or stable")
+        if self.text is not None:
+            try:
+                re.compile(self.text)
+            except re.error as error:
+                raise ValueError(f"bad regular expression {self.text!r}: {error}") from error
+
+    def describe(self) -> str:
+        """Return the wait in words, for messages."""
+        parts = []
+        if self.text is not None:
+            parts.append(f"text {self.text!r}")
+        if self.image is not None:
+            parts.append(f"the {self.image.width}x{self.image.height} image")
+        if self.change:
+            parts.append("a change")
+        if self.stable > 0:
+            parts.append(f"{self.stable:g} s without a change")
+        where = f" in {self.region}" if self.region else ""
+        return " then ".join(parts) + where
+
+
+@dataclass(frozen=True)
+class WaitResult:
+    """What the screen showed when the wait ended."""
+
+    frame: RgbImage | None  # None after a text-only wait: no picture was needed
+    screen: TextScreen | None
+    found_at: tuple[int, int] | None  # where the image was found
+    elapsed: float
+
+
+@dataclass
+class _Run:
+    """One wait in progress: the spec, the clock and the hang watch."""
+
+    source: Screen
+    spec: WaitSpec
+    now: Callable[[], float]
+    sleep: Callable[[float], None]
+    start: float = 0.0
+    frame: RgbImage | None = None
+    screen: TextScreen | None = None
+    small_since: float | None = None  # when a cursor-sized change against the reference began
+    _first: Probe | None = None
+    _last_probe: float = float("-inf")
+
+    @property
+    def deadline(self) -> float:
+        """Return when the wait gives up (monotonic seconds)."""
+        return self.start + self.spec.timeout
+
+    def picture(self) -> RgbImage:
+        """Return the last frame (the waits that compare pictures always take one)."""
+        if self.frame is None:
+            raise AssertionError("no frame taken")
+        return self.frame
+
+    def look(self, *, need_frame: bool) -> None:
+        """Take the screen (text, and the picture if needed) and watch the machine."""
+        self._watch()
+        if need_frame:
+            self.frame = self.source.frame()
+        if self.spec.text is not None:
+            self.screen = self.source.text_screen()
+
+    def _watch(self) -> None:
+        if self.now() - self._last_probe < PROBE_EVERY_S:
+            return
+        probe = self.source.probe()
+        self._last_probe = self.now()
+        if probe.status != "running":
+            raise MachineStateError(f"the machine is {verdict(probe, probe)}")
+        if self._first is None or not timer_stopped(self._first, probe):
+            self._first = probe
+            return
+        hang_after = self.spec.hang_after
+        if hang_after > 0 and probe.when - self._first.when >= hang_after:
+            raise MachineStateError(f"the machine is {verdict(self._first, probe)}")
+
+    def seen(self) -> str:
+        """Describe the last screen: its text, or its size in a graphics mode."""
+        if self.screen is not None:
+            return f"screen:\n{self.screen.text()}"
+        if self.frame is not None:
+            return f"the screen is {self.frame.width}x{self.frame.height} pixels"
+        return "the screen is in a graphics mode"
+
+    def pause_or_fail(self) -> None:
+        """Sleep one interval, or raise the timeout if the time is up."""
+        if self.now() >= self.deadline:
+            wanted = self.spec.describe()
+            message = f"{wanted}: not seen in {self.spec.timeout:g} s; {self.seen()}"
+            raise WaitTimeoutError(message, self.frame, self.screen)
+        self.sleep(self.spec.interval)
+
+
+def _condition_met(run: _Run, reference: RgbImage | None) -> tuple[bool, tuple[int, int] | None]:
+    spec = run.spec
+    if spec.text is not None:
+        return run.screen is not None and re.search(spec.text, run.screen.text()) is not None, None
+    if run.frame is None:
+        return False, None
+    if spec.image is not None:
+        found = find(run.frame, spec.image, spec.region)
+        return found is not None, found
+    if spec.change and reference is not None:
+        return _changed(run, reference), None
+    return True, None
+
+
+def _changed(run: _Run, reference: RgbImage) -> bool:
+    box = diff_box(reference, run.picture(), run.spec.region)
+    if box is None:
+        run.small_since = None
+        return False
+    if not box.cursor_sized:
+        return True
+    if run.small_since is None:
+        run.small_since = run.now()
+    return run.now() - run.small_since >= BLINK_PERSIST_S
+
+
+def _until_stable(run: _Run) -> None:
+    run.look(need_frame=True)
+    held = run.picture()
+    since = run.now()
+    blink: Region | None = None  # where a cursor blinks; its toggling is not a change
+    while True:
+        run.pause_or_fail()
+        run.look(need_frame=True)
+        box = diff_box(held, run.picture(), run.spec.region)
+        held = run.picture()
+        blinking = box is not None and blink is not None and blink.contains(box)
+        if box is not None and not blinking:
+            since = run.now()
+            blink = box if box.cursor_sized else None
+        if run.now() - since >= run.spec.stable:
+            return
+
+
+def wait(
+    source: Screen,
+    spec: WaitSpec,
+    reference: RgbImage | None = None,
+    *,
+    now: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> WaitResult:
+    """Wait as the spec says; ``reference`` is the frame a change is measured against.
+
+    Without a reference, a change wait takes one at the start.
+    """
+    run = _Run(source, spec, now, sleep, start=now())
+    need_frame = spec.text is None
+    if spec.change and reference is None:
+        reference = source.frame()
+    found: tuple[int, int] | None = None
+    if spec.text is not None or spec.image is not None or spec.change:
+        while True:
+            run.look(need_frame=need_frame)
+            met, found = _condition_met(run, reference)
+            if met:
+                break
+            run.pause_or_fail()
+    if spec.stable > 0:
+        _until_stable(run)
+    return WaitResult(run.frame, run.screen, found, now() - run.start)

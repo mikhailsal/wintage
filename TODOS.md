@@ -38,7 +38,7 @@ P4 someday.
 
 **Why:** The vnc-controller sees only 127.0.0.1:5900 (one machine at a time) and reads text through DOS Print Screen. Our own server reaches any machine and reads text from video memory with nothing from the guest.
 
-**Context:** All the parts exist in `vm.py`. Use the MCP stdio protocol directly (JSON-RPC lines) or the `mcp` package as the only runtime dependency; decide when building. Keep the vnc-controller in `.mcp.json` for VMware machines.
+**Context:** All the parts exist in `vm.py`; `key`/`type`/`wait` take wait conditions (`waiting.WaitSpec`) and should return the final screen as an image, which makes "act, wait, look" one tool call. QMP serves one client at a time, so the server should hold one connection per machine and run its calls one after another. Use the MCP stdio protocol directly (JSON-RPC lines) or the `mcp` package as the only runtime dependency; decide when building. Keep the vnc-controller in `.mcp.json` for VMware machines.
 
 **Effort:** M
 **Priority:** P1
@@ -74,7 +74,7 @@ P4 someday.
 
 **Why:** With the default `pentium3` CPU every reboot from Windows 98 itself hung the machine on the splash screen; `cpu = "pentium3,-apic"` fixed it (checked 2026-12-21: several reboots, also right after `wintage load`). A guest without an APIC is fine for Windows 98, but the same trap may wait for other machines.
 
-**Context:** In the hung state `info lapic` showed LVT0 = 0x00010000 (masked) and SPIV 0xff (APIC software-disabled), `info pic` had IRQ0 pending, the BIOS tick count at 0x46C stood still, and IO.SYS looped at 8505:9DFB (`mov dx,es:[46Ch]; cmp dx,ax; je`) waiting for a tick. A fresh QEMU process shows LVT0 = 0x00008700 (ExtINT, set by SeaBIOS) and keeps it after `system_reset` on `bios-only`; the reboots of setup's DOS phase worked too. So the Windows reboot path (probably a reset that SeaBIOS treats as a resume and skips its APIC setup) is the suspect. QEMU 6.2, its bundled SeaBIOS. A watchdog in wintage could spot this class of hang: the tick count not moving for seconds.
+**Context:** In the hung state `info lapic` showed LVT0 = 0x00010000 (masked) and SPIV 0xff (APIC software-disabled), `info pic` had IRQ0 pending, the BIOS tick count at 0x46C stood still, and IO.SYS looped at 8505:9DFB (`mov dx,es:[46Ch]; cmp dx,ax; je`) waiting for a tick. A fresh QEMU process shows LVT0 = 0x00008700 (ExtINT, set by SeaBIOS) and keeps it after `system_reset` on `bios-only`; the reboots of setup's DOS phase worked too. So the Windows reboot path (probably a reset that SeaBIOS treats as a resume and skips its APIC setup) is the suspect. QEMU 6.2, its bundled SeaBIOS. `wintage health` and every wait now spot this class of hang: the tick count standing still in real mode (`--hang-after`, 10 s by default; tested by masking IRQ0 on `bios-only`).
 
 **Effort:** S
 **Priority:** P3
@@ -130,7 +130,7 @@ P4 someday.
 
 **What:** Text out of a screenshot when the machine is in a graphics mode (Windows desktop).
 
-**Why:** `wait_for_text` works only in text modes now.
+**Why:** `wait` reads words only in text modes. In graphics modes it can wait for a picture (`--image`), a change or stillness, but not for "Далее" or a window title.
 
 **Context:** Bitmap fonts of Windows 9x are fixed; template matching against MS Sans Serif may beat general OCR. Or tesseract, if installed.
 

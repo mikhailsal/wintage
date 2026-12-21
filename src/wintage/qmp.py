@@ -24,6 +24,10 @@ class QmpError(RuntimeError):
     """QEMU refused a command, or the connection broke."""
 
 
+class QmpClosedError(QmpError):
+    """QEMU closed the connection: it exited (the guest powered off, ``quit``, a crash)."""
+
+
 class QmpClient:
     """One QMP connection. Use it as a context manager."""
 
@@ -46,7 +50,14 @@ class QmpClient:
             raise
         self._sock = sock
         self._reader = sock.makefile("rb")
-        greeting = self._read_message()
+        try:
+            greeting = self._read_message()
+        except TimeoutError as error:
+            self.close()
+            raise QmpError(
+                f"no QMP greeting in {self._timeout:g} s: QEMU serves one client at a time, and "
+                "another one (a running `wintage wait`?) holds the connection"
+            ) from error
         if "QMP" not in greeting:
             self.close()
             raise QmpError(f"not a QMP greeting: {greeting!r}")
@@ -109,7 +120,7 @@ class QmpClient:
             raise QmpError("not connected")
         line = self._reader.readline()
         if not line:
-            raise QmpError("QEMU closed the QMP connection")
+            raise QmpClosedError("QEMU closed the QMP connection")
         message = json.loads(line)
         if not isinstance(message, dict):
             raise QmpError(f"not a JSON object: {line!r}")

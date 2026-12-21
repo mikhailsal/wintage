@@ -1,0 +1,132 @@
+"""Waiting from the command line: options shared by ``wait``, ``key`` and ``type``; ``health``.
+
+Exit codes: 0 done, 1 error, 2 bad arguments, 3 the wait timed out (the screen is described,
+and saved with --shot), 4 the machine stopped or hung.
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from wintage.health import ticks_between, verdict
+from wintage.image import Region, diff_box
+from wintage.png import decode_png
+from wintage.vm import save_png
+from wintage.waiting import WaitSpec, WaitTimeoutError
+
+if TYPE_CHECKING:
+    import argparse
+
+    from wintage.png import RgbImage
+    from wintage.vm import Vm
+    from wintage.waiting import WaitResult
+
+EXIT_TIMEOUT = 3
+EXIT_MACHINE = 4
+
+
+def region(text: str) -> Region:
+    """Parse ``x,y,width,height`` for argparse (its error names this function)."""
+    return Region.parse(text)
+
+
+def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> None:
+    """Add the wait conditions; ``after_action`` for key and type, which wait afterwards."""
+    if after_action:
+        parser.add_argument(
+            "--text", dest="pattern", metavar="REGEX", help="then wait for it on the text screen"
+        )
+    else:
+        parser.add_argument("pattern", nargs="?", help="regular expression on the text screen")
+    then = "then wait " if after_action else "wait "
+    parser.add_argument(
+        "--change", action="store_true", help=then + "until the screen (or --region) changes"
+    )
+    parser.add_argument(
+        "--stable", type=float, default=0.0, metavar="S", help=then + "until it holds S seconds"
+    )
+    parser.add_argument(
+        "--image", type=Path, metavar="PNG", help=then + "until this picture shows (exact)"
+    )
+    parser.add_argument("--region", type=region, metavar="X,Y,W,H", help="look only here")
+    parser.add_argument("--timeout", type=float, default=60.0, metavar="S")
+    parser.add_argument(
+        "--hang-after",
+        type=float,
+        default=10.0,
+        metavar="S",
+        help="fail when the BIOS timer stands still this long in real mode (0: never)",
+    )
+    parser.add_argument("--shot", type=Path, metavar="PNG", help="save the screen at the end")
+
+
+def spec_from_args(args: argparse.Namespace) -> WaitSpec | None:
+    """Build the wait the options ask for, or None when they ask for none."""
+    if args.pattern is None and args.image is None and not args.change and args.stable <= 0:
+        return None
+    return WaitSpec(
+        text=args.pattern,
+        image=decode_png(args.image.read_bytes()) if args.image else None,
+        change=args.change,
+        stable=args.stable,
+        region=args.region,
+        timeout=args.timeout,
+        hang_after=args.hang_after,
+    )
+
+
+def _save_shot(vm: Vm, out: Path | None, frame: RgbImage | None) -> None:
+    if out is None:
+        return
+    width, height = save_png(frame or vm.frame(), out)
+    print(f"{out}: {width}x{height}")
+
+
+def _report(spec: WaitSpec, result: WaitResult) -> None:
+    if spec.text is not None and result.screen is not None:
+        print(result.screen.text())
+    elif result.found_at is not None:
+        x, y = result.found_at
+        print(f"found at {x},{y} after {result.elapsed:.1f} s")
+    else:
+        print(f"{spec.describe()}: after {result.elapsed:.1f} s")
+
+
+def run_wait(
+    vm: Vm, spec: WaitSpec | None, args: argparse.Namespace, reference: RgbImage | None = None
+) -> int:
+    """Wait (if there is anything to wait for), print the outcome, save --shot."""
+    if spec is None:
+        _save_shot(vm, args.shot, None)
+        return 0
+    try:
+        result = vm.wait(spec, reference)
+    except WaitTimeoutError as error:
+        _save_shot(vm, args.shot, error.frame)
+        raise
+    _report(spec, result)
+    _save_shot(vm, args.shot, result.frame)
+    return 0
+
+
+def health(vm: Vm, seconds: float) -> int:
+    """Watch the machine for a few seconds and say whether it lives."""
+    first, before = vm.probe(), vm.frame()
+    time.sleep(seconds)
+    last, after = vm.probe(), vm.frame()
+    elapsed = max(last.when - first.when, 1e-6)
+    halted = ", halted" if last.registers.halted else ""
+    box = diff_box(before, after)
+    if box is None:
+        changed = "did not change"
+    else:
+        changed = f"changed in {box}" + (" (cursor-sized: a blink?)" if box.cursor_sized else "")
+    print(f"state: {last.status}")
+    print(f"cpu: {last.registers.mode} at {last.registers.where}{halted}")
+    print(f"bios timer: {ticks_between(first, last) / elapsed:.1f} ticks/s")
+    print(f"screen: {after.width}x{after.height}; in {elapsed:.1f} s it {changed}")
+    outcome = verdict(first, last)
+    print(f"verdict: {outcome}")
+    return 0 if outcome == "ok" else EXIT_MACHINE

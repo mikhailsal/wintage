@@ -8,6 +8,9 @@ from dataclasses import dataclass
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PPM_HEADER_FIELDS = 4  # magic, width, height, maximum sample value
+_RGBA = 4
+_PNG_BYTES_PER_PIXEL = {2: 3, 6: _RGBA}  # colour type: RGB, RGBA
+_PNG_LAST_FILTER = 4  # Paeth
 
 
 @dataclass(frozen=True)
@@ -55,6 +58,79 @@ def parse_ppm(data: bytes) -> RgbImage:
     if maxval != 255:  # noqa: PLR2004 - the only depth QEMU writes
         raise ValueError(f"unsupported PPM depth: {maxval}")
     return RgbImage(width, height, data[offset : offset + width * height * 3])
+
+
+def _paeth(left: int, up: int, corner: int) -> int:
+    guess = left + up - corner
+    distances = (abs(guess - left), abs(guess - up), abs(guess - corner))
+    if distances[0] <= distances[1] and distances[0] <= distances[2]:
+        return left
+    return up if distances[1] <= distances[2] else corner
+
+
+def _unfilter(kind: int, line: bytearray, prior: bytes, bpp: int) -> None:
+    """Undo one row's PNG filter in place (the five filters of the PNG standard)."""
+    if kind == 0:
+        return
+    if kind > _PNG_LAST_FILTER:
+        raise ValueError(f"unknown PNG filter {kind}")
+    for i in range(len(line)):
+        left = line[i - bpp] if i >= bpp else 0
+        corner = prior[i - bpp] if i >= bpp else 0
+        predictor = (
+            left,
+            prior[i],
+            (left + prior[i]) >> 1,
+            _paeth(left, prior[i], corner),
+        )[kind - 1]
+        line[i] = (line[i] + predictor) & 0xFF
+
+
+def _png_chunks(data: bytes) -> dict[bytes, list[bytes]]:
+    if not data.startswith(PNG_SIGNATURE):
+        raise ValueError("not a PNG file")
+    chunks: dict[bytes, list[bytes]] = {}
+    pos = len(PNG_SIGNATURE)
+    while pos + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[pos : pos + 8])
+        chunks.setdefault(kind, []).append(data[pos + 8 : pos + 8 + length])
+        pos += 12 + length
+        if kind == b"IEND":
+            break
+    if b"IHDR" not in chunks or b"IDAT" not in chunks:
+        raise ValueError("PNG file without IHDR or IDAT")
+    return chunks
+
+
+def decode_png(data: bytes) -> RgbImage:
+    """Read an 8-bit RGB or RGBA PNG without interlacing (alpha is dropped).
+
+    Enough for templates cut from screenshots by wintage or by an image editor.
+    """
+    chunks = _png_chunks(data)
+    width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", chunks[b"IHDR"][0])
+    if depth != 8 or colour not in _PNG_BYTES_PER_PIXEL or interlace:  # noqa: PLR2004
+        raise ValueError(f"unsupported PNG: depth {depth}, colour type {colour}, interlace")
+    bpp = _PNG_BYTES_PER_PIXEL[colour]
+    raw = zlib.decompress(b"".join(chunks[b"IDAT"]))
+    stride = width * bpp
+    if len(raw) < height * (stride + 1):
+        raise ValueError("PNG pixel data ends early")
+    rows: list[bytes] = []
+    prior = bytes(stride)
+    for row in range(height):
+        start = row * (stride + 1)
+        line = bytearray(raw[start + 1 : start + 1 + stride])
+        _unfilter(raw[start], line, prior, bpp)
+        prior = bytes(line)
+        rows.append(prior)
+    pixels = b"".join(rows)
+    if bpp == _RGBA:
+        rgb = bytearray(width * height * 3)
+        for channel in range(3):
+            rgb[channel::3] = pixels[channel::4]
+        pixels = bytes(rgb)
+    return RgbImage(width, height, pixels)
 
 
 def _chunk(kind: bytes, payload: bytes) -> bytes:

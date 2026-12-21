@@ -9,9 +9,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.health import BIOS_TICKS, Probe, parse_registers
+from wintage.image import Region, crop
 from wintage.keys import keys_for_char, parse_combo, send_key_arguments
-from wintage.png import encode_png, parse_ppm
-from wintage.qmp import QmpClient, QmpError
+from wintage.png import RgbImage, encode_png, parse_ppm
+from wintage.qmp import QmpClient, QmpClosedError, QmpError
 from wintage.textscreen import (
     BIOS_DATA_AREA,
     BIOS_DATA_AREA_SIZE,
@@ -19,20 +21,18 @@ from wintage.textscreen import (
     decode_text_buffer,
     parse_bios_data_area,
 )
+from wintage.waiting import MachineStateError, WaitSpec, wait
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from wintage.machine import Machine
     from wintage.qemu import MachinePaths
+    from wintage.waiting import WaitResult
 
 KEY_HOLD_MS = 40
 TYPE_PAUSE_S = 0.03
 _HMP_ERROR = re.compile(r"^(Error|error):|Could not|does not", re.MULTILINE)
-
-
-class WaitTimeoutError(TimeoutError):
-    """The screen did not show what we waited for."""
 
 
 class Vm:
@@ -73,16 +73,33 @@ class Vm:
         buffer = self.read_memory(address, state.buffer_size)
         return decode_text_buffer(buffer, state, self.machine.codepage)
 
-    def screenshot(self, out: Path) -> tuple[int, int]:
-        """Save the screen as PNG; returns (width, height)."""
+    def frame(self) -> RgbImage:
+        """Return the screen's pixels, as QEMU's display shows them."""
         path = self._scratch_file(".ppm")
         try:
             self.qmp.execute("screendump", {"filename": str(path)})
-            image = parse_ppm(path.read_bytes())
+            return parse_ppm(path.read_bytes())
         finally:
             path.unlink(missing_ok=True)
-        out.write_bytes(encode_png(image))
-        return image.width, image.height
+
+    def screenshot(self, out: Path, region: Region | None = None) -> tuple[int, int]:
+        """Save the screen (or a region of it) as PNG; returns (width, height)."""
+        return save_png(crop(self.frame(), region), out)
+
+    def probe(self) -> Probe:
+        """Look at the run state, the BIOS timer and the CPU registers."""
+        status = self.status()
+        ticks = int.from_bytes(self.read_memory(BIOS_TICKS, 4), "little")
+        registers = parse_registers(self.qmp.hmp("info registers"))
+        return Probe(time.monotonic(), status, ticks, registers)
+
+    def wait(self, spec: WaitSpec, reference: RgbImage | None = None) -> WaitResult:
+        """Wait as the spec says (see :mod:`wintage.waiting`)."""
+        try:
+            return wait(self, spec, reference)
+        except (QmpClosedError, ConnectionError) as error:
+            message = f"the machine stopped: QEMU exited ({error})"
+            raise MachineStateError(message) from error
 
     def press(self, combo: str) -> None:
         """Press a key combination such as ``ret`` or ``ctrl-alt-delete``."""
@@ -98,17 +115,10 @@ class Vm:
         self, pattern: str, timeout: float = 60.0, interval: float = 0.5
     ) -> TextScreen:
         """Poll the text screen until a regular expression matches it."""
-        regex = re.compile(pattern)
-        deadline = time.monotonic() + timeout
-        last: TextScreen | None = None
-        while True:
-            last = self.text_screen()
-            if last is not None and regex.search(last.text()):
-                return last
-            if time.monotonic() >= deadline:
-                seen = "a graphics mode" if last is None else last.text()
-                raise WaitTimeoutError(f"no {pattern!r} after {timeout:.0f} s; screen:\n{seen}")
-            time.sleep(interval)
+        result = self.wait(WaitSpec(text=pattern, timeout=timeout, interval=interval))
+        if result.screen is None:  # the condition holds only on a text screen
+            raise AssertionError("text wait ended without a text screen")
+        return result.screen
 
     def _hmp_checked(self, command_line: str) -> None:
         answer = self.qmp.hmp(command_line).strip()
@@ -122,6 +132,12 @@ class Vm:
     def load_state(self, tag: str) -> None:
         """Return to a saved state."""
         self._hmp_checked(f"loadvm {tag}")
+
+
+def save_png(image: RgbImage, out: Path) -> tuple[int, int]:
+    """Write the image as PNG; returns (width, height)."""
+    out.write_bytes(encode_png(image))
+    return image.width, image.height
 
 
 @contextmanager

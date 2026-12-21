@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from wintage.qmp import QmpClient, QmpError
+from wintage.qmp import QmpClient, QmpClosedError, QmpError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -95,8 +95,18 @@ def test_closed_connection_raises(tmp_path: Path) -> None:
     path = tmp_path / "qmp.sock"
     script: Script = [("qmp_capabilities", [{"return": {}}]), ("query-status", [])]
     start_server(path, script, [])  # reads the command, then hangs up without an answer
-    with QmpClient(path, timeout=5) as qmp, pytest.raises(QmpError, match="closed"):
+    with QmpClient(path, timeout=5) as qmp, pytest.raises(QmpClosedError, match="closed"):
         qmp.execute("query-status")
+
+
+def test_a_busy_monitor_is_explained(tmp_path: Path) -> None:
+    # QEMU accepts a second connection but greets it only when the first one leaves.
+    path = tmp_path / "qmp.sock"
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(str(path))
+    server.listen(2)
+    with server, pytest.raises(QmpError, match="one client at a time"):
+        QmpClient(path, timeout=0.2).connect()
 
 
 def test_unused_client_refuses_commands(tmp_path: Path) -> None:

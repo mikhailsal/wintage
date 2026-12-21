@@ -7,7 +7,7 @@ import zlib
 
 import pytest
 
-from wintage.png import PNG_SIGNATURE, RgbImage, encode_png, parse_ppm
+from wintage.png import PNG_SIGNATURE, RgbImage, decode_png, encode_png, parse_ppm
 
 
 def chunks(png: bytes) -> list[tuple[bytes, bytes]]:
@@ -59,3 +59,64 @@ def test_png_holds_the_same_pixels() -> None:
     assert struct.unpack(">IIBBBBB", header) == (2, 2, 8, 2, 0, 0, 0)
     raw = zlib.decompress(dict(chunks(png))[b"IDAT"])
     assert raw == b"\x00" + pixels[:6] + b"\x00" + pixels[6:]
+
+
+def png_from_rows(width: int, height: int, colour: int, rows: list[bytes]) -> bytes:
+    """A PNG whose rows (filter byte first) are given as they are stored."""
+    header = struct.pack(">IIBBBBB", width, height, 8, colour, 0, 0, 0)
+
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(kind + payload) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", crc)
+
+    data = zlib.compress(b"".join(rows))
+    return PNG_SIGNATURE + chunk(b"IHDR", header) + chunk(b"IDAT", data) + chunk(b"IEND", b"")
+
+
+def test_decodes_what_it_encodes() -> None:
+    image = RgbImage(3, 2, bytes(range(18)))
+    assert decode_png(encode_png(image)) == image
+
+
+@pytest.mark.parametrize("kind", [1, 2, 3, 4])
+def test_decodes_every_filter(kind: int) -> None:
+    # Row 2 is stored filtered against row 1; the decoder must give back these pixels.
+    first = bytes([10, 20, 30, 40, 50, 60])
+    second = bytes([15, 25, 35, 90, 80, 70])
+
+    def predictor(i: int) -> int:
+        left = second[i - 3] if i >= 3 else 0
+        corner = first[i - 3] if i >= 3 else 0
+        up = first[i]
+        if kind == 1:
+            return left
+        if kind == 2:
+            return up
+        if kind == 3:
+            return (left + up) >> 1
+        guess = left + up - corner
+        options = sorted((abs(guess - v), n, v) for n, v in enumerate((left, up, corner)))
+        return options[0][2]
+
+    stored = bytes((second[i] - predictor(i)) & 0xFF for i in range(6))
+    png = png_from_rows(2, 2, 2, [b"\x00" + first, bytes([kind]) + stored])
+    assert decode_png(png) == RgbImage(2, 2, first + second)
+
+
+def test_drops_alpha() -> None:
+    png = png_from_rows(2, 1, 6, [b"\x00" + bytes([1, 2, 3, 255, 4, 5, 6, 0])])
+    assert decode_png(png) == RgbImage(2, 1, bytes([1, 2, 3, 4, 5, 6]))
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (b"GIF89a", "not a PNG"),
+        (png_from_rows(1, 1, 0, [b"\x00\x00"]), "unsupported PNG"),
+        (png_from_rows(1, 1, 2, [b"\x07\x00\x00\x00"]), "unknown PNG filter"),
+        (png_from_rows(2, 2, 2, [b"\x00" + bytes(6)]), "ends early"),
+    ],
+)
+def test_refuses_a_png_it_cannot_read(data: bytes, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        decode_png(data)

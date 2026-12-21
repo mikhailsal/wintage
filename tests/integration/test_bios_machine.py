@@ -12,10 +12,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from wintage.image import Region, crop
 from wintage.machine import load_machine
 from wintage.png import PNG_SIGNATURE
 from wintage.qemu import LaunchError, machine_paths, running_pid, start, stop
-from wintage.vm import WaitTimeoutError, connect
+from wintage.vm import connect
+from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -65,3 +67,36 @@ def test_waiting_for_absent_text_times_out_with_the_screen(vm: Vm) -> None:
 def test_starting_twice_is_refused(vm: Vm) -> None:
     with pytest.raises(LaunchError, match="already runs"):
         start(vm.machine, vm.paths)
+
+
+def test_waits_for_the_change_a_key_makes_then_for_stillness(vm: Vm) -> None:
+    vm.wait_for_text(r"Press ESC for boot menu", timeout=60)
+    before = vm.frame()
+    vm.press("esc")
+    result = vm.wait(WaitSpec(change=True, stable=1, timeout=20), reference=before)
+    assert result.elapsed < 5  # the blinking cursor neither counts as a change nor as motion
+    screen = vm.text_screen()
+    assert screen is not None
+    assert "Select boot device" in screen.text()
+
+
+def test_finds_a_picture_cut_from_the_screen(vm: Vm) -> None:
+    vm.wait_for_text(r"Press ESC for boot menu", timeout=60)
+    template = crop(vm.frame(), Region(0, 0, 200, 16))  # "SeaBIOS (version ...", row 1
+    result = vm.wait(WaitSpec(image=template, region=Region(0, 0, 720, 100), timeout=5))
+    assert result.found_at == (0, 0)
+
+
+def test_a_machine_whose_timer_stopped_fails_the_wait_fast(vm: Vm) -> None:
+    vm.wait_for_text(r"Press ESC for boot menu", timeout=60)
+    probe = vm.probe()
+    assert probe.registers.real_mode
+    vm.qmp.hmp("o /b 0x21 0xff")  # mask every IRQ on the first PIC: the BIOS timer stops
+    with pytest.raises(MachineStateError, match="hung: the BIOS timer stood still"):
+        vm.wait(WaitSpec(change=True, timeout=60, hang_after=3))
+
+
+def test_a_paused_machine_fails_the_wait_at_once(vm: Vm) -> None:
+    vm.qmp.execute("stop")
+    with pytest.raises(MachineStateError, match="paused"):
+        vm.wait(WaitSpec(stable=1, timeout=30))
