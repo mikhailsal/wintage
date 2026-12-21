@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from wintage.health import Probe, parse_registers
+from wintage.image import Region
 from wintage.png import RgbImage
 from wintage.textscreen import TextScreen, VideoState
 from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError, wait
@@ -114,6 +115,31 @@ def test_stable_ignores_a_cursor_blinking_in_one_place() -> None:
     assert 3 <= run(machine, WaitSpec(stable=1)) < 3.6
 
 
+def shaded(shade: int) -> RgbImage:
+    """A black frame with an 8x16 cell (a digit) at (4, 4) in one shade of grey."""
+    pixels = bytearray(frame().pixels)
+    for y in range(4, 20):
+        pixels[(y * WIDTH + 4) * 3 : (y * WIDTH + 12) * 3] = bytes([shade]) * 24
+    return RgbImage(WIDTH, HEIGHT, bytes(pixels))
+
+
+def test_stable_waits_while_a_small_area_keeps_redrawing() -> None:
+    # A progress digit redrawn with a new value every 0.25 s until t = 3 is no blinking cursor.
+    machine = Machine(screen=lambda t: shaded(10 + 20 * min(int(t / 0.25), 12)))
+    assert run(machine, WaitSpec(stable=1)) >= 4
+
+
+def test_a_region_off_the_screen_waits_for_the_mode_that_shows_it() -> None:
+    # Text mode first, then a bigger graphics mode in which the region holds the picture.
+    big = bytearray(80 * 60 * 3)
+    for y in (40, 41):
+        big[(y * 80 + 50) * 3 : (y * 80 + 53) * 3] = b"\xff" * 9
+    machine = Machine(screen=lambda t: RgbImage(80, 60, bytes(big)) if t >= 2 else frame())
+    spec = WaitSpec(image=RgbImage(3, 2, b"\xff" * 18), region=Region(48, 38, 10, 10))
+    result = wait(machine, spec, now=machine.now, sleep=machine.sleep)
+    assert result.found_at == (50, 40)
+
+
 def test_stable_restarts_when_a_small_spot_moves() -> None:
     # A caret moving one cell every 0.5 s (typing) is not stable; it stops at t = 3.
     machine = Machine(screen=lambda t: frame((min(int(t / 0.5), 6) * 3, 5, 2, 13)))
@@ -185,6 +211,7 @@ def test_describe(spec: WaitSpec, words: str) -> None:
         ({"text": "a", "change": True}, "one of"),
         ({"image": frame(), "text": "a"}, "one of"),
         ({"text": "Setup ("}, "bad regular expression 'Setup \\(': missing \\)"),
+        ({"text": "a", "region": Region(0, 0, 5, 5)}, "region looks at pictures"),
     ],
 )
 def test_spec_refuses(arguments: dict[str, Any], message: str) -> None:

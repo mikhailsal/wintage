@@ -21,7 +21,7 @@ from wintage.textscreen import (
     decode_text_buffer,
     parse_bios_data_area,
 )
-from wintage.waiting import MachineStateError, WaitSpec, wait
+from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError, wait
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -99,6 +99,11 @@ class Vm:
             return wait(self, spec, reference)
         except (QmpClosedError, ConnectionError) as error:
             message = f"the machine stopped: QEMU exited ({error})"
+            raise MachineStateError(message) from error
+        except WaitTimeoutError:
+            raise  # the wait's own timeout: the screen never showed what it waited for
+        except TimeoutError as error:  # a QMP read timed out
+            message = f"the machine is hung: QEMU does not answer ({error})"
             raise MachineStateError(message) from error
 
     def press(self, combo: str) -> None:

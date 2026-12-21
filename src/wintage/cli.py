@@ -26,6 +26,8 @@ from pathlib import Path
 from wintage.cli_wait import (
     EXIT_MACHINE,
     EXIT_TIMEOUT,
+    EXIT_USAGE,
+    UsageError,
     add_wait_options,
     health,
     region,
@@ -245,6 +247,9 @@ def main(argv: list[str] | None = None) -> int:
     except MachineStateError as error:
         print(f"wintage: {error}", file=sys.stderr)
         return EXIT_MACHINE
+    except UsageError as error:
+        print(f"wintage: {error}", file=sys.stderr)
+        return EXIT_USAGE
     except (DefinitionError, LaunchError, QmpError, OSError, ValueError) as error:
         print(f"wintage: {error}", file=sys.stderr)
         return 1

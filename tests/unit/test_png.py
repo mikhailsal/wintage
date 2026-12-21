@@ -111,6 +111,11 @@ def test_drops_alpha() -> None:
     assert decode_png(png) == RgbImage(2, 1, bytes([1, 2, 3, 4, 5, 6]))
 
 
+def flipped(data: bytes, at: int) -> bytes:
+    """The data with one bit changed at the given byte."""
+    return data[:at] + bytes([data[at] ^ 1]) + data[at + 1 :]
+
+
 @pytest.mark.parametrize(
     ("data", "message"),
     [
@@ -121,6 +126,8 @@ def test_drops_alpha() -> None:
         (PNG_SIGNATURE + png_header(1, 1, 2), "without IHDR or IDAT"),
         (PNG_SIGNATURE + png_header(1, 1, 2) + png_chunk(b"IDAT", b"not zlib"), "damaged PNG"),
         (PNG_SIGNATURE + png_chunk(b"IHDR", bytes(4)) + png_chunk(b"IDAT", b""), "damaged PNG"),
+        (png_from_rows(1, 1, 2, [b"\x00" + bytes(3)])[:-20], "runs past the end"),
+        (flipped(png_from_rows(1, 1, 2, [b"\x00" + bytes(3)]), 24), "CRC"),
     ],
 )
 def test_refuses_a_png_it_cannot_read(data: bytes, message: str) -> None:

@@ -55,6 +55,7 @@ def test_diff_box() -> None:
     assert diff_box(before, after) == Region(3, 2, 5, 4)
     assert diff_box(before, after, Region(5, 0, 15, 10)) == Region(7, 5, 1, 1)
     assert diff_box(before, after, Region(10, 0, 10, 10)) is None
+    assert diff_box(before, after, Region(30, 0, 5, 5)) is None  # off this screen: nothing there
     # one byte of one channel is enough, at both ends of a row
     edges = canvas(20, 10, {(0, 0): b"\x00\x00\x01", (19, 0): b"\x01\x00\x00"})
     assert diff_box(before, edges) == Region(0, 0, 20, 1)
@@ -70,6 +71,7 @@ def test_find() -> None:
     assert find(image, template, Region(0, 0, 6, 8)) is None
     assert find(image, template, Region(4, 2, 4, 4)) == (5, 3)
     assert find(image, RgbImage(11, 1, bytes(33))) is None
+    assert find(image, template, Region(20, 0, 4, 4)) is None  # off this screen: not shown
 
 
 def test_find_ignores_matches_across_pixel_boundaries() -> None:

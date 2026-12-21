@@ -38,13 +38,20 @@ class Region:
             raise ValueError(f"empty region: {text!r}")
         return cls(x, y, width, height)
 
-    def clip(self, width: int, height: int) -> Region:
-        """Return the part of the region inside a screen of this size."""
+    def within(self, width: int, height: int) -> Region | None:
+        """Return the part of the region inside a screen of this size, or None if none is."""
         right = min(self.x + self.width, width)
         bottom = min(self.y + self.height, height)
         if right <= self.x or bottom <= self.y:
-            raise ValueError(f"region {self} is outside the {width}x{height} screen")
+            return None
         return Region(self.x, self.y, right - self.x, bottom - self.y)
+
+    def clip(self, width: int, height: int) -> Region:
+        """Return the part of the region inside a screen of this size; refuse one outside it."""
+        area = self.within(width, height)
+        if area is None:
+            raise ValueError(f"region {self} is outside the {width}x{height} screen")
+        return area
 
     def contains(self, other: Region) -> bool:
         """Tell whether the other region lies inside this one."""
@@ -83,11 +90,14 @@ def crop(image: RgbImage, region: Region | None) -> RgbImage:
 def diff_box(first: RgbImage, second: RgbImage, region: Region | None = None) -> Region | None:
     """Return the smallest rectangle holding every changed pixel, or None if none changed.
 
-    A size change (a new video mode) returns the whole new screen.
+    A size change (a new video mode) returns the whole new screen; a region this screen does not
+    reach shows no change.
     """
     if (first.width, first.height) != (second.width, second.height):
         return Region(0, 0, second.width, second.height)
-    area = (region or Region(0, 0, first.width, first.height)).clip(first.width, first.height)
+    area = (region or Region(0, 0, first.width, first.height)).within(first.width, first.height)
+    if area is None:
+        return None
     stride = first.width * 3
     left = area.x * 3
     span = area.width * 3
@@ -115,10 +125,11 @@ def find(
 ) -> tuple[int, int] | None:
     """Return the top left corner of the first exact copy of the template, or None.
 
-    The search goes row by row, top to bottom, inside the region if one is given.
+    The search goes row by row, top to bottom, inside the region if one is given (a region
+    this screen does not reach holds no copy).
     """
-    area = (region or Region(0, 0, image.width, image.height)).clip(image.width, image.height)
-    if template.width > area.width or template.height > area.height:
+    area = (region or Region(0, 0, image.width, image.height)).within(image.width, image.height)
+    if area is None or template.width > area.width or template.height > area.height:
         return None
     stride = image.width * 3
     width = template.width * 3

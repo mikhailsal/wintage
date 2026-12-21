@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from wintage.health import Probe, timer_stopped, verdict
-from wintage.image import Region, diff_box, find
+from wintage.image import Region, crop, diff_box, find
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -85,6 +85,8 @@ class WaitSpec:
             raise ValueError("wait for one of text, image or change, not several")
         if conditions == 0 and self.stable <= 0:
             raise ValueError("nothing to wait for: give text, an image, change or stable")
+        if self.text is not None and self.region is not None and self.stable <= 0:
+            raise ValueError("a region looks at pictures; a text wait reads the whole screen")
         if self.text is not None:
             try:
                 re.compile(self.text)
@@ -211,16 +213,25 @@ def _until_stable(run: _Run) -> None:
     run.look(need_frame=True)
     held = run.picture()
     since = run.now()
-    blink: Region | None = None  # where a cursor blinks; its toggling is not a change
+    blink: Region | None = None  # where a cursor may blink; its toggling is not a change
+    looks: tuple[RgbImage, ...] = ()  # the blink box before and after: cursor on and off
     while True:
         run.pause_or_fail()
+        before = held
         run.look(need_frame=True)
-        box = diff_box(held, run.picture(), run.spec.region)
         held = run.picture()
-        blinking = box is not None and blink is not None and blink.contains(box)
-        if box is not None and not blinking:
+        box = diff_box(before, held, run.spec.region)
+        # A cursor only toggles between two looks; a digit or a spinner shows new ones.
+        blinked = (
+            box is not None
+            and blink is not None
+            and blink.contains(box)
+            and crop(held, blink) in looks
+        )
+        if box is not None and not blinked:
             since = run.now()
             blink = box if box.cursor_sized else None
+            looks = (crop(before, box), crop(held, box)) if blink else ()
         if run.now() - since >= run.spec.stable:
             return
 

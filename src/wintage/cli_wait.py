@@ -1,7 +1,8 @@
 """Waiting from the command line: options shared by ``wait``, ``key`` and ``type``; ``health``.
 
-Exit codes: 0 done, 1 error, 2 bad arguments, 3 the wait timed out (the screen is described,
-and saved with --shot), 4 the machine stopped or hung (--shot saves the screen while QEMU runs).
+Exit codes: 0 done, 1 error, 2 bad or contradictory options, 3 the wait timed out (the screen
+is described, and saved with --shot), 4 the machine stopped or hung (--shot saves the screen
+while QEMU runs).
 """
 
 from __future__ import annotations
@@ -24,8 +25,13 @@ if TYPE_CHECKING:
     from wintage.vm import Vm
     from wintage.waiting import WaitResult
 
+EXIT_USAGE = 2
 EXIT_TIMEOUT = 3
 EXIT_MACHINE = 4
+
+
+class UsageError(ValueError):
+    """The wait options contradict each other or are malformed (exit code 2)."""
 
 
 def region(text: str) -> Region:
@@ -72,15 +78,19 @@ def spec_from_args(args: argparse.Namespace) -> WaitSpec | None:
     """Build the wait the options ask for, or None when they ask for none."""
     if args.pattern is None and args.image is None and not args.change and args.stable <= 0:
         return None
-    return WaitSpec(
-        text=args.pattern,
-        image=decode_png(args.image.read_bytes()) if args.image else None,
-        change=args.change,
-        stable=args.stable,
-        region=args.region,
-        timeout=args.timeout,
-        hang_after=args.hang_after,
-    )
+    image = decode_png(args.image.read_bytes()) if args.image else None
+    try:
+        return WaitSpec(
+            text=args.pattern,
+            image=image,
+            change=args.change,
+            stable=args.stable,
+            region=args.region,
+            timeout=args.timeout,
+            hang_after=args.hang_after,
+        )
+    except ValueError as error:
+        raise UsageError(str(error)) from error
 
 
 def _save_shot(vm: Vm, out: Path | None, frame: RgbImage | None) -> None:

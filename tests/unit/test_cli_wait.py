@@ -13,7 +13,7 @@ from wintage.cli_wait import EXIT_MACHINE, health, run_wait
 from wintage.health import Probe, parse_registers
 from wintage.png import RgbImage, decode_png
 from wintage.qmp import QmpClosedError, QmpError
-from wintage.vm import Vm
+from wintage.vm import Vm, save_png
 from wintage.waiting import MachineStateError, WaitResult, WaitSpec, WaitTimeoutError
 
 if TYPE_CHECKING:
@@ -89,8 +89,10 @@ def test_main_maps_failures_to_exit_codes(
     ("argv", "code", "words"),
     [
         (["wait", "m"], 2, "give a pattern"),
-        (["wait", "m", "("], 1, "bad regular expression"),
-        (["key", "m", "ret", "--text", "("], 1, "bad regular expression"),
+        (["wait", "m", "("], 2, "bad regular expression"),
+        (["key", "m", "ret", "--text", "("], 2, "bad regular expression"),
+        (["wait", "m", "Setup", "--region", "0,0,8,8"], 2, "region looks at pictures"),
+        (["wait", "m", "--change", "--image", "{tmp}/ok.png"], 2, "one of"),
         (["type", "m", "x", "--image", "{tmp}/not.png"], 1, "not a PNG"),
     ],
 )
@@ -102,6 +104,7 @@ def test_a_wait_that_cannot_be_built_fails_before_the_machine_is_touched(
     words: str,
 ) -> None:
     (tmp_path / "not.png").write_bytes(b"GIF89a")
+    save_png(WHITE, tmp_path / "ok.png")
     root = ["--root", str(tmp_path)]  # an empty root: any machine lookup would fail differently
     assert cli.main(root + [a.format(tmp=tmp_path) for a in argv]) == code
     assert words in capsys.readouterr().err
@@ -173,12 +176,28 @@ class ClosedQmp:
 # Value: why_new=only the real-QEMU suite could kill a machine, and it does not.
 # Value: seam=none; no_claim=other QmpError causes keep their own message; timing.
 @pytest.mark.parametrize(
-    "error", [QmpClosedError("QEMU closed the QMP connection"), BrokenPipeError("pipe")]
+    ("error", "words"),
+    [
+        (QmpClosedError("QEMU closed the QMP connection"), "QEMU exited"),
+        (BrokenPipeError("pipe"), "QEMU exited"),
+        (TimeoutError("timed out"), "QEMU does not answer"),
+    ],
 )
-def test_qemu_exiting_during_a_wait_is_a_stopped_machine(error: Exception) -> None:
+def test_qemu_exiting_during_a_wait_is_a_stopped_machine(error: Exception, words: str) -> None:
     qmp = cast("QmpClient", ClosedQmp(error))
     vm = Vm(cast("Machine", None), cast("MachinePaths", None), qmp)
-    with pytest.raises(MachineStateError, match="QEMU exited"):
+    with pytest.raises(MachineStateError, match=words):
+        vm.wait(WaitSpec(stable=1))
+
+
+# Value: protects=a wait that times out by itself stays exit 3, though WaitTimeoutError is a
+# Value: TimeoutError like a QMP read timeout (exit 4). fails_when=Vm.wait turns it into a hang.
+# Value: why_new=the real-QEMU suite caught this once; units run before every push.
+# Value: seam=none; no_claim=the timeout message.
+def test_the_waits_own_timeout_stays_a_timeout() -> None:
+    error = WaitTimeoutError("text 'x': not seen in 1 s", None, None)
+    vm = Vm(cast("Machine", None), cast("MachinePaths", None), cast("QmpClient", ClosedQmp(error)))
+    with pytest.raises(WaitTimeoutError):
         vm.wait(WaitSpec(stable=1))
 
 

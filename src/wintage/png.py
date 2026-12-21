@@ -94,8 +94,14 @@ def _png_chunks(data: bytes) -> dict[bytes, list[bytes]]:
     pos = len(PNG_SIGNATURE)
     while pos + 8 <= len(data):
         length, kind = struct.unpack(">I4s", data[pos : pos + 8])
-        chunks.setdefault(kind, []).append(data[pos + 8 : pos + 8 + length])
-        pos += 12 + length
+        end = pos + 8 + length
+        if end + 4 > len(data):
+            raise ValueError(f"PNG chunk {kind!r} runs past the end of the file")
+        payload = data[pos + 8 : end]
+        if zlib.crc32(kind + payload) & 0xFFFFFFFF != int.from_bytes(data[end : end + 4], "big"):
+            raise ValueError(f"PNG chunk {kind!r} fails its CRC check")
+        chunks.setdefault(kind, []).append(payload)
+        pos = end + 4
         if kind == b"IEND":
             break
     if b"IHDR" not in chunks or b"IDAT" not in chunks:
