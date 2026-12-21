@@ -21,6 +21,8 @@ interface.
 - **Media never go into git**: no ISO, disk image, ROM, driver or installer, nor any part of
   one. They are the owner's licensed copies. The owner decides about every new piece of media.
   Downloading anything needs the owner's permission (say the file, its source and its size).
+  The repository is public. `tools/quality/check_leaks.py` refuses media extensions, binary
+  files and anything shaped like a product key, in files and in the whole history.
 - **Never change a base machine from a test.** Tests run on throwaway layers (see TODOS.md);
   until those exist, a test that needs Windows 98 runs only on a machine the owner names.
 - Never print secrets. A Windows product key lives in `local.toml` only, never in git or chat.
@@ -35,13 +37,19 @@ Limits (checker: `tools/quality/check_sizes.py`, folders in `CHECKED`):
   shrink, never grow; adding one needs the owner's agreement. Split by responsibility first.
 - ruff with every rule (`select = ["ALL"]`, ignores in `pyproject.toml`), mypy `--strict`,
   shellcheck for shell scripts and `hooks/`.
+- leaks (`tools/quality/check_leaks.py`): no media extension, no binary file and no file over
+  1 MB in git; no value from `[secrets]` in `local.toml` and nothing shaped like a product key,
+  in files or anywhere in the history. A binary that belongs in git (never media) goes into
+  `tools/quality/binary_allowlist.txt` with the owner's agreement. Test data that looks like a
+  key is built at run time (see `tests/unit/test_check_leaks.py`).
 
 Commands:
 - `make sync`: the environment (uv, Python 3.12, pinned ruff/mypy/pytest from `uv.lock`).
-- `make check`: format check, lint, types, shellcheck, sizes, unit tests
+- `make check`: format check, lint, types, shellcheck, sizes, leaks, unit tests
   (`tools/quality/check.sh`; the pre-push hook and CI run the same script).
 - `make test-integration`: boots the `bios-only` machine in QEMU (needs `qemu-system-i386`).
-- `make install-hooks`: sets `core.hooksPath` to `hooks/` (pre-push runs `make check`'s script).
+- `make install-hooks`: sets `core.hooksPath` to `hooks/`: pre-commit runs the leak check on
+  the staged files, pre-push runs `make check`'s script.
 - CI: `.github/workflows/quality.yml` runs the gates and the integration tests.
 
 ## Driving a machine

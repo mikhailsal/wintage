@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the leak check reads the whole history
       - name: Install uv, shellcheck and QEMU
         run: |
           pipx install uv==0.10.11

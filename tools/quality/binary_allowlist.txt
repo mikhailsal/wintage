@@ -1,0 +1,2 @@
+# Binary files allowed in git, one path per line (see tools/quality/check_leaks.py).
+# Never a part of installation media (CLAUDE.md, Rules). Adding one needs the owner's agreement.

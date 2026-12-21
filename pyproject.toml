@@ -23,7 +23,7 @@ dev = [
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-src = ["src", "tests", "tools"]
+src = ["src", "tests", "tools", "tools/quality"]
 
 [tool.ruff.lint]
 select = ["ALL"]
@@ -53,8 +53,10 @@ max-args = 6
 strict = true
 python_version = "3.11"
 files = ["src", "tests", "tools"]
+mypy_path = ["tools/quality"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tools/quality"]  # the quality checkers are tested as modules
 markers = ["integration: starts a real emulator (needs qemu-system-i386)"]
 addopts = "-m 'not integration'"

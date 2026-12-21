@@ -50,8 +50,9 @@ their own tests.
 - A vnc-controller MCP server for Claude Code: copy `.mcp.example.json` to `.mcp.json`
   (gitignored) and set the paths. It looks at 127.0.0.1:5900, which is where the `win98se`
   machine shows its screen.
-- Quality gates: ruff (all rules), mypy --strict, shellcheck, size limits, unit tests. The
-  pre-push hook and CI run the same script. Emulator tests on the `bios-only` machine run
+- Quality gates: ruff (all rules), mypy --strict, shellcheck, size limits, a leak check
+  (installation media, binaries and product keys never reach git), unit tests. The pre-push
+  hook and CI run the same script; a pre-commit hook runs the leak check. Emulator tests on the `bios-only` machine run
   locally and in CI.
 
 What comes next is in [TODOS.md](TODOS.md); the design is in
@@ -61,7 +62,7 @@ What comes next is in [TODOS.md](TODOS.md); the design is in
 
 ```sh
 make sync                      # Python 3.12 environment with the dev tools (uv)
-make install-hooks             # pre-push hook: the same gates as CI
+make install-hooks             # git hooks: leak check on commit, all gates on push
 make check                     # all gates
 make test-integration          # boots the bios-only machine in QEMU
 
