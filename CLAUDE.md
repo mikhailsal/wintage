@@ -14,6 +14,7 @@ interface.
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
   `cli.py`, `cli_*.py`.
 - `machines/*.toml`: machine definitions, in git. Every field is validated; unknown ones fail.
+  `[disk] file` must be a plain name ending in `.qcow2`; `[screen] codepage` a one-byte codec.
 - `local.toml` (gitignored, from `local.example.toml`): paths to installation media, product keys.
 - `.mcp.json` (gitignored, from `.mcp.example.json`): MCP servers with paths on this computer.
 - `media/` (gitignored): the owner's installation media (ISO and the like) on this computer.
@@ -115,6 +116,8 @@ Text in graphics modes (`text`, `find`, `wait`):
 - Case matters: "Display", not "display" (or `(?i)`). Reading a changed screen takes 1-2 s.
 - Not read: TrueType text (web pages, WordPad, often a DOS window: `alt-ret` makes it full screen,
   a text mode that is read).
+- `fonts` refuses while the machine runs, with no disk, without `mcopy` (mtools), or when
+  `var/<name>/fonts` holds anything but plain `.fon` files; the old fonts stay then.
 - Left idle for a while, Windows 98 blanks the screen and `text` prints nothing: press `ctrl`.
 MCP: `.mcp.json` (gitignored, from `.mcp.example.json`) starts a vnc-controller on 127.0.0.1:5900
 with no password. `vnc_screenshot` returns QEMU's screen as an image in one call (checked

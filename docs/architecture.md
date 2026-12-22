@@ -15,7 +15,9 @@
 ```
 
 - **Machines** (`src/wintage/machine.py`, `machines/`): definitions validated field by field.
-  An unknown field is an error, so a typo never silently falls back to a default.
+  An unknown field is an error, so a typo never silently falls back to a default. `[disk] file`
+  must be a plain name ending in `.qcow2` (the state folder holds other files too), and
+  `[screen] codepage` a codec with one byte per character.
 - **Backend: QEMU** (`src/wintage/qemu.py`): builds the command line, starts QEMU daemonized
   (`-daemonize`, `-pidfile`), stops it through QMP `quit` (then SIGTERM, then SIGKILL). State
   lives in `var/<name>/`. Daemonizing means QEMU is never a child of a long test process, so it
@@ -32,7 +34,8 @@
     which is printed, and a search matches either. What fits no letter shows as U+FFFD;
   - fonts (`fonts.py`, `fontfiles.py`): `.fon` files (FNT 2.0 and 3.0) copied by
     `wintage fonts` from the machine's own disk to `var/<name>/fonts/`; runs use them too. The
-    disk is only read: `qemu-img convert` to a temporary raw file, then mtools;
+    disk is only read: `qemu-img convert` to a temporary raw file, then mtools. It refuses while the
+    machine runs, and when `var/<name>/fonts` holds anything but plain `.fon` files;
   - keyboard: QMP `send-key` with QEMU qcodes; text typed with the US layout;
   - waiting (`waiting.py`): polls the text or the pixels (`screendump` read in memory)
     until text, a template picture (`image.py`, exact match), a change or stillness shows;
