@@ -64,6 +64,16 @@ _SHIFTED = {
     "?": "slash",
 }
 
+BIOS_SHIFT_FLAGS = 0x417  # a byte the BIOS, DOS and Windows 9x keep: which of these keys are down
+_SHIFT_FLAGS = {
+    "shift": 0b0011,  # the right one, the left one
+    "shift_r": 0b0011,
+    "ctrl": 0b0100,
+    "ctrl_r": 0b0100,
+    "alt": 0b1000,
+    "alt_r": 0b1000,
+}
+
 
 def parse_combo(combo: str) -> tuple[str, ...]:
     """Split ``ctrl-alt-delete`` into qcodes held together, applying the aliases."""
@@ -88,9 +98,16 @@ def keys_for_char(char: str) -> tuple[str, ...]:
     raise ValueError(f"no key on a US keyboard types {char!r}")
 
 
-def send_key_arguments(keys: tuple[str, ...], hold_ms: int) -> dict[str, object]:
-    """Arguments of QMP ``send-key`` for keys pressed together."""
+def key_events(keys: tuple[str, ...], *, down: bool) -> dict[str, object]:
+    """Arguments of QMP ``input-send-event`` that press or release keys, in this order."""
     return {
-        "keys": [{"type": "qcode", "data": key} for key in keys],
-        "hold-time": hold_ms,
+        "events": [
+            {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": key}}}
+            for key in keys
+        ]
     }
+
+
+def seen_down(keys: tuple[str, ...], flags: int) -> bool:
+    """Tell from the BIOS shift flags whether the guest knows that shift, ctrl, alt are down."""
+    return all(_SHIFT_FLAGS[key] & flags for key in keys if key in _SHIFT_FLAGS)

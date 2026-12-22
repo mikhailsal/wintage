@@ -36,7 +36,9 @@
     `wintage fonts` from the machine's own disk to `var/<name>/fonts/`; runs use them too. The
     disk is only read: `qemu-img convert` to a temporary raw file, then mtools. It refuses while the
     machine runs, and when `var/<name>/fonts` holds anything but plain `.fon` files;
-  - keyboard: QMP `send-key` with QEMU qcodes; text typed with the US layout;
+  - keyboard: QMP `input-send-event` with QEMU qcodes; text typed with the US layout. A
+    combination stays down until the BIOS shift flags at 0x417 show that the guest has seen it,
+    and 0.6 s more: Windows 98 loses one released too soon;
   - waiting (`waiting.py`): polls the text or the pixels (`screendump` read in memory)
     until text, a template picture (`image.py`, exact match), a change or stillness shows;
     a cursor-sized change counts only after it has lasted a second, so blinking cursors do not;

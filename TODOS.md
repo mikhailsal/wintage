@@ -72,9 +72,9 @@ P4 someday.
 
 **What:** Measure how often `type` loses or changes characters on a loaded host, and lengthen the hold if it does.
 
-**Why:** `press` held keys for 40 ms, and Windows 98 missed 3 of 14 ctrl-esc on a loaded host. It holds them for 100 ms now; `type` still uses 40 ms, and a shifted character could suffer the same way.
+**Why:** Windows 98 loses a combination released too soon on a loaded host, so `press` holds one until the guest has seen it. `type` holds every character for 40 ms, and a shifted one could suffer the same way.
 
-**Context:** `TYPE_HOLD_MS` and `TYPE_PAUSE_S` in `src/wintage/vm.py`. Type a long line with capitals into Notepad or a DOS box in several throwaway runs at once and compare the result.
+**Context:** `TYPE_HOLD_S` in `src/wintage/vm.py`. Type a long line with capitals into Notepad or a DOS box in several throwaway runs at once and compare the result.
 
 **Effort:** S
 **Priority:** P2
@@ -174,16 +174,16 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
-### The first key after a ready point can be lost
+### A key combination can still be lost on a very busy host
 
-**What:** Find out why Windows 98 sometimes does not see a key pressed right after `up --ready`, and make the start wait until it does.
+**What:** Make `press` certain that Windows 98 acted on a combination such as ctrl-esc, or say that it did not.
 
 **Why:** An agent or a test presses, and nothing happens: the wait after it runs into its timeout.
 
-**Context:** Measured on 2026-12-22 on a computer under heavy load (load average about 20 on 8 cores): `ctrl-esc` right after the start did nothing in 4 runs of 18, after a pause of 2 s in 0 of 9; a second press always worked. The commands are less exposed, as each takes a moment to start. `start` in `qemu.py` returns right after QMP's `cont`. The test in `tests/integration/test_screen_text.py` waits with `stable=2` first.
+**Context:** Windows looks whether ctrl is still down only when it gets round to the other key, which is late right after a ready point (cold emulator) or on a busy host. `press` therefore waits until the BIOS shift flags (0x417, Windows keeps them too) show the modifiers and holds the keys for 0.6 s more (`COMBO_HOLD_S` in `src/wintage/vm.py`). Measured on 2026-12-22, ctrl-esc at once after the start: with 0.5 s none of 17 lost at a load average of 25-30 on 8 cores; with the final code 1 of 4 showed no menu within 12 s while the host was so busy that other menus took 6-8 s. Next idea: hold the keys until the screen changes, with a limit; the price is a wait of that limit after every combination that shows nothing (ctrl-c). Single keys were never lost (0 of 14 held for 20 ms).
 
 **Effort:** S
-**Priority:** P2
+**Priority:** P3
 **Depends on:** None
 
 ### Which window is active, which control has the focus

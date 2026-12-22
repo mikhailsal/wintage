@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from wintage.keys import keys_for_char, parse_combo, send_key_arguments
+from wintage.keys import key_events, keys_for_char, parse_combo, seen_down
 
 
 @pytest.mark.parametrize(
@@ -54,8 +54,25 @@ def test_characters_without_a_us_key(char: str) -> None:
         keys_for_char(char)
 
 
-def test_send_key_arguments() -> None:
-    assert send_key_arguments(("ctrl", "c"), 40) == {
-        "keys": [{"type": "qcode", "data": "ctrl"}, {"type": "qcode", "data": "c"}],
-        "hold-time": 40,
+def test_key_events_keep_the_order() -> None:
+    assert key_events(("ctrl", "c"), down=True) == {
+        "events": [
+            {"type": "key", "data": {"down": True, "key": {"type": "qcode", "data": "ctrl"}}},
+            {"type": "key", "data": {"down": True, "key": {"type": "qcode", "data": "c"}}},
+        ]
     }
+
+
+@pytest.mark.parametrize(
+    ("keys", "flags", "seen"),
+    [
+        (("ctrl", "esc"), 0b0100, True),
+        (("ctrl", "esc"), 0b1000, False),
+        (("ctrl", "alt", "delete"), 0b0100, False),
+        (("ctrl", "alt", "delete"), 0b1100, True),
+        (("shift", "tab"), 0b0010, True),
+        (("meta_l", "r"), 0, True),  # the BIOS has no flag for it
+    ],
+)
+def test_the_guest_has_seen_the_keys(keys: tuple[str, ...], flags: int, *, seen: bool) -> None:
+    assert seen_down(keys, flags) is seen
