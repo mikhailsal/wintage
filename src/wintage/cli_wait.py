@@ -13,12 +13,18 @@ from typing import TYPE_CHECKING
 
 from wintage.health import ticks_between, verdict
 from wintage.image import Region, diff_box
-from wintage.png import decode_png
+from wintage.png import read_png
 from wintage.qmp import QmpError
 from wintage.screentext import ScreenText
 from wintage.targets import UsageError
 from wintage.vm import save_png
-from wintage.waiting import FailureSeenError, MachineStateError, WaitSpec, WaitTimeoutError
+from wintage.waiting import (
+    FailureSeenError,
+    MachineStateError,
+    UnwatchedError,
+    WaitSpec,
+    WaitTimeoutError,
+)
 
 if TYPE_CHECKING:
     import argparse
@@ -84,7 +90,7 @@ def spec_from_args(args: argparse.Namespace) -> WaitSpec | None:
         if args.fail_text is not None:
             raise UsageError("--fail-text goes with a wait: a text, --image, --change, --stable")
         return None
-    image = decode_png(args.image.read_bytes()) if args.image else None
+    image = read_png(args.image) if args.image else None
     try:
         return WaitSpec(
             text=args.pattern,
@@ -143,7 +149,7 @@ def run_wait(
         return 0
     try:
         result = vm.wait(spec, reference)
-    except (WaitTimeoutError, FailureSeenError) as error:
+    except (WaitTimeoutError, FailureSeenError, UnwatchedError) as error:
         _save_shot(vm, args.shot, error.frame)
         raise
     except MachineStateError:

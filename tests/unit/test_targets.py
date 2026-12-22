@@ -62,7 +62,8 @@ def test_only_a_run_can_be_drafted(workspace: Workspace) -> None:
     with pytest.raises(UsageError, match="there is no run m@r"):
         targets.draft_of(workspace, "m@r")
     machine_paths(workspace.var_dir, "m").folder.joinpath("runs", "r").mkdir(parents=True)
-    assert "params = []" in targets.draft_of(workspace, "m@r")  # nothing was done yet
+    with pytest.raises(ValueError, match="no step to write down in m@r"):
+        targets.draft_of(workspace, "m@r")  # nothing was done yet
 
 
 def test_down_deletes_a_run_and_stops_a_base(

@@ -13,8 +13,12 @@ which may then still claim a text mode. The screenshot's size tells the truth in
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from wintage.matching import spans
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 BIOS_DATA_AREA = 0x400
 BIOS_DATA_AREA_SIZE = 0x100
@@ -89,7 +93,12 @@ class TextScreen:
 
     def contains(self, pattern: str) -> bool:
         """Tell whether a regular expression matches somewhere on the screen."""
-        return any(True for _ in spans(pattern, self.text()))
+        return any(True for _ in self.matching(pattern))
+
+    def matching(self, pattern: str) -> Iterator[str]:
+        """Return the texts a regular expression matches, one after another."""
+        text = self.text()
+        return (text[start:end] for start, end in spans(pattern, text))
 
 
 def _word(data: bytes, offset: int) -> int:

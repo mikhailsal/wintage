@@ -18,6 +18,7 @@ import json
 import secrets
 import shutil
 import subprocess
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,6 +40,7 @@ LAYER = "disk.qcow2"
 RUN_RECORD = "run.json"
 PRIVATE = 0o700  # a guest's memory and disk can hold passwords and cookies
 LOCK = "throwaway.lock"
+DELETE_TRIES = 5
 CD_DEVICE = "ide1-cd0"  # QEMU's name for the drive qemu.py puts the CD into
 # Fields of a definition that do not change the emulated computer.
 NOT_HARDWARE = ("name", "description", "codepage", "vnc_display", "cdrom_media")
@@ -278,7 +280,15 @@ def discard(base: MachinePaths, run: str) -> bool:
 
 def _delete(paths: MachinePaths) -> None:
     stop(paths)
-    shutil.rmtree(paths.folder)
+    for left in reversed(range(DELETE_TRIES)):
+        try:
+            shutil.rmtree(paths.folder)
+        except OSError:  # another command may be writing its last words about the run
+            if not left:
+                raise
+            time.sleep(0.05)
+        else:
+            return
 
 
 def _cd_in_drive(vm: Vm) -> str | None:

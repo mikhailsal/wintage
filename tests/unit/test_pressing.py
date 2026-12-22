@@ -77,7 +77,9 @@ def keyboard(monkeypatch: pytest.MonkeyPatch) -> Keyboard:
 @pytest.fixture
 def vm(keyboard: Keyboard, tmp_path: Path) -> Vm:
     machine = parse_machine("m", {"qemu": {"memory_mb": 16}})
-    return Vm(machine, machine_paths(tmp_path, "m"), cast("QmpClient", keyboard))
+    paths = machine_paths(tmp_path, "m")
+    paths.folder.mkdir()  # as a machine that runs has it
+    return Vm(machine, paths, cast("QmpClient", keyboard))
 
 
 def test_a_combination_is_held_until_the_guest_has_seen_it(vm: Vm, keyboard: Keyboard) -> None:

@@ -12,6 +12,7 @@ from wintage import cli, cli_recipe, mcp_tools, playing
 from wintage.acting import Outcome, Step
 from wintage.cli_wait import EXIT_FAILED, EXIT_USAGE
 from wintage.fontfiles import FontsMissingError
+from wintage.image import Region
 from wintage.journal import read_journal
 from wintage.mcp_server import Cancel, JsonObject
 from wintage.mcp_tools import Toolbox
@@ -172,3 +173,35 @@ def test_what_an_agent_does_comes_back_as_a_draft(workspace: Workspace, vm: Fake
     assert vm.did == ["dir\n"]
     text = str(toolbox.draft({"machine": "m@r"}, Cancel())[0]["text"])
     assert 'type = "dir\\n"\nuntil_text = "C:"\nfail_text = "Bad"\n' in text
+
+
+def test_an_agent_sees_what_the_last_step_of_a_recipe_changed(
+    workspace: Workspace, vm: FakeVm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = Outcome(ok=True, message="seen", frame=vm.frame(), changed=Region(0, 0, 1, 1))
+    monkeypatch.setattr(playing, "perform", lambda *_: changed)
+    call: JsonObject = {"machine": "m@r", "recipe": "go", "params": {"x": "1"}, "show": ["changes"]}
+    said, picture = Toolbox(workspace).play(call, Cancel())
+    assert str(said["text"]).startswith("played go")
+    assert decode_png(base64.b64decode(str(picture["data"]))) == FRAME
+
+
+def test_a_run_without_a_step_has_no_draft(
+    workspace: Workspace, vm: FakeVm, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert vm.did == []
+    assert command(workspace, "draft", "m@r") == 1
+    assert "no step to write down in m@r" in capsys.readouterr().err
+
+
+def test_a_recipe_whose_machine_is_gone_leaves_no_picture(
+    workspace: Workspace, vm: FakeVm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gone = Outcome(ok=False, message="MACHINE STOPPED OR HUNG: x", frame=None)
+    monkeypatch.setattr(playing, "perform", lambda *_: gone)
+
+    def refuse(_recipe: str) -> Path:
+        raise FileNotFoundError("the run is deleted")
+
+    monkeypatch.setattr(vm, "failure_picture", refuse)
+    assert command(workspace, "play", "m@r", "go", "x=1") == EXIT_FAILED

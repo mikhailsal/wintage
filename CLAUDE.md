@@ -140,8 +140,9 @@ prefer them to the commands above: `act` types, presses, waits and returns the s
 `play` and `draft` are the recipe commands.
 - Give `act` an `until_text` when you know what comes. Without a wait it returns once the screen
   has changed and stood still for a second: a slow machine may pause longer half-way.
-- Results that begin with TIMEOUT, FAILURE SEEN, RECIPE FAILED, NOTHING CHANGED, BAD PATTERN or
-  MACHINE STOPPED OR HUNG are not marked as errors: read the first line.
+- Results that begin with TIMEOUT, FAILURE SEEN, RECIPE FAILED, NOTHING CHANGED, BAD PATTERN,
+  SCREEN NOT READ (`fail_text` with no fonts to read the screen with) or MACHINE STOPPED OR HUNG
+  are not marked as errors: read the first line.
 - `save_to` (only in `act`; without input it just looks) wants a new file name each time. `save`
   and `load` on a base machine want `write_base`, as `up` does: only when the owner asks.
 - With `stable` after input, `timeout` covers the reaction and the stillness together.

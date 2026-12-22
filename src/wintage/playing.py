@@ -74,6 +74,7 @@ def words_on_screen(vm: Vm, outcome: Outcome) -> str:
         return "(the machine is gone)"
     try:
         with telling_loss():
-            return vm.read_screen(outcome.frame).text() or "(no text on the screen)"
+            screen = outcome.screen or vm.read_screen(outcome.frame)
+            return screen.text() or "(no text on the screen)"
     except (FontsMissingError, MachineStateError) as error:
         return f"(no text: {error})"

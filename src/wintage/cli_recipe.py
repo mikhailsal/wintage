@@ -47,11 +47,12 @@ def cmd_play(workspace: Workspace, args: argparse.Namespace) -> int:
     with running(workspace, args.machine) as vm:
         with recording(vm, {"play": args.recipe, "params": values}) as result:
             played = play(vm, recipe, values, tell=partial(print, flush=True))
-            result.ok, result.message, result.frame = played.ok, played.end, played.outcome.frame
+            result.take(played.outcome, played.end)
         if played.ok:
             _save(vm, played, args.shot)
             return 0
-        _save(vm, played, args.shot or vm.failure_picture(recipe.name))
+        if played.outcome.frame is not None:  # else the machine is gone
+            _save(vm, played, args.shot or vm.failure_picture(recipe.name))
         print(f"screen:\n{words_on_screen(vm, played.outcome)}")
         return EXIT_FAILED
 
@@ -59,10 +60,7 @@ def cmd_play(workspace: Workspace, args: argparse.Namespace) -> int:
 def _save(vm: Vm, played: Played, out: Path | None) -> None:
     if out is None:
         return
-    frame = played.outcome.frame
-    if frame is None and not played.ok:
-        return  # the machine is gone
-    width, height = save_png(frame or vm.frame(), out)
+    width, height = save_png(played.outcome.frame or vm.frame(), out)
     print(f"{out}: {width}x{height}")
 
 

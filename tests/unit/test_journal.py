@@ -2,24 +2,27 @@
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from wintage.acting import Step
+from wintage.acting import Outcome, Step, perform
 from wintage.image import Region
 from wintage.journal import Entry, Shown, picture, read_journal, recording, step_fields
 from wintage.png import RgbImage
 from wintage.qemu import MachinePaths
 from wintage.qmp import QmpClosedError
 from wintage.textscreen import TextScreen, VideoState
-from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError
+from wintage.vm import Vm
+from wintage.waiting import FailureSeenError, MachineStateError, WaitSpec, WaitTimeoutError
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from wintage.vm import Vm
+    from wintage.machine import Machine
+    from wintage.qmp import QmpClient
 
 DOT, SPOT = RgbImage(1, 1, b"\1\2\3"), RgbImage(1, 1, b"\4\5\6")
 TEXT_MODE = RgbImage(640, 400, bytes(640 * 400 * 3))
@@ -150,9 +153,104 @@ def test_a_line_cut_off_by_a_full_disk_does_not_spoil_the_rest(paths: MachinePat
     assert len(read_journal(paths)) == 1
 
 
+def test_a_step_after_a_cut_off_line_is_kept(paths: MachinePaths) -> None:
+    record(Screens(paths))
+    file = paths.folder / "journal" / "steps.jsonl"
+    with file.open("ab") as journal:
+        journal.write('{"did": {"type": "Ы'.encode()[:-1])  # the disk was full half-way
+    record(Screens(paths))
+    assert [entry.ok for entry in read_journal(paths)] == [True, True]
+
+
+def test_a_picture_is_never_written_over(paths: MachinePaths) -> None:
+    (paths.folder / "journal").mkdir()
+    (paths.folder / "journal" / "own.png").touch()  # somebody else's
+    first = record(Screens(paths, [TEXT_MODE, SPOT]))  # from a text mode to a graphics one
+    second = record(Screens(paths, [DOT, DOT]))
+    names = [shown.picture for shown in (first.after, second.before, second.after) if shown]
+    assert [picture(paths, name or "") for name in names] == [SPOT, DOT, DOT]
+
+
+@pytest.mark.parametrize("frames", [[ValueError("cut off"), SPOT], [DOT, ValueError("cut off")]])
+def test_a_screen_that_cannot_be_decoded_does_not_fail_the_step(
+    paths: MachinePaths, frames: list[RgbImage | Exception]
+) -> None:
+    entry = record(Screens(paths, frames))
+    assert (entry.ok, entry.message) == (True, "done")
+    assert None in (entry.before, entry.after)
+
+
+def test_a_line_separator_in_a_pattern_does_not_end_the_line(paths: MachinePaths) -> None:
+    did = step_fields(Step(wait=WaitSpec(text="a\u2028b")))
+    with recording(cast("Vm", Screens(paths)), did) as result:
+        result.ok = True
+    assert [entry.did for entry in read_journal(paths)] == [did]
+
+
 def test_a_text_that_is_not_valid_unicode_does_not_fail_the_step(paths: MachinePaths) -> None:
     broken = "\ud800|OK"  # half of a character, as a tool's JSON may bring it
     did = step_fields(Step(wait=WaitSpec(text=broken)))
     with recording(cast("Vm", Screens(paths)), did) as result:
         result.ok = True
     assert read_journal(paths)[-1].did == {"until_text": broken}
+
+
+@pytest.mark.parametrize("deleted_at", [1, 2])
+def test_a_run_deleted_meanwhile_does_not_come_back(paths: MachinePaths, deleted_at: int) -> None:
+    class Quitting:
+        """QEMU that is gone; at one of the questions its run is deleted too."""
+
+        asked = 0
+
+        def execute(self, *_command: object) -> None:
+            self.asked += 1
+            if self.asked == deleted_at:
+                shutil.rmtree(paths.folder)
+            raise QmpClosedError("gone")
+
+    vm = Vm(cast("Machine", None), paths, cast("QmpClient", Quitting()))
+    step = Step("secret")
+    with recording(vm, step_fields(step)) as result:
+        outcome = perform(vm, step, lambda _seconds: None)
+        result.take(outcome)
+    assert outcome.message.startswith("MACHINE STOPPED OR HUNG")
+    assert not paths.folder.exists()
+
+
+def test_the_text_on_which_a_failure_was_seen_is_kept(paths: MachinePaths) -> None:
+    box = TextScreen(VideoState(3, 80, 25, 0, 0, 0), ("Error 5",), ())
+    screens = Screens(paths, [TEXT_MODE], "all fine")  # it closes by itself
+    with recording(cast("Vm", screens), {}) as result:
+        result.take(Outcome(ok=False, message="FAILURE SEEN", frame=TEXT_MODE, screen=box))
+    screens.frames = [TEXT_MODE]
+    error = FailureSeenError("it failed", "", TEXT_MODE, box)
+    with pytest.raises(FailureSeenError), recording(cast("Vm", screens), {}):
+        raise error
+    assert [entry.after for entry in read_journal(paths)] == [Shown(text="Error 5")] * 2
+
+
+def test_nothing_is_written_to_a_new_run_of_the_same_name(paths: MachinePaths) -> None:
+    with recording(cast("Vm", Screens(paths)), step_fields(Step("secret"))):
+        shutil.rmtree(paths.folder)
+        paths.folder.mkdir()
+    assert list(paths.folder.iterdir()) == []
+
+
+def test_a_machine_that_ends_after_the_step_leaves_its_last_picture(paths: MachinePaths) -> None:
+    class Ending(Screens):
+        def text_screen(self) -> TextScreen:
+            raise QmpClosedError("gone")
+
+    entry = record(Ending(paths))
+    assert entry.after is not None
+    assert picture(paths, entry.after.picture or "") == SPOT
+
+
+def test_a_run_deleted_during_a_screendump_is_a_machine_that_stopped(paths: MachinePaths) -> None:
+    class Deleted:
+        def execute(self, *_command: object) -> None:
+            shutil.rmtree(paths.folder)
+
+    vm = Vm(cast("Machine", None), paths, cast("QmpClient", Deleted()))
+    with pytest.raises(QmpClosedError, match="is deleted"):
+        vm.frame()

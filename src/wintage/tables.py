@@ -62,9 +62,13 @@ class Table:
         value = self._get(key, object, default)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise DefinitionError(f"{self._where}: {key} must be a number of seconds")
-        if not math.isfinite(value) or value < 0:
-            raise DefinitionError(f"{self._where}: {key} must be 0 or more seconds, not {value}")
-        return float(value)
+        try:
+            seconds = float(value)
+        except OverflowError:  # an integer of hundreds of digits
+            seconds = math.inf
+        if not math.isfinite(seconds) or seconds < 0:
+            raise DefinitionError(f"{self._where}: {key} must be 0 or more seconds, not {seconds}")
+        return seconds
 
     def boolean(self, key: str, *, default: bool) -> bool:
         """Return true or false."""

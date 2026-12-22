@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import itertools
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from wintage import matching
 from wintage.fontfiles import FontsMissingError
 from wintage.health import Probe, parse_registers
 from wintage.image import Region
@@ -16,6 +17,7 @@ from wintage.textscreen import TextScreen, VideoState
 from wintage.waiting import (
     FailureSeenError,
     MachineStateError,
+    UnwatchedError,
     WaitSpec,
     WaitTimeoutError,
     wait,
@@ -235,12 +237,62 @@ def test_a_text_that_means_failure_ends_the_wait_at_once(spec: WaitSpec) -> None
 
 
 def test_an_old_failure_counts_only_after_it_has_been_away() -> None:
-    old = WaitSpec(text="ready", fail_text="Error", fail_is_old=True)
+    old = WaitSpec(text="ready", fail_text="Error", old_failures=frozenset({"Error"}))
     assert run(Machine(text=lambda t: "Error" if t < 2 else "ready"), old) < 2.5
     again = Machine(text=lambda t: "Loading" if 1 <= t < 2 else "Error")
     with pytest.raises(FailureSeenError):
         run(again, old)
     assert 2 <= again.t < 2.5
+
+
+def test_a_wait_tells_which_old_failures_never_went_away() -> None:
+    old = frozenset({"Error 1", "Error 2"})
+    spec = WaitSpec(text="ready", fail_text=r"Error \d", old_failures=old)
+    result = wait(Machine(text=lambda _t: "Error 2 ready"), spec)
+    assert result.old_failures == {"Error 2"}
+
+
+def test_a_failure_is_told_before_the_rest_of_the_screen_is_searched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(matching, "MATCH_LIMIT_S", 0.5)
+    machine = Machine(text=lambda _t: "Error\n" + "a" * 40 + "!")
+    with pytest.raises(FailureSeenError):
+        run(machine, WaitSpec(text="ready", fail_text="Error|(a+)+$"))
+
+
+@pytest.mark.parametrize("asked", [WaitSpec(change=True), WaitSpec(stable=1)])
+def test_a_failure_nobody_could_look_for_is_not_a_success(asked: WaitSpec) -> None:
+    machine = Machine(screen=lambda _t: frame((5, 5, 20, 20)))  # a graphics mode without fonts
+    with pytest.raises(UnwatchedError, match=r"fail_text.*without fonts") as told:
+        run(machine, replace(asked, fail_text="Error"), frame())
+    assert told.value.frame == told.value.result.frame == frame((5, 5, 20, 20))
+
+
+def test_a_logo_on_the_way_may_stay_unread() -> None:
+    machine = Machine(text=lambda t: "C:" if t >= 1 else None)
+    assert run(machine, WaitSpec(stable=2, fail_text="Error")) >= 2
+
+
+def test_a_failure_is_told_with_the_screen_it_was_seen_on() -> None:
+    machine = Machine(
+        text=lambda t: "Error" if 1 <= t < 1.2 else "Loading",
+        screen=lambda t: frame((5, 5, 20, 20)) if 1 <= t < 1.2 else frame(),
+    )
+    with pytest.raises(FailureSeenError) as told:
+        run(machine, WaitSpec(text="ready", fail_text="Error"))
+    assert told.value.frame == frame((5, 5, 20, 20))
+    assert told.value.screen is not None
+    assert told.value.screen.text() == "Error"
+
+
+def test_another_failure_in_place_of_the_old_one_is_new() -> None:
+    old = frozenset({"Access denied"})
+    spec = WaitSpec(text="ready", fail_text="Access denied|Disk full", old_failures=old)
+    machine = Machine(text=lambda t: "Access denied" if t < 2 else "Disk full\nready")
+    with pytest.raises(FailureSeenError):
+        run(machine, spec)
+    assert 2 <= machine.t < 2.5
 
 
 def test_a_still_timer_in_real_mode_is_a_hang() -> None:
@@ -290,8 +342,17 @@ def test_describe(spec: WaitSpec, words: str) -> None:
         ({"image": frame(), "text": "a"}, "one of"),
         ({"text": "Setup ("}, "bad regular expression 'Setup \\(': missing \\)"),
         ({"text": "a", "region": Region(0, 0, 5, 5)}, "region looks at pictures"),
+        ({"text": ""}, "an empty text is on every screen"),
+        ({"text": "a", "fail_text": ""}, "an empty text is on every screen"),
+        ({"text": "a", "timeout": -1.0}, "timeout must be 0 or more seconds"),
+        ({"text": "a", "stable": float("nan")}, "stable must be 0 or more seconds"),
     ],
 )
 def test_spec_refuses(arguments: dict[str, Any], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         WaitSpec(**arguments)
+
+
+def test_a_timeout_says_why_the_screen_was_not_read() -> None:
+    with pytest.raises(WaitTimeoutError, match="without fonts"):
+        run(Machine(), WaitSpec(text="ready", fail_text="Error", timeout=1))

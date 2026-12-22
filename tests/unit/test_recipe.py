@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
 import tomllib
 from pathlib import Path
 
 import pytest
 
+from wintage import png
 from wintage.image import Region
 from wintage.png import RgbImage, encode_png
 from wintage.recipe import (
@@ -17,6 +19,7 @@ from wintage.recipe import (
     find_recipe,
     load_recipe,
     parse_recipe,
+    recipe_names,
 )
 from wintage.tables import DefinitionError
 from wintage.workspace import Workspace, default_root
@@ -62,9 +65,15 @@ def test_parameters_are_typed_as_they_are_and_searched_for_as_plain_text() -> No
     assert recipe.signature() == "r url=… title=…"
 
 
+def test_only_what_is_typed_may_be_empty() -> None:
+    assert parse(OPEN).fill({"url": "", "title": "t"})[1].text == "\n"
+
+
 @pytest.mark.parametrize(
     ("values", "words"),
     [
+        ({"url": "u", "title": ""}, "title is empty"),
+        ({"url": "u", "title": " "}, "title is empty"),
         ({"url": "u"}, "needs title"),
         ({"url": "u", "title": "t", "x": "y"}, "has no parameter x"),
         ({"url": "привет", "title": "t"}, "US keyboard"),
@@ -101,6 +110,9 @@ def test_a_text_with_braces_can_be_written_down(text: str) -> None:
         (HEAD + "[[step]]\nuntil_text = 'x'\ntimeout = -1", "0 or more"),
         (HEAD + "[[step]]\nuntil_text = '('", "bad regular expression"),
         (HEAD + "[[step]]\nuntil_text = 'x'\nfail_text = '('", "bad regular expression"),
+        (HEAD + "[[step]]\nuntil_text = 'a{4294967296}'", "bad regular expression"),
+        (HEAD + f"[[step]]\nuntil_text = '{'(' * 9999}{')' * 9999}'", "bad regular expression"),
+        (HEAD + "[[step]]\nstable = 1\ntimeout = " + "9" * 400, "0 or more"),
         (HEAD + "[[step]]\nuntil_text = ''", "on every screen"),
         (HEAD + "[[step]]\nuntil_text = 'x'\nuntil_change = true", "not several"),
         (HEAD + "[[step]]\nstable = 1\nregion = '1,2'", "1,2"),
@@ -136,6 +148,38 @@ def test_recipes_are_found_by_name_or_by_file(tmp_path: Path) -> None:
         find_recipe(tmp_path / "x", "../one")
     with pytest.raises(DefinitionError, match="no recipe at"):
         find_recipe(tmp_path, tmp_path / "two.toml")
+    (tmp_path / "open_Page 2.toml").write_text(OPEN, encoding="utf-8")
+    (tmp_path / "two.toml.toml").write_text(OPEN, encoding="utf-8")  # its name would be a path
+    assert {find_recipe(tmp_path, name).name for name in recipe_names(tmp_path)} == {
+        "one",
+        "open_Page 2",
+    }
     file.write_text("about = ", encoding="utf-8")
     with pytest.raises(DefinitionError, match=r"one\.toml"):
         find_recipe(tmp_path, "one")
+
+
+def test_what_is_not_a_plain_file_is_not_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    os.mkfifo(tmp_path / "pipe.png")
+    os.mkfifo(tmp_path / "pipe.toml")
+    (tmp_path / "big.png").write_bytes(encode_png(RgbImage(1, 1, b"abc")))
+    monkeypatch.setattr(png, "MAX_FILE", 9)
+    for name in ("pipe.png", "big.png"):
+        with pytest.raises(DefinitionError, match=name):
+            parse(f"{HEAD}[[step]]\nuntil_image = '{name}'", tmp_path)
+    with pytest.raises(DefinitionError, match="no recipe at"):
+        load_recipe(tmp_path / "pipe.toml")
+
+
+@pytest.mark.parametrize("source", ["x = " + "9" * 5000, "x = " + "[" * 9999])
+def test_a_file_toml_chokes_on_is_a_mistake_too(tmp_path: Path, source: str) -> None:
+    (tmp_path / "a.toml").write_text(source, encoding="utf-8")
+    with pytest.raises(DefinitionError, match=r"a\.toml"):
+        load_recipe(tmp_path / "a.toml")
+
+
+def test_a_recipe_that_cannot_be_opened_is_a_mistake_too(tmp_path: Path) -> None:
+    with pytest.raises(DefinitionError, match="too long"):
+        load_recipe(tmp_path / f"{'a' * 300}.toml")

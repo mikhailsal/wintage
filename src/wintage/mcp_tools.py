@@ -12,7 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from wintage.acting import Outcome, Step, perform
+from wintage.acting import Step, perform
 from wintage.health import verdict
 from wintage.journal import recording, step_fields
 from wintage.mcp_server import Cancel, JsonObject, Server, Tool, text
@@ -159,7 +159,7 @@ class Toolbox:
         with running(self._workspace, str(arguments["machine"])) as vm:
             with recording(vm, step_fields(step)) as result:
                 outcome = perform(vm, step, cancel.sleep)
-                result.ok, result.message, result.frame = outcome.ok, outcome.message, outcome.frame
+                result.take(outcome)
             return view.render(vm, outcome)
 
     def play(self, arguments: JsonObject, cancel: Cancel) -> list[JsonObject]:
@@ -178,15 +178,11 @@ class Toolbox:
         with running(self._workspace, target) as vm:
             with recording(vm, {"play": name, "params": values}) as result:
                 played = play(vm, recipe, values, cancel.sleep)
-                result.ok, result.message, result.frame = (
-                    played.ok,
-                    played.end,
-                    played.outcome.frame,
-                )
+                result.take(played.outcome, played.end)
             if not played.ok and view.show is None:
                 view = replace(view, show=("text", "image"))
             said = "\n".join([played.end, *played.lines[:-1]])
-            return view.render(vm, Outcome(played.ok, said, played.outcome.frame))
+            return view.render(vm, replace(played.outcome, message=said))
 
     def draft(self, arguments: JsonObject, _cancel: Cancel) -> list[JsonObject]:
         """Make a recipe of what was done with a run."""

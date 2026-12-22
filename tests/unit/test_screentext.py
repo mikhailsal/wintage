@@ -106,3 +106,10 @@ def test_a_match_points_at_its_own_part_of_the_line() -> None:
 )
 def test_a_picture_becomes_the_letter_that_fits_its_word(options: list[str], text: str) -> None:
     assert resolve(options) == text
+
+
+def test_every_text_that_matches_is_told() -> None:
+    place, starts = Region(0, 0, 70, 10), tuple(range(0, 70, 10))
+    lines = tuple(TextLine(words, place, starts) for words in ("Error 5", "it runs", "Error 7"))
+    assert set(ScreenText(lines).matching(r"Error \d")) == {"Error 5", "Error 7"}
+    assert set(ScreenText(()).matching("Error")) == set()

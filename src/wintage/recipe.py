@@ -28,13 +28,12 @@ from typing import TYPE_CHECKING
 
 from wintage.acting import Step
 from wintage.image import Region
-from wintage.machine import NAME_PATTERN
-from wintage.png import decode_png
+from wintage.png import read_png
 from wintage.tables import DefinitionError, Table
 from wintage.waiting import WaitSpec
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
 SUFFIX = ".toml"
 _PARAMETER = re.compile(r"[a-z][a-z0-9_]*\Z")
@@ -63,6 +62,12 @@ class Recipe:
         unknown = sorted(set(values) - set(self.params))
         problems = [f"needs {', '.join(missing)}"] if missing else []
         problems += [f"has no parameter {', '.join(unknown)}"] if unknown else []
+        sought = {name for step in self.steps for name in _places(_patterns(step))}
+        problems += [
+            f"looks for {{{name}}} on the screen, but {name} is empty"
+            for name in self.params
+            if name in sought and name in values and not values[name].strip()
+        ]
         if problems:
             raise ParameterError(f"recipe {self.name} {' and '.join(problems)}")
         try:
@@ -92,10 +97,13 @@ def _put(text: str, value: Callable[[str], str]) -> str:
     return _PLACE.sub(lambda m: f"{{{m[1]}}}" if m[1] else value(m[2]), text)
 
 
-def _places(step: Step) -> set[str]:
-    """Return the names a step has places for."""
+def _patterns(step: Step) -> list[str]:
     spec = step.wait
-    texts = [step.text, *([spec.text or "", spec.fail_text or ""] if spec else [])]
+    return [spec.text or "", spec.fail_text or ""] if spec else []
+
+
+def _places(texts: Iterable[str]) -> set[str]:
+    """Return the names the texts have places for."""
     return {match[2] for text in texts for match in _PLACE.finditer(text) if match[2]}
 
 
@@ -125,7 +133,7 @@ def parse_recipe(name: str, data: Mapping[str, object], folder: Path) -> Recipe:
     steps = tuple(_read_step(table, folder) for table in tables)
     used: set[str] = set()
     for table, step in zip(tables, steps, strict=True):
-        places = _places(step)
+        places = _places([step.text, *_patterns(step)])
         if unknown := sorted(places - set(params)):
             raise table.fail(f"{{{unknown[0]}}} is not in params (the text itself: {{{{…}}}})")
         used |= places
@@ -147,13 +155,11 @@ def _read_step(table: Table, folder: Path) -> Step:
     table.finish()
     if text is None and image is None and not change and stable <= 0:
         raise table.fail("it waits for nothing: add until_text, or `stable = 1`")
-    if "" in (text, fail_text):
-        raise table.fail("an empty text is on every screen")
     file = folder / image if image is not None else None
     try:
         spec = WaitSpec(
             text=text,
-            image=decode_png(file.read_bytes()) if file else None,
+            image=read_png(file) if file else None,
             change=change,
             stable=stable,
             region=Region.parse(region) if region is not None else None,
@@ -168,26 +174,26 @@ def _read_step(table: Table, folder: Path) -> Step:
 
 def load_recipe(path: Path) -> Recipe:
     """Read a recipe file."""
-    try:
-        with path.open("rb") as file:
-            data = tomllib.load(file)
-    except FileNotFoundError as error:
-        raise DefinitionError(f"no recipe at {path}") from error
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+    try:  # only a plain file: a pipe may never end
+        data = tomllib.loads(path.read_bytes().decode()) if path.is_file() else None
+    except (OSError, ValueError, RecursionError) as error:  # not TOML, or too much for the parser
         raise DefinitionError(f"{path}: {error}") from error
+    if data is None:
+        raise DefinitionError(f"no recipe at {path}")
     return parse_recipe(path.stem, data, path.parent)
 
 
 def recipe_names(folder: Path) -> list[str]:
     """List the recipes of a machine by the names ``find_recipe`` takes."""
-    return sorted(path.stem for path in folder.glob(f"*{SUFFIX}"))
+    names = (path.stem for path in folder.glob(f"*{SUFFIX}"))
+    return sorted(name for name in names if not name.endswith(SUFFIX))  # that would be a path
 
 
 def find_recipe(folder: Path, recipe: str | Path) -> Recipe:
     """Load a recipe: a path ending in ``.toml``, or the name of one in the machine's folder."""
     if str(recipe).endswith(SUFFIX):
         return load_recipe(Path(recipe))
-    if not NAME_PATTERN.match(str(recipe)) or str(recipe) not in recipe_names(folder):
+    if str(recipe) not in recipe_names(folder):
         known = ", ".join(recipe_names(folder)) or "none"
         raise DefinitionError(
             f"no recipe {str(recipe)!r} in {folder} (known: {known}); a file is given as *{SUFFIX}"

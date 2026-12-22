@@ -84,3 +84,11 @@ def test_a_test_gets_the_step_the_screen_and_a_picture(
 
 class _Named:
     name = "m"
+
+
+def test_the_picture_of_a_failure_does_not_bring_a_deleted_run_back(tmp_path: Path) -> None:
+    paths = MachinePaths(tmp_path / "run")
+    machine = Vm(cast("Machine", _Named()), paths, cast("QmpClient", None))
+    with pytest.raises(FileNotFoundError):
+        machine.failure_picture("go")
+    assert not paths.folder.exists()

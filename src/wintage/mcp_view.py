@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, crop
 from wintage.mcp_server import JsonObject, text
-from wintage.png import decode_png, encode_png
+from wintage.png import encode_png, read_png
 from wintage.screentext import ScreenText
 from wintage.targets import UsageError
 from wintage.waiting import MachineStateError, WaitSpec, telling_loss
@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from wintage.acting import Outcome
     from wintage.png import RgbImage
     from wintage.vm import Vm
+    from wintage.waiting import AnyScreen
 
 
 def string(arguments: JsonObject, name: str) -> str | None:
@@ -71,7 +72,7 @@ def wait_spec(arguments: JsonObject) -> WaitSpec | None:
         return None
     return WaitSpec(
         text=spec_text,
-        image=decode_png(template.read_bytes()) if template else None,
+        image=read_png(template) if template else None,
         change=change,
         stable=stable,
         region=region,
@@ -113,7 +114,7 @@ class View:
         if part is None:  # the input may have changed the video mode; what it did matters more
             head.append(f"NO PICTURE of crop {self.crop}: it is outside this screen")
         if self.show is None or "text" in self.show:
-            words, note = _read(vm, frame)
+            words, note = _read(vm, frame, outcome.screen)
             head.append(note)
         if part and ((self.show is None and not words) or "image" in (self.show or ())):
             pictures.append(part)
@@ -149,11 +150,11 @@ def _save(picture: RgbImage, path: Path) -> str:
     return f"saved: {path}"
 
 
-def _read(vm: Vm, frame: RgbImage) -> tuple[str, str]:
-    """Return the text of the screen and a line about it."""
+def _read(vm: Vm, frame: RgbImage, screen: AnyScreen | None) -> tuple[str, str]:
+    """Return the text of the screen, unless it was read already, and a line about it."""
     try:
         with telling_loss():
-            screen = vm.read_screen(frame)
+            screen = screen or vm.read_screen(frame)
     except (FontsMissingError, MachineStateError) as error:  # what the step did is told anyway
         return "", f"no text: {error}"
     if isinstance(screen, ScreenText):

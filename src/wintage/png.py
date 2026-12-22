@@ -5,6 +5,10 @@ from __future__ import annotations
 import struct
 import zlib
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PPM_HEADER_FIELDS = 4  # magic, width, height, maximum sample value
@@ -13,6 +17,7 @@ _PNG_BYTES_PER_PIXEL = {2: 3, 6: _RGBA}  # colour type: RGB, RGBA
 _PNG_LAST_FILTER = 4  # Paeth
 _PNG_DEPTH = 8  # bits per channel: the only depth decode_png reads
 _MAX_SIDE = 4096  # no emulated screen comes near; a small file can claim to be huge
+MAX_FILE = 64 * 1024 * 1024  # bytes: more than a picture of _MAX_SIDE in both directions
 
 
 @dataclass(frozen=True)
@@ -151,6 +156,15 @@ def decode_png(data: bytes) -> RgbImage:
             rgb[channel::3] = pixels[channel::4]
         pixels = bytes(rgb)
     return RgbImage(width, height, pixels)
+
+
+def read_png(file: Path) -> RgbImage:
+    """Read a PNG file, but no pipe or device, which may never end, and nothing huge."""
+    if not file.is_file():
+        raise ValueError(f"no picture at {file}")
+    if file.stat().st_size > MAX_FILE:
+        raise ValueError(f"{file} is too large for a picture of a screen")
+    return decode_png(file.read_bytes())
 
 
 def _chunk(kind: bytes, payload: bytes) -> bytes:

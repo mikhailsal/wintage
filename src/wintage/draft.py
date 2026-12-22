@@ -9,16 +9,18 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.fontfiles import FontsMissingError
-from wintage.journal import picture, read_journal
-from wintage.matching import SlowPatternError
+from wintage.journal import DEFAULT_TIMEOUT, picture, read_journal
+from wintage.matching import SlowPatternError, spans
+from wintage.png import read_png
 from wintage.recipe import as_pattern, escape_places
 from wintage.vm import reader_of
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from wintage.journal import Entry, Shown
     from wintage.machine import Machine
@@ -35,6 +37,12 @@ _LETTERS = re.compile(r"[^\W\d_]")
 _ENOUGH = 3  # letters: fewer may be a drive or a clock
 _CLOCK = re.compile(r"\d\d?:\d\d")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+# In a pattern: a character by its name, another escaped one, half of a character.
+_UNWRITABLE = re.compile(r"\\N\{[a-z][a-z0-9_]*\}|\\[\s\S]|[\ud800-\udfff]")
+
+
+class NothingToDraftError(ValueError):
+    """The journal has no step for a recipe."""
 
 
 @dataclass(frozen=True)
@@ -59,11 +67,38 @@ class _Drafted:
     def sure(self) -> bool:
         return self.ok and any(name in self.fields for name in SURE)
 
-    def take_wait(self, entry: Entry) -> None:
-        """Wait for what was looked for afterwards, instead of its own wait."""
-        kept = {name: value for name, value in self.fields.items() if name in INPUT}
-        self.fields = {**kept, **entry.did}
-        self.ok = True
+    def joined(self, look: Mapping[str, object]) -> dict[str, object] | None:
+        """Return the fields with what was looked for afterwards; None if they do not go together.
+
+        What the step itself watched for stays: its ``fail_text``, its stillness, its time.
+        """
+        typed = {name: value for name, value in self.fields.items() if name in INPUT}
+        if not typed:
+            return None
+        own = self.fields if self.ok else {}  # a wait that failed is not wanted again
+        kept: dict[str, object] = {}
+        if "fail_text" in own:
+            if look.get("fail_text", own["fail_text"]) != own["fail_text"]:
+                return None
+            kept["fail_text"] = own["fail_text"]
+        if "until_change" in own and "until_change" in look:
+            return None  # two changes, one after the other
+        if "stable" in own:
+            by_text = "until_text" in look and "stable" not in look  # then the region is free
+            if not by_text and look.get("region") != own.get("region"):
+                return None  # one region would have to do for both
+            kept |= {name: own[name] for name in ("stable", "region") if name in own}
+        joined = {**typed, **kept, **look}
+        if "stable" in joined:
+            joined["stable"] = max(_number(own, "stable", 0.0), _number(look, "stable", 0.0))
+        longest = max(_number(each, "timeout", DEFAULT_TIMEOUT) for each in (own, look))
+        joined.pop("timeout", None)
+        return joined if longest == DEFAULT_TIMEOUT else {**joined, "timeout": longest}
+
+
+def _number(fields: Mapping[str, object], name: str, default: float) -> float:
+    value = fields.get(name)
+    return float(value) if isinstance(value, (int, float)) else default
 
 
 def draft(target: str, machine: Machine, paths: MachinePaths) -> str:
@@ -85,7 +120,7 @@ def draft(target: str, machine: Machine, paths: MachinePaths) -> str:
 
 
 def _of_text(text: str) -> Words:
-    return Words(tuple(text.splitlines()), lambda pattern: re.search(pattern, text) is not None)
+    return Words(tuple(text.splitlines()), lambda pattern: any(True for _ in spans(pattern, text)))
 
 
 def _of_screen(screen: AnyScreen) -> Words:
@@ -102,6 +137,11 @@ def write_draft(
         'about = "Draft: say here what it does"\nparams = []\n'
     )
     items = _joined(entries)
+    if not any(isinstance(item, _Drafted) for item in items):
+        raise NothingToDraftError(
+            f"no step to write down in {target}: nothing was typed, pressed or waited for yet "
+            "(a recipe that was played is not a step)"
+        )
     texts = (item if isinstance(item, str) else _write_step(item, words) for item in items)
     return "\n".join([head, *texts])
 
@@ -119,10 +159,11 @@ def _joined(entries: Sequence[Entry]) -> list[_Drafted | str]:
             items.append(_drafted(entry, notes))
             continue
         waited = entry.ok and any(name in entry.did for name in (*SURE, "until_change", "stable"))
-        if last is not None and not last.sure:
+        joined = last.joined(entry.did) if last is not None and waited else None
+        if last is not None and not last.sure and (joined or not waited):
             last.after = entry.after or last.after
-            if waited:
-                last.take_wait(entry)
+            if joined:
+                last.fields, last.ok = joined, True
         elif waited:
             items.append(_drafted(entry, []))
     return items
@@ -143,6 +184,7 @@ def _played(entry: Entry) -> str:
 def _write_step(step: _Drafted, words: Callable[[Shown | None], Words]) -> str:
     """Write a step, with a text to wait for if it has none."""
     notes = list(step.notes)
+    _drop_lost_picture(step, notes)
     try:
         if step.sure:
             _doubt(step, words, notes)
@@ -155,6 +197,20 @@ def _write_step(step: _Drafted, words: Callable[[Shown | None], Words]) -> str:
     for name, value in step.fields.items():
         lines.append(f"{name} = {_toml(name, value)}")
     return "\n".join(lines) + "\n"
+
+
+def _drop_lost_picture(step: _Drafted, notes: list[str]) -> None:
+    """Do not wait for a picture that a recipe could not read any more."""
+    file = step.fields.get("until_image")
+    if not isinstance(file, str):
+        return
+    try:
+        file.encode()  # a name TOML can hold
+        read_png(Path(file))
+    except (OSError, ValueError) as error:
+        notes.append(f"The picture it waited for cannot be used: {error}")
+        lost = {"until_image"} if "stable" in step.fields else {"until_image", "region"}
+        step.fields = {name: value for name, value in step.fields.items() if name not in lost}
 
 
 def _doubt(step: _Drafted, words: Callable[[Shown | None], Words], notes: list[str]) -> None:
@@ -221,7 +277,20 @@ def _short(text: str) -> str:
 
 
 def _comment(text: str) -> str:
-    return _CONTROL.sub(" ", text)
+    return _CONTROL.sub(" ", text).encode("utf-8", "replace").decode()
+
+
+def _writable(pattern: str) -> str:
+    r"""Write a pattern without what a recipe cannot hold: ``\N{name}``, half of a character."""
+
+    def other(match: re.Match[str]) -> str:
+        found = match[0]
+        if len(found) > len(r"\N"):
+            return r"\N" + found[2:].upper()  # the same character, and no place for a parameter
+        half = "\ud800" <= found[-1] <= "\udfff"
+        return f"\\u{ord(found[-1]):04x}" if half else found
+
+    return _UNWRITABLE.sub(other, pattern)
 
 
 def _toml(name: str, value: object) -> str:
@@ -232,6 +301,8 @@ def _toml(name: str, value: object) -> str:
     if isinstance(value, list):
         return "[" + ", ".join(_toml("", item) for item in value) + "]"
     text = str(value)
+    if name in ("until_text", "fail_text"):
+        text = _writable(text)
     if name in ("type", "until_text", "fail_text"):
         text = escape_places(text)
     if "\\" in text and "'" not in text and not _CONTROL.search(text):

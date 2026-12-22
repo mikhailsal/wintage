@@ -19,6 +19,7 @@ of letting it sit out its whole timeout.
 
 from __future__ import annotations
 
+import math
 import re
 import time
 from contextlib import contextmanager
@@ -57,11 +58,25 @@ class WaitTimeoutError(TimeoutError):
 class FailureSeenError(RuntimeError):
     """The screen shows the text that means failure."""
 
-    def __init__(self, reason: str, seen: str, frame: RgbImage | None) -> None:
-        """Say which text it was and what the screen shows; keep the frame if one was taken."""
+    def __init__(
+        self, reason: str, seen: str, frame: RgbImage | None, screen: AnyScreen | None = None
+    ) -> None:
+        """Say which text it was and what the screen shows; keep that screen: it may be gone."""
         super().__init__(f"{reason}; {seen}")
         self.reason = reason
         self.frame = frame
+        self.screen = screen
+
+
+class UnwatchedError(FontsMissingError):
+    """What was waited for has come, but nobody could read the screen for ``fail_text``."""
+
+    def __init__(self, result: WaitResult, why: FontsMissingError | None) -> None:
+        """Say why the screen cannot be read; keep how the wait ended."""
+        super().__init__(f"the wait is over, but fail_text could not be looked for: {why}")
+        self.reason = str(self)
+        self.result = result
+        self.frame = result.frame
 
 
 class MachineStateError(RuntimeError):
@@ -103,8 +118,9 @@ class Screen(Protocol):
 class WaitSpec:
     """What to wait for. At most one of text, image and change; stable may follow any.
 
-    ``fail_text`` is a regular expression too: when it shows, the wait fails at once. One that was
-    on the screen before the input (``fail_is_old``) counts only after it has been away.
+    ``fail_text`` is a regular expression too: when it shows, the wait fails at once. A text it
+    matched before the input (``old_failures``) counts only after it has been away. A wait that
+    ends on a screen nobody can read is an UnwatchedError then, not a success.
     """
 
     text: str | None = None
@@ -116,7 +132,7 @@ class WaitSpec:
     interval: float = 0.25
     hang_after: float = 10.0  # seconds of a still BIOS timer in real mode; 0 turns it off
     fail_text: str | None = None
-    fail_is_old: bool = False
+    old_failures: frozenset[str] = frozenset()
     image_file: Path | None = None  # where the image came from, for the journal
 
     def __post_init__(self) -> None:
@@ -128,10 +144,15 @@ class WaitSpec:
             raise ValueError("nothing to wait for: give text, an image, change or stable")
         if self.text is not None and self.region is not None and self.stable <= 0:
             raise ValueError("a region looks at pictures; a text wait reads the whole screen")
+        for name, seconds in (("stable", self.stable), ("timeout", self.timeout)):
+            if not math.isfinite(seconds) or seconds < 0:
+                raise ValueError(f"{name} must be 0 or more seconds, not {seconds}")
         for pattern in (self.text, self.fail_text):
+            if pattern == "":
+                raise ValueError("an empty text is on every screen")
             try:
                 re.compile(pattern or "")
-            except re.error as error:
+            except (re.error, OverflowError, RecursionError) as error:
                 raise ValueError(f"bad regular expression {pattern!r}: {error}") from error
 
     def describe(self) -> str:
@@ -157,6 +178,7 @@ class WaitResult:
     screen: AnyScreen | None
     found_at: tuple[int, int] | None  # where the image was found
     elapsed: float
+    old_failures: frozenset[str] = frozenset()  # those of the spec that never went away
 
 
 @dataclass
@@ -172,7 +194,7 @@ class _Run:
     frame_at: float = 0.0  # when it was taken: reading its text may take seconds
     screen: AnyScreen | None = None
     unread: FontsMissingError | None = None  # why the last screen has no text
-    fail_is_old: bool = False
+    old_failures: frozenset[str] = frozenset()
     small_since: float | None = None  # when a cursor-sized change against the reference began
     _first: Probe | None = None
     _last_probe: float = float("-inf")
@@ -207,11 +229,13 @@ class _Run:
         pattern = self.spec.fail_text
         if pattern is None or self.screen is None:
             return
-        if not self.screen.contains(pattern):
-            self.fail_is_old = False
-        elif not self.fail_is_old:
-            reason = f"the screen shows {pattern!r}"
-            raise FailureSeenError(reason, self.seen(), self.frame)
+        shown = set()
+        for text in self.screen.matching(pattern):  # the first new one is enough
+            if text not in self.old_failures:
+                reason = f"the screen shows {pattern!r}"
+                raise FailureSeenError(reason, self.seen(), self.frame, self.screen)
+            shown.add(text)
+        self.old_failures = frozenset(shown)
 
     def _watch(self) -> None:
         if self.now() - self._last_probe < PROBE_EVERY_S:
@@ -231,9 +255,9 @@ class _Run:
         """Describe the last screen: its text, or its size if nobody read it."""
         if self.screen is not None:
             return f"screen:\n{self.screen.text()}"
-        if self.frame is not None:
-            return f"the screen is {self.frame.width}x{self.frame.height} pixels"
-        return f"the screen is in {self.unread}"
+        if self.unread is not None or self.frame is None:
+            return f"the screen is in {self.unread}"
+        return f"the screen is {self.frame.width}x{self.frame.height} pixels"
 
     def pause_or_fail(self) -> None:
         """Sleep one interval, or raise the timeout if the time is up."""
@@ -308,8 +332,8 @@ def wait(
 
     Without a reference, a change wait takes one at the start.
     """
-    run = _Run(source, spec, now, sleep, start=now(), fail_is_old=spec.fail_is_old)
-    need_frame = spec.text is None
+    run = _Run(source, spec, now, sleep, start=now(), old_failures=spec.old_failures)
+    need_frame = spec.text is None or spec.fail_text is not None  # a failure is shown as it was
     if spec.change and reference is None:
         reference = source.frame()
     found: tuple[int, int] | None = None
@@ -322,4 +346,7 @@ def wait(
             run.pause_or_fail()
     if spec.stable > 0:
         _until_stable(run)
-    return WaitResult(run.frame, run.screen, found, now() - run.start)
+    result = WaitResult(run.frame, run.screen, found, now() - run.start, run.old_failures)
+    if spec.fail_text is not None and run.screen is None:
+        raise UnwatchedError(result, run.unread)
+    return result

@@ -63,8 +63,9 @@ timeout = 90
 | `timeout` | seconds, 60 by default |
 
 Every step needs something to wait for, and an unknown field is an error. `{name}` is a parameter.
-In a pattern its value is searched for as plain text, so a title may hold `?` or `(`. For a brace
-with a word in it write `{{name}}`.
+In a pattern its value is searched for as plain text, so a title may hold `?` or `(`; an
+empty one is refused there, for it is on every screen. For a brace with a word in it write
+`{{name}}`.
 
 There are no conditions, no loops and no recipe inside a recipe. When you need them, write Python
 and call `vm.play` from it.
@@ -77,7 +78,10 @@ and call `vm.play` from it.
   `stable = 1`.
 - Give `fail_text` where you know what failure looks like: a dead server is told in seconds, not
   after the timeout. A failure text left on the screen from before the step does not count until
-  it has gone away and come again.
+  it has gone away and come again; another text that the same `fail_text` matches counts at once.
+  The answer shows the screen on which the failure was seen, even if it has closed since.
+- `fail_text` needs a screen that can be read. If the wait ends on a graphics screen without fonts
+  (`wintage fonts` takes them from the machine), the step fails and says so (`SCREEN NOT READ`).
 
 ## Draft one from what you did by hand
 
@@ -89,8 +93,10 @@ uv run wintage draft win98se@try1 > my-recipe.toml
 ```
 
 (the MCP tool is `draft`). Where a step waited for stillness or for nothing, the draft suggests a
-text that was new on the screen and lists others. Check each step, put `{name}` in place of what
-changes, and play the recipe on a fresh run.
+text that was new on the screen and lists others. A look that followed a step becomes the step's
+wait, and the step keeps its own `fail_text` and `stable`; two waits that do not fit into one step
+stay two steps. Check each step, put `{name}` in place of what changes, and play the recipe on a
+fresh run.
 
 **The journal keeps everything that is typed, passwords and keys too**, as plain text in
 `var/<machine>/runs/<run>/journal/`. Do not type secrets in a run you mean to draft from, and read

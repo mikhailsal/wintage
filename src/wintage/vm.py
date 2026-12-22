@@ -18,7 +18,7 @@ from wintage.image import Region, crop
 from wintage.keys import BIOS_SHIFT_FLAGS, key_events, keys_for_char, parse_combo, seen_down
 from wintage.playing import RecipeFailedError, play, words_on_screen
 from wintage.png import RgbImage, encode_png, parse_ppm
-from wintage.qmp import QmpClient, QmpError
+from wintage.qmp import QmpClient, QmpClosedError, QmpError
 from wintage.reading import Reader
 from wintage.recipe import find_recipe
 from wintage.textscreen import (
@@ -74,19 +74,25 @@ class Vm:
         status = result.get("status") if isinstance(result, dict) else None
         return str(status)
 
-    def _scratch_file(self, suffix: str) -> Path:
-        self.paths.scratch.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=self.paths.scratch, suffix=suffix, delete=False) as f:
-            return Path(f.name)
+    def _dump(self, suffix: str, command: str, **arguments: object) -> bytes:
+        """Return what a QMP command writes to a file."""
+        path: Path | None = None
+        scratch = self.paths.scratch
+        try:
+            scratch.mkdir(exist_ok=True)  # without parents: a deleted run must not come back
+            with tempfile.NamedTemporaryFile(dir=scratch, suffix=suffix, delete=False) as file:
+                path = Path(file.name)
+            self.qmp.execute(command, {**arguments, "filename": str(path)})
+            return path.read_bytes()
+        except FileNotFoundError as error:
+            raise QmpClosedError(f"its folder {self.paths.folder} is deleted") from error
+        finally:
+            if path is not None:
+                path.unlink(missing_ok=True)
 
     def read_memory(self, address: int, size: int) -> bytes:
         """Bytes of the guest's physical memory."""
-        path = self._scratch_file(".bin")
-        try:
-            self.qmp.execute("pmemsave", {"val": address, "size": size, "filename": str(path)})
-            return path.read_bytes()
-        finally:
-            path.unlink(missing_ok=True)
+        return self._dump(".bin", "pmemsave", val=address, size=size)
 
     def text_screen(self) -> TextScreen | None:
         """Return the text screen, or None when the BIOS says a graphics mode is on."""
@@ -117,12 +123,7 @@ class Vm:
 
     def frame(self) -> RgbImage:
         """Return the screen's pixels, as QEMU's display shows them."""
-        path = self._scratch_file(".ppm")
-        try:
-            self.qmp.execute("screendump", {"filename": str(path)})
-            return parse_ppm(path.read_bytes())
-        finally:
-            path.unlink(missing_ok=True)
+        return parse_ppm(self._dump(".ppm", "screendump"))
 
     def screenshot(self, out: Path, region: Region | None = None) -> tuple[int, int]:
         """Save the screen (or a region of it) as PNG; returns (width, height)."""
@@ -236,7 +237,7 @@ class Vm:
     def failure_picture(self, recipe: str) -> Path:
         """Return where to put the picture of a recipe that failed."""
         folder = self.pictures or self.paths.scratch
-        folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(parents=self.pictures is not None, exist_ok=True)  # see _dump
         return folder / f"{recipe}-failed.png"
 
     def _hmp_checked(self, command_line: str) -> None:
