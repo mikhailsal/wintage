@@ -1,0 +1,167 @@
+"""Text found on a graphics screen: its lines, where they are, and searching in them.
+
+In a Windows font the Latin and the Cyrillic "a", "c" or "o" are the same picture, so the
+screen cannot say which one it shows. Two things follow:
+- a line is written with the alphabet of the word's other letters, then of the line's
+  (the "C" of "Диск C:" may come out Cyrillic);
+- a search takes either: a letter in the pattern also matches its twins.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from functools import cached_property
+from itertools import groupby
+from typing import TYPE_CHECKING
+
+from wintage.image import Region
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+
+UNKNOWN = "\N{REPLACEMENT CHARACTER}"
+_RUSSIAN = frozenset("абвгдеёжзийклмнопрстуфхцчшщъыьэюяАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ")
+# Parts of a regular expression that name something instead of standing for themselves:
+# escapes, group headers and repeat counts.
+_SYNTAX = re.compile(
+    r"\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|N\{[^}]*\}|.)"
+    r"|\(\?(?:P<\w+>|P=\w+\)|\(\w+\)|#[^)]*\)|[aiLmsux-]+[:)]|<?[=!]|[:>])"
+    r"|\{\d*,?\d*\}",
+    re.DOTALL,
+)
+
+
+@dataclass(frozen=True)
+class TextLine:
+    """One piece of text and the rectangle its letters take."""
+
+    text: str
+    region: Region
+    starts: tuple[int, ...]  # x of every character
+
+
+@dataclass(frozen=True)
+class Match:
+    """Where a pattern was found."""
+
+    text: str  # the matching part
+    line: TextLine
+    region: Region
+
+    @property
+    def center(self) -> tuple[int, int]:
+        """The middle of the matching part: a place to click."""
+        region = self.region
+        return region.x + region.width // 2, region.y + region.height // 2
+
+
+@dataclass(frozen=True)
+class ScreenText:
+    """What a graphics screen says."""
+
+    lines: tuple[TextLine, ...]
+    twins: Mapping[str, str] = field(default_factory=dict, repr=False)
+
+    def text(self) -> str:
+        """Return the lines as plain text."""
+        return "\n".join(line.text for line in self.lines)
+
+    def listing(self) -> str:
+        """Return the lines with their rectangles: ``x,y,w,h``, a tab, the text."""
+        return "\n".join(f"{line.region}\t{line.text}" for line in self.lines)
+
+    def contains(self, pattern: str) -> bool:
+        """Tell whether a regular expression matches somewhere (also across lines)."""
+        return re.search(with_twins(pattern, self.twins), self.text()) is not None
+
+    def find(self, pattern: str) -> list[Match]:
+        """Return every line a regular expression matches in."""
+        compiled = re.compile(with_twins(pattern, self.twins))
+        matches = ((line, compiled.search(line.text)) for line in self.lines)
+        return [
+            Match(match.group(), line, _part(line, *match.span()))
+            for line, match in matches
+            if match
+        ]
+
+
+def _part(line: TextLine, start: int, end: int) -> Region:
+    """Return the rectangle of some characters of a line; of the whole line for none."""
+    if start == end:
+        return line.region
+    left = line.starts[start]
+    right = (*line.starts, line.region.x + line.region.width)[end]
+    return Region(left, line.region.y, right - left, line.region.height)
+
+
+def with_twins(pattern: str, twins: Mapping[str, str]) -> str:
+    """Let every letter of a regular expression also match the letters that look the same."""
+    result: list[str] = []
+    in_class = False
+    at = 0
+    while at < len(pattern):
+        syntax = _SYNTAX.match(pattern, at)
+        if syntax and not (in_class and not syntax.group().startswith("\\")):
+            result.append(syntax.group())
+            at = syntax.end()
+            continue
+        char = pattern[at]
+        others = twins.get(char, "") if char.isalnum() else ""
+        if in_class:
+            is_end = char == "]" and pattern[at - 1] != "[" and pattern[at - 2 : at] != "[^"
+            in_class = not is_end
+            ranged = "-" in (pattern[at - 1], pattern[at + 1 : at + 2])
+            result.append(char if ranged else char + others)
+        else:
+            in_class = char == "["
+            result.append(f"[{char}{others}]" if others else char)
+        at += 1
+    return "".join(result)
+
+
+@dataclass(frozen=True)
+class _Alphabets:
+    """How many letters of a stretch can only be Cyrillic, only Latin or only digits."""
+
+    options: Sequence[str]
+
+    @cached_property
+    def main(self) -> str | None:
+        """The alphabet most letters belong to; None without a sure letter."""
+        counts = {"CYRILLIC": 0, "LATIN": 0, "DIGIT": 0}
+        for chars in self.options:
+            kinds = {_alphabet(char) for char in chars}
+            if len(kinds) == 1 and (kind := kinds.pop()) in counts:
+                counts[kind] += 1
+        best = max(counts, key=lambda kind: counts[kind])
+        return best if counts[best] else None
+
+
+def _alphabet(char: str) -> str:
+    return unicodedata.name(char, "?").split()[0]
+
+
+def resolve(options: Sequence[str]) -> str:
+    """Choose one character for each picture by the alphabet of its word, then of its line."""
+    line = _Alphabets([chars for chars in options if _alphabet(chars[0]) != "DIGIT"]).main
+    result: list[str] = []
+    for is_word, group in groupby(options, key=lambda chars: chars[0].isalnum()):
+        stretch = list(group)
+        wanted = ""
+        if is_word:
+            russian = all(_RUSSIAN.intersection(chars) for chars in stretch)
+            wanted = _Alphabets(stretch).main or (line if russian else None) or "LATIN"
+        small = any(chars.islower() for chars in stretch)
+        result += [_pick(chars, wanted, small=small) for chars in stretch]
+    return "".join(result)
+
+
+def _pick(chars: str, alphabet: str, *, small: bool) -> str:
+    def rank(char: str) -> tuple[bool, bool, bool, int]:
+        foreign = _alphabet(char) == "CYRILLIC" and char not in _RUSSIAN
+        return _alphabet(char) != alphabet, foreign, char.islower() != small, ord(char)
+
+    return min(chars, key=rank)

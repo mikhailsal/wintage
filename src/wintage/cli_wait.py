@@ -15,6 +15,7 @@ from wintage.health import ticks_between, verdict
 from wintage.image import Region, diff_box
 from wintage.png import decode_png
 from wintage.qmp import QmpError
+from wintage.screentext import ScreenText
 from wintage.vm import save_png
 from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError
 
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
 
     from wintage.png import RgbImage
     from wintage.vm import Vm
-    from wintage.waiting import WaitResult
+    from wintage.waiting import AnyScreen, WaitResult
 
 EXIT_USAGE = 2
 EXIT_TIMEOUT = 3
@@ -43,10 +44,12 @@ def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> 
     """Add the wait conditions; ``after_action`` for key and type, which wait afterwards."""
     if after_action:
         parser.add_argument(
-            "--text", dest="pattern", metavar="REGEX", help="then wait for it on the text screen"
+            "--text", dest="pattern", metavar="REGEX", help="then wait for this text"
         )
     else:
-        parser.add_argument("pattern", nargs="?", help="regular expression on the text screen")
+        parser.add_argument(
+            "pattern", nargs="?", help="regular expression to find in the text on the screen"
+        )
     then = "then wait " if after_action else "wait "
     parser.add_argument(
         "--change", action="store_true", help=then + "until the screen (or --region) changes"
@@ -111,9 +114,14 @@ def _save_last_screen(vm: Vm, out: Path | None) -> None:
     _save_shot(vm, out, frame)
 
 
+def print_screen(screen: AnyScreen) -> None:
+    """Print the text on the screen; in a graphics mode, each line after its x,y,w,h."""
+    print(screen.listing() if isinstance(screen, ScreenText) else screen.text())
+
+
 def _report(spec: WaitSpec, result: WaitResult) -> None:
     if spec.text is not None and result.screen is not None:
-        print(result.screen.text())
+        print_screen(result.screen)
     elif result.found_at is not None:
         x, y = result.found_at
         print(f"found at {x},{y} after {result.elapsed:.1f} s")

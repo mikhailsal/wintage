@@ -16,6 +16,7 @@ from wintage.image import Region, crop
 from wintage.machine import load_machine
 from wintage.png import PNG_SIGNATURE
 from wintage.qemu import LaunchError, machine_paths, running_pid, start, stop
+from wintage.textscreen import TextScreen
 from wintage.vm import connect
 from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError
 
@@ -48,6 +49,7 @@ def test_boot_menu_appears_and_answers_keys(vm: Vm, tmp_path: Path) -> None:
     vm.wait_for_text(r"Press ESC for boot menu", timeout=60)
     vm.press("esc")
     screen = vm.wait_for_text(r"Select boot device", timeout=30)
+    assert isinstance(screen, TextScreen)
     assert screen.state.mode == 3
     assert (screen.state.columns, screen.state.rows) == (80, 25)
 

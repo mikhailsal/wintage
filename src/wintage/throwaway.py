@@ -128,7 +128,7 @@ def _checked_name(name: str, what: str) -> str:
 
 def run_paths(base: MachinePaths, run: str) -> MachinePaths:
     """State folder of a run."""
-    return machine_paths(base.folder / RUNS, _checked_name(run, "run"))
+    return machine_paths(base.folder / RUNS, _checked_name(run, "run"), base.folder)
 
 
 def ready_point(base: MachinePaths, tag: str) -> ReadyPoint:

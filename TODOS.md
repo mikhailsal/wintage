@@ -150,16 +150,28 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
-### OCR for graphics screens
+### Text in TrueType fonts
 
-**What:** Text out of a screenshot when the machine is in a graphics mode (Windows desktop).
+**What:** Read text that Windows 9x draws with TrueType fonts: web pages in Internet Explorer, WordPad, Word.
 
-**Why:** `wait` reads words only in text modes. In graphics modes it can wait for a picture (`--image`), a change or stillness, but not for "Далее" or a window title.
+**Why:** `text`, `find` and `wait` read bitmap fonts only (menus, dialogs, Notepad), so an agent still needs a screenshot to read a page.
 
-**Context:** Bitmap fonts of Windows 9x are fixed; template matching against MS Sans Serif may beat general OCR. Or tesseract, if installed.
+**Context:** At a fixed size without smoothing the letters are fixed pictures too, but the rasterizer with its hinting makes them. Ways: draw each needed face and size once in the guest and cut the glyphs from the screen (kept in `var/`, like the fonts), or take the page's text from the planned retro proxy. `Reader` takes any `Font`, so only the glyphs are missing.
 
 **Effort:** M
 **Priority:** P3
+**Depends on:** None
+
+### Which window is active, which control has the focus
+
+**What:** Tell the active window, and read only its text (`text --active`, `find --active`).
+
+**Why:** Text comes from all windows together, so "OK" of a window behind may be found first.
+
+**Context:** The colour of the title bar gives the active window and its frame gives the edges; the dotted frame that `reading.py` erases marks the focused button.
+
+**Effort:** M
+**Priority:** P2
 **Depends on:** None
 
 ### Refuse nonsense durations in `wait` and `health`
@@ -245,6 +257,14 @@ P4 someday.
 **Depends on:** None
 
 ## Completed
+
+### OCR for graphics screens
+
+**What:** Text out of the screen when the machine is in a graphics mode (Windows desktop).
+
+**Why:** `wait` read words only in text modes: it could not wait for "Далее" or a window title.
+
+**Completed:** 2026-12-22, by exact comparison with the bitmap fonts from the machine's own disk instead of OCR (`reading.py`, `wintage fonts`, `wintage find`, `text` and `wait` in any mode).
 
 ### Throwaway runs
 

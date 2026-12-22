@@ -35,6 +35,12 @@ class MachinePaths:
     """Files of one machine's state folder."""
 
     folder: Path
+    base: Path | None = None  # of a throwaway run: the folder of the machine it was made from
+
+    @property
+    def fonts(self) -> Path:
+        """Bitmap fonts from the machine's own disk; a run reads its screen with them too."""
+        return (self.base or self.folder) / "fonts"
 
     @property
     def qmp_socket(self) -> Path:
@@ -61,9 +67,9 @@ class MachinePaths:
         return self.folder / file_name
 
 
-def machine_paths(var_dir: Path, name: str) -> MachinePaths:
+def machine_paths(var_dir: Path, name: str, base: Path | None = None) -> MachinePaths:
     """State folder of a machine under a ``var`` folder."""
-    paths = MachinePaths(var_dir.resolve() / name)
+    paths = MachinePaths(var_dir.resolve() / name, base)
     if len(str(paths.qmp_socket)) > UNIX_SOCKET_PATH_MAX:
         raise LaunchError(f"state folder path too long for a Unix socket: {paths.folder}")
     return paths

@@ -1,0 +1,67 @@
+"""Searching in what was read: twins in patterns, places of matches, the choice of alphabet."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from wintage.image import Region
+from wintage.screentext import UNKNOWN, ScreenText, TextLine, resolve, with_twins
+
+TWINS = {"C": "С", "С": "C", "a": "а", "а": "a", "o": "о", "о": "o", "I": "l", "l": "I"}
+
+
+@pytest.mark.parametrize(
+    ("pattern", "text"),
+    [
+        ("Cдача", "Сдача"),
+        ("Диск C:", "Диск С:"),
+        ("^[C-D]o+$", "Cоo"),
+        ("[^C]o", "Dо"),
+        ("[]C]o", "]о"),
+        (r"\bа{2}\b", "aa"),
+        (r"(?P<all>а)(?P=all)", "aa"),
+        ("(?i:PCI)", "pcl"),
+        (r"\x43o", "Cо"),
+        (r"\[a\]", "[а]"),
+    ],
+)
+def test_a_letter_in_a_pattern_also_matches_its_lookalikes(pattern: str, text: str) -> None:
+    assert re.search(with_twins(pattern, TWINS), text)
+
+
+@pytest.mark.parametrize(("pattern", "text"), [("[^C]o", "Со"), ("Cдача", "Удача"), ("b", "в")])
+def test_other_letters_do_not_match(pattern: str, text: str) -> None:
+    assert not re.search(with_twins(pattern, TWINS), text)
+
+
+def test_a_match_points_at_its_own_part_of_the_line() -> None:
+    line = TextLine("< Back  Next >", Region(100, 50, 70, 10), tuple(range(100, 170, 5)))
+    screen = ScreenText((TextLine("Title", Region(0, 0, 25, 10), (0, 5, 10, 15, 20)), line))
+    (match,) = screen.find("Next")
+    assert (match.text, match.region, match.center) == ("Next", Region(140, 50, 20, 10), (150, 55))
+    (end,) = screen.find("Next >$")
+    assert end.region == Region(140, 50, 30, 10)
+    assert [found.region for found in screen.find("$")] == [Region(0, 0, 25, 10), line.region]
+    assert screen.find("next") == []
+    assert screen.contains("Title\n< Back")
+    assert screen.listing() == "0,0,25,10\tTitle\n100,50,70,10\t< Back  Next >"
+
+
+@pytest.mark.parametrize(
+    ("options", "text"),
+    [
+        (["CС", "Д"], "СД"),  # the word's other letters decide
+        (["CС", "D"], "CD"),
+        (["CС", "OО"], "CO"),  # nothing decides: Latin
+        (["Д", "Ж", " ", "CС", ":"], "ДЖ С:"),  # a lone letter follows the line
+        (["Д", "Ж", " ", "SЅ", "-", "D", "OО"], "ДЖ S-DO"),  # but not into Macedonian
+        (["1", "OО0"], "10"),
+        (["Il", "D"], "ID"),
+        (["Il", "d"], "ld"),
+        (["Д", UNKNOWN, "CС"], f"Д{UNKNOWN}С"),
+    ],
+)
+def test_a_picture_becomes_the_letter_that_fits_its_word(options: list[str], text: str) -> None:
+    assert resolve(options) == text

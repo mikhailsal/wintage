@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from wintage.fontfiles import FontsMissingError
 from wintage.health import Probe, parse_registers
 from wintage.image import Region
 from wintage.png import RgbImage
@@ -57,10 +58,10 @@ class Machine:
         self.frames_taken.append(self.t)
         return self.screen(self.t)
 
-    def text_screen(self) -> TextScreen | None:
+    def read_screen(self) -> TextScreen:
         text = self.text(self.t)
         if text is None:
-            return None
+            raise FontsMissingError("a graphics mode without fonts")
         state = VideoState(3, 80, 25, 0, 0, 0)
         return TextScreen(state, tuple(text.splitlines()), ())
 

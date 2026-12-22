@@ -12,6 +12,7 @@ which may then still claim a text mode. The screenshot's size tells the truth in
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 BIOS_DATA_AREA = 0x400
@@ -74,6 +75,10 @@ class TextScreen:
     def text(self) -> str:
         """Return the screen as plain text, without trailing spaces and empty rows."""
         return "\n".join(line.rstrip() for line in self.lines).rstrip("\n")
+
+    def contains(self, pattern: str) -> bool:
+        """Tell whether a regular expression matches somewhere on the screen."""
+        return re.search(pattern, self.text()) is not None
 
 
 def _word(data: bytes, offset: int) -> int:
