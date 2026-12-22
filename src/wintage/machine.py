@@ -180,7 +180,8 @@ def _codepage(codec: str, name: str) -> str:
     """Check that a codec turns every byte into one character, as a text screen needs."""
     pairs = bytes(byte for first in range(256) for second in range(256) for byte in (first, second))
     try:
-        single = len(pairs.decode(codec, errors="replace")) == len(pairs)
+        table = [bytes([byte]).decode(codec, errors="replace") for byte in range(256)]
+        single = pairs.decode(codec, errors="replace") == "".join(table[byte] for byte in pairs)
     except (LookupError, UnicodeError) as error:
         raise DefinitionError(f"{name}: unknown codepage {codec!r}") from error
     if not single:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -217,3 +218,34 @@ def test_a_file_in_the_place_of_the_fonts_is_left_alone(tmp_path: Path) -> None:
     with pytest.raises(LaunchError, match="not a folder"):
         _replace_folder(target, source)
     assert target.read_bytes() == b"a disk"
+
+
+def test_a_folder_of_fonts_with_something_else_in_it_is_left_alone(tmp_path: Path) -> None:
+    """A machine's disk may be a link to a file in there."""
+    target, source = tmp_path / "fonts", tmp_path / "source"
+    target.mkdir()
+    source.mkdir()
+    (target / "actual.qcow2").write_bytes(b"a disk")
+    (target / "old.fon").touch()
+    with pytest.raises(LaunchError, match=r"move actual\.qcow2 away first"):
+        _replace_folder(target, source)
+    assert (target / "actual.qcow2").read_bytes() == b"a disk"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["fonts", "source"]
+
+
+def test_a_file_that_appears_during_the_copy_is_put_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target, source = tmp_path / "fonts", tmp_path / "source"
+    source.mkdir()
+    copytree = shutil.copytree
+
+    def copy_and_get_in_the_way(old: Path, new: Path) -> None:
+        target.write_bytes(b"not ours")
+        copytree(old, new)
+
+    monkeypatch.setattr("wintage.fontfiles.shutil.copytree", copy_and_get_in_the_way)
+    with pytest.raises(LaunchError, match="not a folder"):
+        _replace_folder(target, source)
+    assert target.read_bytes() == b"not ours"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["fonts", "source"]

@@ -64,19 +64,29 @@ def fetch_fonts(machine: Machine, paths: MachinePaths) -> list[str]:
 
 def _replace_folder(target: Path, source: Path) -> None:
     """Put a copy of a folder in place of another one, which stays if anything fails."""
-    if target.exists() and not target.is_dir():
-        raise LaunchError(f"{target} is not a folder: move it away first")
+    if target.exists():
+        _check_only_fonts(target, target)
     folder = Path(tempfile.mkdtemp(dir=target.parent, prefix="fonts-"))
     new, old = folder / "new", folder / "old"
     try:
         shutil.copytree(source, new)  # `source` may be on another file system: no rename from it
         if target.exists():
             target.rename(old)
+            _check_only_fonts(old, target)  # again: it may have changed during the copy
         new.rename(target)
     finally:
         if old.exists() and not target.exists():
             old.rename(target)  # if this fails too, the old folder is still in `folder`
         shutil.rmtree(folder)
+
+
+def _check_only_fonts(folder: Path, name: Path) -> None:
+    """Refuse to delete what `wintage fonts` did not make: even a disk may lie there."""
+    if not folder.is_dir():
+        raise LaunchError(f"{name} is not a folder: move it away first")
+    others = sorted(file.name for file in folder.iterdir() if file.suffix != ".fon")
+    if others:
+        raise LaunchError(f"{name} holds more than fonts: move {', '.join(others)} away first")
 
 
 def _run(command: list[str]) -> None:

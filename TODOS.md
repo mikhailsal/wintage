@@ -164,14 +164,26 @@ P4 someday.
 
 ### Rare misses when reading text off a graphics screen
 
-**What:** Four known gaps: a one-stroke word before a space ("I" in "I DO", a leading "- ") is left out of the line; stale text is read when Windows itself runs at 640x400; a scoped `(?i:...)` does not count lookalikes of the other case (`(?i)` at the start does); a pattern that spans lines of two fonts takes the lookalikes of both.
+**What:** Known gaps: a one-stroke word before a space ("I" in "I DO", a leading "- ") is left out of the line; stale text is read when Windows itself runs at 640x400; a scoped `(?i:...)` does not count lookalikes of the other case (`(?i)` at the start does); a pattern that spans lines of several fonts takes the lookalikes of every font on the screen, even of a line it does not touch, and a match over several fonts can hide a shorter one inside it (`EX[^l]T\nOK|OK`); two fonts that explain the same pixels are joined, so their lookalikes chain (one says A or C, the other A or B: B then matches C); a word whose last dot lines up with "..." can be taken for a dotted frame (seen with the tests' font, and with MS Serif 13 for a word that ends in "k"; MS Sans Serif and System are fine).
 
 **Why:** Each can make `find` or `wait` miss a text, or a `wait` see one that is not there.
 
-**Context:** Found by the reviews of PR #4. The stroke: `_with_weak` in `reading.py` stops at a space, since a line of the picture beside a label would otherwise read as "I". 640x400 is also a true size of an 80x25 text mode with 8-dot letters (`VideoState.draws`), and QMP does not say which mode is on; comparing blank cells of the text buffer with the picture would. Also noted there: `_best` keeps a copy of the rest of the line at every letter (26 MB for 1200 letters in a row, more than fit on a screen), and `fonts.py` reads 16 of the 32 bits of the NE header's offset.
+**Context:** Found by the reviews of PR #4; the owner decided on 2026-12-22 to ship with them. Lookalikes: `ScreenText.contains`, `Reader._twins_in` and `_without_shadows`; the real fix is to keep, for every letter read, what its own picture may be, and to match against that. The machine's real fonts have hardly any chains outside tiny sizes. The stroke: `_with_weak` in `reading.py` stops at a space, since a line of the picture beside a label would otherwise read as "I". 640x400 is also a true size of an 80x25 text mode with 8-dot letters (`VideoState.draws`), and QMP does not say which mode is on; comparing blank cells of the text buffer with the picture would. Also noted there: `_best` keeps a copy of the rest of the line at every letter (26 MB for 1200 letters in a row, more than fit on a screen), and `fonts.py` reads 16 of the 32 bits of the NE header's offset.
 
 **Effort:** S
 **Priority:** P3
+**Depends on:** None
+
+### The first key after a ready point can be lost
+
+**What:** Find out why Windows 98 sometimes does not see a key pressed right after `up --ready`, and make the start wait until it does.
+
+**Why:** An agent or a test presses, and nothing happens: the wait after it runs into its timeout.
+
+**Context:** Measured on 2026-12-22 on a computer under heavy load (load average about 20 on 8 cores): `ctrl-esc` right after the start did nothing in 4 runs of 18, after a pause of 2 s in 0 of 9; a second press always worked. The commands are less exposed, as each takes a moment to start. `start` in `qemu.py` returns right after QMP's `cont`. The test in `tests/integration/test_screen_text.py` waits with `stable=2` first.
+
+**Effort:** S
+**Priority:** P2
 **Depends on:** None
 
 ### Which window is active, which control has the focus

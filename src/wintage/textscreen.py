@@ -35,9 +35,9 @@ _TEXT_MODES = {
     3: COLOR_TEXT_BUFFER,  # 80x25, the usual one
     7: MONO_TEXT_BUFFER,  # 80x25, monochrome adapter
 }
+NARROW_COLUMNS = 40  # so few are drawn twice as wide
 
 # The PC shows pictures for bytes 0x00-0x1F and 0x7F; codecs return control characters there.
-NARROW_COLUMNS = 40  # so few are drawn twice as wide
 _LOW_GLYPHS = " ☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕‼¶§▬↨↑↓→←∟↔▲▼"
 _GLYPH_TABLE = dict(enumerate(_LOW_GLYPHS)) | {0x7F: "⌂"}
 
