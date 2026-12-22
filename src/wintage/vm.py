@@ -199,12 +199,20 @@ class Vm:
             yield
             self.qmp.execute("input-send-event", up)
         except BaseException:  # a key left down would spoil everything typed later
-            with contextlib.suppress(OSError, QmpError):
-                if self.qmp.unanswered:  # the answer may still be on its way: begin anew
-                    self.qmp.close()
-                    self.qmp.connect()
-                self.qmp.execute("input-send-event", up)
+            self._release(up)
             raise
+
+    def _release(self, up: dict[str, object]) -> None:
+        """Let keys go after a failure, as well as it can be done."""
+        if not self.qmp.unanswered:
+            with contextlib.suppress(OSError, QmpError):
+                self.qmp.execute("input-send-event", up)
+                return
+        # The connection is lost, or an answer may still be on its way: begin anew.
+        with contextlib.suppress(OSError, QmpError):
+            self.qmp.close()
+            self.qmp.connect()
+            self.qmp.execute("input-send-event", up)
 
     def _wait_seen(self, keys: tuple[str, ...], sleep: Sleep) -> None:
         """Wait until the guest knows that shift, ctrl and alt are down, if it ever tells."""

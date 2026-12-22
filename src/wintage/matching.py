@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 MATCH_LIMIT_S = 5.0  # a sane pattern takes milliseconds; the rest is for a busy computer
+QUICK_LENGTH = 40  # characters of a pattern with a repeat: a second or so on a full screen
 _FLAGS = re.compile(r"\(\?[a-zA-Z]+\)")  # such as (?i), at the start of a pattern
 _HELPER = """
 import json, re, sys
@@ -62,8 +63,9 @@ def spans(pattern: str, text: str) -> Iterator[tuple[int, int]]:
 def _is_quick(pattern: str) -> bool:
     """Tell whether a pattern has no groups and at most one repeat, or what looks like one.
 
-    Such a pattern is quadratic at worst, which is nothing on a screenful of text.
+    Such a pattern is quadratic at worst, times what follows the repeat: that has to be short.
     """
     flags = _FLAGS.match(pattern)
     body = pattern[flags.end() :] if flags else pattern
-    return "(" not in body and sum(map(body.count, "*+?{")) <= 1
+    repeats = sum(map(body.count, "*+?{"))
+    return "(" not in body and (repeats == 0 or (repeats == 1 and len(body) <= QUICK_LENGTH))

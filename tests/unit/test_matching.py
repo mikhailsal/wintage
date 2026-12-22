@@ -45,6 +45,12 @@ def test_a_pattern_that_never_ends_is_given_up(
     assert time.monotonic() - began < 5
 
 
+def test_a_long_tail_after_a_repeat_is_not_quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(matching, "MATCH_LIMIT_S", 0.3)
+    with pytest.raises(SlowPatternError):
+        list(spans("(?s).*" + "." * 300 + "Z", "a" * 4000))
+
+
 def test_a_match_is_told_before_the_search_gets_stuck() -> None:
     began = time.monotonic()
     assert next(spans("Диск|(a+)+$", TEXT)) == (0, 4)

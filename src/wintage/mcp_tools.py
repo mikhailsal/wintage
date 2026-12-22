@@ -193,7 +193,7 @@ class View:
         words, pictures = "", []
         part = _part(frame, self.crop)
         if part is None:  # the input may have changed the video mode; what it did matters more
-            head.append(f"NO PICTURE: crop {self.crop} is outside this screen")
+            head.append(f"NO PICTURE of crop {self.crop}: it is outside this screen")
         if self.show is None or "text" in self.show:
             words, note = _read(vm, frame)
             head.append(note)

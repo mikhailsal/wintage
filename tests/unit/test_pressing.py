@@ -147,6 +147,20 @@ def test_keys_that_could_not_be_released_are_released_again(vm: Vm, keyboard: Ke
     assert (keyboard.closed, keyboard.connections) == (1, 1)
 
 
+def test_keys_go_up_though_the_connection_was_lost_while_they_were_held(
+    vm: Vm, keyboard: Keyboard
+) -> None:
+    def sleep(seconds: float) -> None:
+        if seconds == PRESS_HOLD_S:
+            keyboard.breaks = BrokenPipeError()
+            raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        vm.press("ret", sleep)
+    assert keyboard.log == ["+ret", "-ret", "-ret"]  # the first one was lost
+    assert (keyboard.closed, keyboard.connections) == (1, 1)
+
+
 def test_typing_can_be_given_up_between_two_characters(vm: Vm, keyboard: Keyboard) -> None:
     pauses: list[float] = []
 

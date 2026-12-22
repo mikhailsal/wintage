@@ -76,7 +76,7 @@ class QmpClient:
             if "event" in message:
                 self.events.append(message)
                 continue
-            self.unanswered = False
+            self.unanswered = not ("error" in message or "return" in message)
             if "error" in message:
                 raise QmpError(f"{command}: {message['error']}")
             if "return" in message:

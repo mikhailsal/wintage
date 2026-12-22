@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import os
 import re
 import resource
 import signal
@@ -109,22 +110,48 @@ def test_what_a_step_did_is_told_though_its_picture_cannot_be_made(tmp_path: Pat
     shot = tmp_path / "s.png"
     (told,) = render("x", crop="600,400,9,9", show=["image"], save_to=str(shot))
     assert told["text"].startswith("done")
-    assert "NO PICTURE: crop" in told["text"]
+    assert "NO PICTURE of crop" in told["text"]
     assert "NOT saved" in told["text"]
     assert not shot.exists()
+    both = render("x", crop="600,400,9,9", show=["image", "changes"])
+    assert "NO PICTURE of crop" in both[0]["text"]
+    assert [(p.width, p.height) for p in pictures(both)] == [(2, 1)]  # what changed has its own
 
 
-def test_a_picture_that_does_not_fit_on_the_disk_leaves_nothing(tmp_path: Path) -> None:
+@pytest.fixture
+def full_disk() -> Iterator[None]:
     before = resource.getrlimit(resource.RLIMIT_FSIZE)
     old = signal.signal(signal.SIGXFSZ, signal.SIG_IGN)  # an error of the write instead
     resource.setrlimit(resource.RLIMIT_FSIZE, (10, before[1]))
-    try:
-        (told,) = render("x", save_to=str(tmp_path / "s.png"))
-    finally:
-        resource.setrlimit(resource.RLIMIT_FSIZE, before)
-        signal.signal(signal.SIGXFSZ, old)
+    yield
+    resource.setrlimit(resource.RLIMIT_FSIZE, before)
+    signal.signal(signal.SIGXFSZ, old)
+
+
+@pytest.mark.usefixtures("full_disk")
+def test_a_picture_that_does_not_fit_on_the_disk_leaves_nothing(tmp_path: Path) -> None:
+    (told,) = render("x", save_to=str(tmp_path / "s.png"))
     assert "NOT saved" in told["text"]
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.usefixtures("full_disk")
+def test_a_file_that_took_the_place_of_a_failed_picture_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shot, theirs = tmp_path / "s.png", tmp_path / "theirs"
+    theirs.write_text("precious")
+    look = os.fstat
+
+    def meanwhile(number: int) -> os.stat_result:
+        if theirs.exists():
+            theirs.replace(shot)
+        return look(number)
+
+    monkeypatch.setattr("wintage.mcp_tools.os.fstat", meanwhile)
+    (told,) = render("x", save_to=str(shot))
+    assert "NOT saved" in told["text"]
+    assert shot.read_text() == "precious"
 
 
 def test_only_act_writes_files(toolbox: Toolbox) -> None:
