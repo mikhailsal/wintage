@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 import tempfile
 import time
 from contextlib import contextmanager
@@ -30,8 +31,11 @@ if TYPE_CHECKING:
     from wintage.qemu import MachinePaths
     from wintage.waiting import WaitResult
 
-KEY_HOLD_MS = 40
+# On a loaded host Windows 98 missed 3 of 14 ctrl-esc held for 40 ms, and none held for 100 ms.
+PRESS_HOLD_MS = 100
+TYPE_HOLD_MS = 40
 TYPE_PAUSE_S = 0.03
+SAVE_MEMORY_TIMEOUT = 120.0
 _HMP_ERROR = re.compile(r"^(Error|error):|Could not|does not", re.MULTILINE)
 
 
@@ -108,12 +112,12 @@ class Vm:
 
     def press(self, combo: str) -> None:
         """Press a key combination such as ``ret`` or ``ctrl-alt-delete``."""
-        self.qmp.execute("send-key", send_key_arguments(parse_combo(combo), KEY_HOLD_MS))
+        self.qmp.execute("send-key", send_key_arguments(parse_combo(combo), PRESS_HOLD_MS))
 
     def type_text(self, text: str) -> None:
         """Type text on the guest's US keyboard, one character at a time."""
         for char in text:
-            self.qmp.execute("send-key", send_key_arguments(keys_for_char(char), KEY_HOLD_MS))
+            self.qmp.execute("send-key", send_key_arguments(keys_for_char(char), TYPE_HOLD_MS))
             time.sleep(TYPE_PAUSE_S)
 
     def wait_for_text(
@@ -137,6 +141,34 @@ class Vm:
     def load_state(self, tag: str) -> None:
         """Return to a saved state."""
         self._hmp_checked(f"loadvm {tag}")
+
+    def save_memory(self, out: Path) -> None:
+        """Pause the machine and write its memory and devices, without the disk, to a file.
+
+        The machine stays paused, so its disk keeps matching the file; if saving fails, it
+        runs on. ``throwaway.save_ready`` keeps the two together.
+        """
+        self.qmp.execute("stop")
+        try:
+            self._write_memory(out)
+        except QmpClosedError:
+            raise  # QEMU has exited: nothing is left to run on
+        except QmpError:
+            self.qmp.execute("migrate_cancel")
+            self.qmp.execute("cont")
+            raise
+
+    def _write_memory(self, out: Path) -> None:
+        self.qmp.execute("migrate", {"uri": f"exec:cat > {shlex.quote(str(out))}"})
+        deadline = time.monotonic() + SAVE_MEMORY_TIMEOUT
+        while (status := self._migration_status()) != "completed":
+            if status in ("failed", "cancelled") or time.monotonic() > deadline:
+                raise QmpError(f"saving the memory to {out}: {status}")
+            time.sleep(0.05)
+
+    def _migration_status(self) -> str:
+        result = self.qmp.execute("query-migrate")
+        return str(result.get("status")) if isinstance(result, dict) else "unknown"
 
 
 def save_png(image: RgbImage, out: Path) -> tuple[int, int]:

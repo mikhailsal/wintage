@@ -44,17 +44,17 @@ P4 someday.
 **Priority:** P1
 **Depends on:** None
 
-### Throwaway runs
+### Keys typed on a loaded host
 
-**What:** Start a machine from its base on a temporary qcow2 overlay plus a saved memory state, and throw both away afterwards.
+**What:** Measure how often `type` loses or changes characters on a loaded host, and lengthen the hold if it does.
 
-**Why:** Tests must never change a base machine, and booting Windows 98 for every test is slow.
+**Why:** `press` held keys for 40 ms, and Windows 98 missed 3 of 14 ctrl-esc on a loaded host. It holds them for 100 ms now; `type` still uses 40 ms, and a shifted character could suffer the same way.
 
-**Context:** `qemu-img create -b base.qcow2 -F qcow2 overlay.qcow2`; memory state through QMP `migrate` to `exec:cat > state` and `-incoming`. `savevm` stores states inside the disk, which an overlay cannot share. Add a pytest fixture (`wintage.pytest_plugin`) so consumer projects get a ready machine in one line.
+**Context:** `TYPE_HOLD_MS` and `TYPE_PAUSE_S` in `src/wintage/vm.py`. Type a long line with capitals into Notepad or a DOS box in several throwaway runs at once and compare the result.
 
-**Effort:** M
-**Priority:** P1
-**Depends on:** None (testable on `bios-only`)
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
 
 ### Absolute mouse in Windows 98 and DOS
 
@@ -221,6 +221,20 @@ P4 someday.
 **Depends on:** None
 
 ## Completed
+
+### Throwaway runs
+
+**What:** Start a machine from its base on a temporary qcow2 overlay plus a saved memory state, and throw both away afterwards.
+
+**Why:** Tests must never change a base machine, and booting Windows 98 for every test is slow.
+
+**Context:** `qemu-img create -b base.qcow2 -F qcow2 overlay.qcow2`; memory state through QMP `migrate` to `exec:cat > state` and `-incoming`. `savevm` stores states inside the disk, which an overlay cannot share. Add a pytest fixture (`wintage.pytest_plugin`) so consumer projects get a ready machine in one line.
+
+**Effort:** M
+**Priority:** P1
+**Depends on:** None (testable on `bios-only`)
+
+**Completed:** 2026-12-22 (`throwaway.py`, `name@run`, `wintage ready`, the `wintage_run` fixture)
 
 ### First push to GitHub
 

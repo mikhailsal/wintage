@@ -8,6 +8,7 @@ outlives the command that started it and is never a zombie of a long-lived test 
 from __future__ import annotations
 
 import os
+import shlex
 import signal
 import subprocess
 import time
@@ -15,13 +16,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from wintage.qmp import QmpClient, QmpError
+from wintage.qmp import QmpClient, QmpClosedError, QmpError
 
 if TYPE_CHECKING:
     from wintage.machine import Machine
 
 UNIX_SOCKET_PATH_MAX = 107  # sun_path is 108 bytes with the final zero
 VNC_BASE_PORT = 5900
+INCOMING_TIMEOUT = 60.0
 
 
 class LaunchError(RuntimeError):
@@ -111,8 +113,9 @@ def build_argv(
     *,
     cdrom: Path | None = None,
     boot_once: str | None = None,
+    incoming: Path | None = None,
 ) -> list[str]:
-    """Build the full QEMU command line for a machine."""
+    """Build the full QEMU command line; ``incoming`` is a memory file to go on from."""
     argv = [machine.qemu.binary, "-name", machine.name, "-daemonize"]
     argv += ["-pidfile", str(paths.pidfile)]
     argv += ["-qmp", f"unix:{_opt(paths.qmp_socket)},server=on,wait=off"]
@@ -123,6 +126,8 @@ def build_argv(
         argv += ["-parallel", f"file:{_opt(paths.parallel_file)}"]
     else:
         argv += ["-parallel", "none"]
+    if incoming is not None:
+        argv += ["-incoming", f"exec:cat {shlex.quote(str(incoming))}"]
     return (
         argv
         + _hardware_args(machine)
@@ -163,24 +168,48 @@ def start(
     *,
     cdrom: Path | None = None,
     boot_once: str | None = None,
+    incoming: Path | None = None,
 ) -> int:
-    """Start QEMU in the background and return its pid once QMP answers."""
+    """Start QEMU in the background and return its pid once the machine runs."""
     if running_pid(paths) is not None:
         raise LaunchError(f"{machine.name} already runs")
     paths.folder.mkdir(parents=True, exist_ok=True)
     paths.scratch.mkdir(exist_ok=True)
     paths.qmp_socket.unlink(missing_ok=True)
     create_disk(machine, paths)
-    argv = build_argv(machine, paths, cdrom=cdrom, boot_once=boot_once)
+    argv = build_argv(machine, paths, cdrom=cdrom, boot_once=boot_once, incoming=incoming)
     done = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=120)
     if done.returncode != 0:
         raise LaunchError(f"QEMU did not start ({done.returncode}): {done.stderr.strip()}")
     pid = running_pid(paths)
     if pid is None:
-        raise LaunchError("QEMU started but wrote no pid file")
-    with QmpClient(paths.qmp_socket) as qmp:
-        qmp.execute("query-status")
+        reason = f"could not load the saved memory {incoming}" if incoming else "wrote no pid file"
+        raise LaunchError(f"QEMU started but {reason}")
+    try:
+        with QmpClient(paths.qmp_socket) as qmp:
+            if incoming is None:
+                qmp.execute("query-status")
+            else:
+                _go_on(qmp)
+    except (LaunchError, QmpClosedError, ConnectionError, FileNotFoundError) as error:
+        if incoming is None:
+            raise
+        raise LaunchError(f"QEMU could not load the saved memory {incoming}: {error}") from error
     return pid
+
+
+def _go_on(qmp: QmpClient) -> None:
+    """Wait until QEMU has read the saved memory, then let the machine run."""
+    deadline = time.monotonic() + INCOMING_TIMEOUT
+    while _is_loading(qmp.execute("query-status")):
+        if time.monotonic() > deadline:
+            raise LaunchError(f"not done in {INCOMING_TIMEOUT:g} s")
+        time.sleep(0.02)
+    qmp.execute("cont")
+
+
+def _is_loading(status: object) -> bool:
+    return isinstance(status, dict) and status.get("status") == "inmigrate"
 
 
 def _wait_gone(pid: int, timeout: float) -> bool:
