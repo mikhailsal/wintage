@@ -2,15 +2,6 @@
 # Pre-push quality gates. Install with: make install-hooks
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
-# The leak check reads what branches, tags and HEAD lead to. git can also push a bare commit id
-# that none of them leads to; that commit would go out unchecked. An all-zero id is a deletion.
-while read -r _ oid remote_ref _; do
-    case "$oid" in *[!0]*) ;; *) continue ;; esac
-    if [ -z "$(git for-each-ref --count=1 --contains "$oid")" ] &&
-        ! git merge-base --is-ancestor "$oid" HEAD; then
-        echo "$oid (for $remote_ref) is on no branch or tag, so the leak check cannot see it: put it on a branch first"
-        exit 1
-    fi
-done
-
+# git writes on stdin which commits go out and under which names: the leak check looks at those.
+uv run --locked python tools/quality/check_leaks.py --push || exit 1
 exec sh tools/quality/check.sh </dev/null

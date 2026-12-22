@@ -39,7 +39,7 @@ Limits (checker: `tools/quality/check_sizes.py`, folders in `CHECKED`):
   shellcheck for shell scripts and `hooks/`.
 - leaks (`tools/quality/check_leaks.py`): no media extension, no binary file (anything but UTF-8
   text) and no file over 1 MB in git; no value from `[secrets]` in `local.toml` and nothing
-  shaped like a product key in files, paths, ref names, commit or tag messages. It reads the index
+  shaped like a product key in files, paths, ref names, commits or tags. It reads the index
   and every file version in the history, so `git add` a change before you check it. It also fails
   when it cannot look: a git error, a shallow clone, a value in `[secrets]` that is not a string
   with at least 8 letters and digits. A binary that belongs in git (never media) goes into
@@ -52,7 +52,7 @@ Commands:
   (`tools/quality/check.sh`; the pre-push hook and CI run the same script).
 - `make test-integration`: boots the `bios-only` machine in QEMU (needs `qemu-system-i386`).
 - `make install-hooks`: sets `core.hooksPath` to `hooks/`: pre-commit runs the leak check on
-  the staged files, pre-push runs `make check`'s script.
+  the staged files, pre-push runs it on what the push sends, then `make check`'s script.
 - CI: `.github/workflows/quality.yml` runs the gates and the integration tests.
 
 ## Driving a machine

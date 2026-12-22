@@ -2,26 +2,28 @@
 """Keep installation media and product keys out of git: the repository is public.
 
 Looks at every file git holds: the index, and every version of every file in the history of any
-ref (merges, removed files and links included). Unstaged changes are looked at once they are
-staged. Fails when
+ref (merges, removed files, links and submodule paths included). Unstaged changes are looked at
+once they are staged. Fails when
 - a path has a disk image, CD image, archive, executable, driver or font extension;
 - a file is binary (a NUL byte, or not UTF-8) or bigger than 1 MB. Binary files that belong in
   git go into tools/quality/binary_allowlist.txt, with the owner's agreement; the list counts as
   it is in the index;
 - a value from the [secrets] table of local.toml appears in a file, a path, a ref name, a commit
-  message or a tag message. Values are compared as letters and digits in upper case, so
-  "ABCDE-FGHIJ" also catches "abcde fghij". A secret is never printed, only its name, and a path
-  that contains one is hidden;
+  message, a tag message or the name of an author or tagger. Values are compared as letters and
+  digits in upper case, so "ABCDE-FGHIJ" also catches "abcde fghij". A secret is never printed,
+  only its name, and a path that contains one is hidden;
 - anything shaped like a Windows product key appears there: five dash-joined groups of five
   letters or digits (Windows 98 and later), or the OEM form NNNNN-OEM-NNNNNNN-NNNNN, in any
   case. A placeholder made of one repeated character (XXXXX-XXXXX-...) is allowed. This check
   needs no local.toml, so CI runs it too;
-- it could not look: git fails, the clone is shallow, or a value in [secrets] cannot be searched
-  for (not text, or shorter than 8 letters and digits).
+- it could not look: git fails, the clone is shallow, a ref names a file or a folder instead of
+  a commit, or a value in [secrets] cannot be searched for (not text, or shorter than 8 letters
+  and digits).
 
 Without local.toml (CI) the [secrets] check is skipped; the other checks run everywhere.
 
-    uv run python tools/quality/check_leaks.py           # index and history (pre-push, CI)
+    uv run python tools/quality/check_leaks.py           # index and history (make check, CI)
+    uv run python tools/quality/check_leaks.py --push    # also what git tells pre-push on stdin
     uv run python tools/quality/check_leaks.py --staged  # staged changes only (pre-commit)
 """
 
@@ -43,6 +45,7 @@ SIZE_LIMIT = 1_000_000
 MIN_SECRET_LENGTH = 8
 ALLOWLIST = "tools/quality/binary_allowlist.txt"
 SUBMODULE = b"160000"
+NO_COMMIT = re.compile(r"0+")
 IN_HISTORY = " in the git history"
 KEY_SHAPES = (
     re.compile(r"(?<![0-9A-Z])[0-9A-Z]{5}(?:-[0-9A-Z]{5}){4}(?![0-9A-Z])"),
@@ -68,10 +71,21 @@ class CannotCheckError(Exception):
 
 @dataclass(frozen=True, order=True)
 class Entry:
-    """A version of a file in git: where it is and which object holds its content."""
+    """A version of a file in git: where it is and which object holds its content.
+
+    A submodule has a path here, but its content is in another repository: its oid is empty.
+    """
 
     path: str
     oid: str
+
+
+@dataclass(frozen=True)
+class Push:
+    """What a git push sends: the objects, and the ref names on both sides."""
+
+    oids: tuple[str, ...] = ()
+    names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -138,14 +152,23 @@ def is_binary(data: bytes) -> bool:
         return True
 
 
+# A push sends the real objects, whatever refs/replace shows in their place.
+GIT = ("git", "--no-replace-objects")
+
+
 def git(root: Path, *args: str, stdin: bytes = b"") -> bytes:
     """Run git in the repository and return its output; a failure is an error, not "no leaks"."""
-    done = subprocess.run(["git", *args], cwd=root, input=stdin, capture_output=True, check=False)
+    done = subprocess.run([*GIT, *args], cwd=root, input=stdin, capture_output=True, check=False)
     if done.returncode != 0:
         reason = done.stderr.decode("utf-8", "replace").strip()
         message = f"git {args[0]} failed: {reason}"
         raise CannotCheckError(message)
     return done.stdout
+
+
+def entry_of(path: bytes, mode: bytes, oid: bytes) -> Entry:
+    """Make an entry from what git prints about a file."""
+    return Entry(path.decode("utf-8", "replace"), "" if mode == SUBMODULE else oid.decode())
 
 
 def changed_entries(output: bytes) -> set[Entry]:
@@ -155,9 +178,7 @@ def changed_entries(output: bytes) -> set[Entry]:
     for header in fields:
         if header.strip():
             _, mode, _, oid, _ = header.split()
-            path = next(fields)
-            if mode != SUBMODULE:
-                entries.add(Entry(path.decode("utf-8", "replace"), oid.decode()))
+            entries.add(entry_of(next(fields), mode, oid))
     return entries
 
 
@@ -176,44 +197,50 @@ def index_entries(root: Path, *paths: str) -> set[Entry]:
         if record:
             meta, path = record.split(b"\t", 1)
             mode, oid, _ = meta.split()
-            if mode != SUBMODULE:
-                entries.add(Entry(path.decode("utf-8", "replace"), oid.decode()))
+            entries.add(entry_of(path, mode, oid))
     return entries
 
 
-def history_entries(root: Path) -> set[Entry]:
+def history_entries(root: Path, push: Push) -> set[Entry]:
     """Every version of every file in the history of any ref, whatever commit brought it in."""
-    show = ("--all", "--root", "--diff-merges=separate", "--format=")
-    return changed_entries(git(root, "log", *show, *RAW))
+    show = ("--root", "--diff-merges=separate", "--no-show-signature", "--format=")
+    return changed_entries(git(root, "log", *show, *RAW, "--all", *push.oids, "--"))
 
 
 def contents(root: Path, entries: Iterable[Entry]) -> Iterator[tuple[Entry, int, bytes]]:
     """Each file with its size and content; the content of a file over the limit is not read."""
     ordered = sorted(entries)
-    asked = "".join(f"{entry.oid}\n" for entry in ordered).encode()
-    answer = git(root, "cat-file", "--batch-check=%(objecttype) %(objectsize)", stdin=asked)
+    files = [entry for entry in ordered if entry.oid]
+    yield from ((entry, 0, b"") for entry in ordered if not entry.oid)
+    asked = "".join(f"{entry.oid}\n" for entry in files).encode()
+    answer = git(root, "cat-file", "--batch-check", stdin=asked).splitlines(keepends=True)
     sizes: list[int] = []
-    for entry, line in zip(ordered, answer.decode().splitlines(), strict=True):
-        kind, _, count = line.partition(" ")
-        if kind != "blob":
+    for entry, header in zip(files, answer, strict=True):
+        _, kind, count = [*header.split(), b""][:3]
+        if kind != b"blob":
             message = f"git has no content for object {entry.oid}"
             raise CannotCheckError(message)
         sizes.append(int(count))
-    command = ["git", "cat-file", "--batch"]
+    command = [*GIT, "cat-file", "--batch"]
     with subprocess.Popen(
         command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE
     ) as process:
-        for entry, size in zip(ordered, sizes, strict=True):
+        for entry, size, header in zip(files, sizes, answer, strict=True):
             data = b""
             if size <= SIZE_LIMIT and process.stdin and process.stdout:
                 process.stdin.write(f"{entry.oid}\n".encode())
                 process.stdin.flush()
-                process.stdout.readline()
-                data = process.stdout.read(size + 1)[:-1]
-                if len(data) != size:
+                # The same header as before, or git has no such object now and sends no content.
+                same = process.stdout.readline() == header
+                data = process.stdout.read(size + 1) if same else b""
+                if len(data) != size + 1:
                     message = f"git could not read object {entry.oid}"
                     raise CannotCheckError(message)
-            yield entry, size, data
+            yield entry, size, data[:size]
+        process.communicate()
+    if process.returncode != 0:
+        message = f"git cat-file failed with exit code {process.returncode}"
+        raise CannotCheckError(message)
 
 
 def load_allowlist(root: Path) -> set[str]:
@@ -247,8 +274,9 @@ def check_file(
         errors.append(f"binary file (not in {ALLOWLIST})")
     if size > SIZE_LIMIT:
         errors.append(f"{size} bytes (limit {SIZE_LIMIT})")
-    # Without the NUL bytes, UTF-16 text reads as plain letters.
-    errors.extend(leaks_in(data.replace(b"\0", b"").decode("utf-8", "replace"), secrets))
+    text = data.decode("utf-8", "replace")
+    # A NUL byte separates words in a binary file; without them UTF-16 text reads as plain letters.
+    errors.extend(leaks_in(text, secrets) or leaks_in(text.replace("\0", ""), secrets))
     return errors
 
 
@@ -258,38 +286,66 @@ def check_entries(root: Path, entries: set[Entry], secrets: Secrets, where: str 
     errors: list[str] = []
     for entry, size, data in contents(root, entries):
         hidden = leaks_in(entry.path, secrets)
-        name = f"(path hidden, object {entry.oid[:12]})" if hidden else entry.path
+        name = (
+            f"(path hidden, object {entry.oid[:12] or 'of a submodule'})" if hidden else entry.path
+        )
         problems = check_file(entry.path, data, allowed, secrets, size)
         errors.extend(f"{name}{where}: {problem}" for problem in problems)
     return errors
 
 
-def check_history(root: Path, secrets: Secrets) -> list[str]:
-    """Every file version that is not in the index, every ref name, commit and tag message."""
+def check_history(root: Path, tracked: set[Entry], secrets: Secrets, push: Push) -> list[str]:
+    """Every file version that is not tracked now, every ref name, commit and tag."""
     if git(root, "rev-parse", "--is-shallow-repository").strip() == b"true":
         message = "the git history is cut short (shallow clone): run git fetch --unshallow"
         raise CannotCheckError(message)
-    errors = check_entries(root, history_entries(root) - index_entries(root), secrets, IN_HISTORY)
-    commits = git(root, "log", "--all", "--no-patch", "--format=%B")
-    tag = "%(if:equals=tag)%(objecttype)%(then)%(contents)%(end)"
-    refs = git(root, "for-each-ref", f"--format=%(refname)%0a{tag}")
-    for name, output in (("commit messages", commits), ("ref names and tag messages", refs)):
+    refs = git(root, "for-each-ref", "--format=%(objectname)").decode().split()
+    tips = "".join(f"{oid}^{{}}\n" for oid in {*refs, *push.oids}).encode()
+    kinds = git(root, "cat-file", "--batch-check=%(objecttype)", stdin=tips).split()
+    if set(kinds) - {b"commit"}:
+        message = "a ref names something that is not a commit, so its content was not looked at"
+        raise CannotCheckError(message)
+    errors = check_entries(root, history_entries(root, push) - tracked, secrets, IN_HISTORY)
+    about = "--format=%an%n%ae%n%cn%n%ce%n%B"
+    everything = ("--all", *push.oids, "--")
+    commits = git(root, "log", "--no-patch", "--no-show-signature", about, *everything)
+    only_tags = ("--objects", "--no-object-names", "--filter=object:type=tag")
+    tags = git(root, "rev-list", *only_tags, "--filter-provided-objects", *everything)
+    names = git(root, "for-each-ref", "--format=%(refname)")
+    for name, output in (
+        ("commits", commits),
+        ("tags", git(root, "cat-file", "--batch", stdin=tags)),
+        ("ref names", names + "\n".join(push.names).encode()),
+    ):
         leaks = leaks_in(output.decode("utf-8", "replace"), secrets)
         errors.extend(f"{name}{IN_HISTORY}: {leak}" for leak in leaks)
     return errors
 
 
+def read_push(lines: Iterable[str]) -> Push:
+    """Read what git tells a pre-push hook: "local-ref oid remote-ref oid" for each ref."""
+    sent = [line.split() for line in lines if line.strip()]
+    kept = [fields for fields in sent if not NO_COMMIT.fullmatch(fields[1])]  # not a deletion
+    return Push(
+        oids=tuple(fields[1] for fields in kept),
+        names=tuple(name for fields in kept for name in (fields[0], fields[2])),
+    )
+
+
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     """Print every problem; exit 1 if there is any."""
-    staged = "--staged" in (sys.argv[1:] if argv is None else argv)
+    options = sys.argv[1:] if argv is None else argv
+    staged = "--staged" in options
     secrets = Secrets({})
     try:
         secrets = load_secrets(root / "local.toml")
         if staged:
             errors = check_entries(root, staged_entries(root), secrets)
         else:
-            errors = check_entries(root, index_entries(root), secrets)
-            errors += check_history(root, secrets)
+            push = read_push(sys.stdin) if "--push" in options else Push()
+            tracked = index_entries(root)
+            errors = check_entries(root, tracked, secrets)
+            errors += check_history(root, tracked, secrets, push)
     except CannotCheckError as failure:
         reason = str(failure)
         shown = "the reason contains a key and is hidden" if leaks_in(reason, secrets) else reason
@@ -299,8 +355,8 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         print("LEAK", error)
     if errors:
         print(f"{len(errors)} problem(s). Media and keys never go into git (CLAUDE.md, Rules).")
-        if any(IN_HISTORY in error for error in errors):
-            print("Removing a file does not take it out of the history: rewrite before pushing.")
+        if not staged:
+            print("Removing a committed file leaves it in the history: rewrite before pushing.")
         return 1
     where = "staged files" if staged else "index and history"
     note = f"{len(secrets.values)} secret(s) from local.toml" if secrets.values else "no secrets"
