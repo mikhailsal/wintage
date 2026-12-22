@@ -7,6 +7,7 @@ is off. FAT is read with mtools.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import subprocess
@@ -63,30 +64,45 @@ def fetch_fonts(machine: Machine, paths: MachinePaths) -> list[str]:
 
 
 def _replace_folder(target: Path, source: Path) -> None:
-    """Put a copy of a folder in place of another one, which stays if anything fails."""
-    if target.exists():
+    """Put a copy of a folder in place of the old fonts, which stay if anything fails.
+
+    The old ones are deleted file by file, never as a tree: whatever else gets in there stays.
+    """
+    if os.path.lexists(target):
         _check_only_fonts(target, target)
     folder = Path(tempfile.mkdtemp(dir=target.parent, prefix="fonts-"))
     new, old = folder / "new", folder / "old"
     try:
         shutil.copytree(source, new)  # `source` may be on another file system: no rename from it
-        if target.exists():
+        if os.path.lexists(target):
             target.rename(old)
             _check_only_fonts(old, target)  # again: it may have changed during the copy
         new.rename(target)
-    finally:
-        if old.exists() and not target.exists():
-            old.rename(target)  # if this fails too, the old folder is still in `folder`
-        shutil.rmtree(folder)
+    except BaseException:
+        if os.path.lexists(old) and not os.path.lexists(target):
+            old.rename(target)
+        shutil.rmtree(new, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            folder.rmdir()  # stays if what was moved aside is still in it
+        raise
+    if old.exists():
+        for file in filter(_is_font, old.iterdir()):
+            file.unlink()
+        old.rmdir()  # fails, and says where, if there is something else by now
+    folder.rmdir()
 
 
 def _check_only_fonts(folder: Path, name: Path) -> None:
-    """Refuse to delete what `wintage fonts` did not make: even a disk may lie there."""
-    if not folder.is_dir():
+    """Refuse a folder `wintage fonts` did not make: even a disk may lie there."""
+    if folder.is_symlink() or not folder.is_dir():
         raise LaunchError(f"{name} is not a folder: move it away first")
-    others = sorted(file.name for file in folder.iterdir() if file.suffix != ".fon")
+    others = sorted(file.name for file in folder.iterdir() if not _is_font(file))
     if others:
         raise LaunchError(f"{name} holds more than fonts: move {', '.join(others)} away first")
+
+
+def _is_font(file: Path) -> bool:
+    return file.suffix == ".fon" and file.is_file() and not file.is_symlink()
 
 
 def _run(command: list[str]) -> None:

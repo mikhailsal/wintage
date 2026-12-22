@@ -220,32 +220,69 @@ def test_a_file_in_the_place_of_the_fonts_is_left_alone(tmp_path: Path) -> None:
     assert target.read_bytes() == b"a disk"
 
 
-def test_a_folder_of_fonts_with_something_else_in_it_is_left_alone(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["actual.qcow2", "backup.fon/actual.qcow2"])
+def test_a_folder_of_fonts_with_something_else_in_it_is_left_alone(
+    tmp_path: Path, name: str
+) -> None:
     """A machine's disk may be a link to a file in there."""
     target, source = tmp_path / "fonts", tmp_path / "source"
-    target.mkdir()
     source.mkdir()
-    (target / "actual.qcow2").write_bytes(b"a disk")
+    (target / name).parent.mkdir(parents=True)
+    (target / name).write_bytes(b"a disk")
     (target / "old.fon").touch()
-    with pytest.raises(LaunchError, match=r"move actual\.qcow2 away first"):
+    with pytest.raises(LaunchError, match=rf"move {name.partition('/')[0]} away first"):
         _replace_folder(target, source)
-    assert (target / "actual.qcow2").read_bytes() == b"a disk"
+    assert (target / name).read_bytes() == b"a disk"
     assert sorted(path.name for path in tmp_path.iterdir()) == ["fonts", "source"]
 
 
-def test_a_file_that_appears_during_the_copy_is_put_back(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("kind", ["file", "link", "folder"])
+def test_what_appears_during_the_copy_is_put_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    target, source = tmp_path / "fonts", tmp_path / "source"
+    target, source, other = tmp_path / "fonts", tmp_path / "source", tmp_path / "other"
     source.mkdir()
+    other.mkdir()
     copytree = shutil.copytree
 
     def copy_and_get_in_the_way(old: Path, new: Path) -> None:
-        target.write_bytes(b"not ours")
+        if kind == "file":
+            target.touch()
+        elif kind == "link":
+            target.symlink_to("other")
+        else:
+            (target / "disk").mkdir(parents=True)
         copytree(old, new)
 
     monkeypatch.setattr("wintage.fontfiles.shutil.copytree", copy_and_get_in_the_way)
-    with pytest.raises(LaunchError, match="not a folder"):
+    with pytest.raises(LaunchError, match="away first"):
         _replace_folder(target, source)
-    assert target.read_bytes() == b"not ours"
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["fonts", "source"]
+    assert {"file": target.is_file, "link": target.is_symlink, "folder": target.is_dir}[kind]()
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["fonts", "other", "source"]
+
+
+@pytest.mark.parametrize("refused", [True, False])
+def test_a_file_that_comes_too_late_for_the_check_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, refused: bool
+) -> None:
+    target, source = tmp_path / "fonts", tmp_path / "source"
+    target.mkdir()
+    source.mkdir()
+    (target / "old.fon").touch()
+    (source / "new.fon").touch()
+    rename = Path.rename
+
+    def add_a_file(path: Path, to: Path) -> Path:
+        result = rename(path, to)
+        if path == target and refused:  # seen by the check, but the place is taken again
+            (to / "disk").touch()
+            target.mkdir()
+        elif to == target:  # after the check
+            (path.parent / "old" / "disk").touch()
+        return result
+
+    monkeypatch.setattr(Path, "rename", add_a_file)
+    with pytest.raises(LaunchError if refused else OSError, match=r"away first|not empty"):
+        _replace_folder(target, source)
+    assert len(list(tmp_path.glob("fonts-*/old/disk"))) == 1
+    assert [path.name for path in target.iterdir()] == ([] if refused else ["new.fon"])
