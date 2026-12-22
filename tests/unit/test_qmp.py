@@ -89,6 +89,7 @@ def test_errors_raise(tmp_path: Path) -> None:
     start_server(path, script, [])
     with QmpClient(path, timeout=5) as qmp, pytest.raises(QmpError, match="no such device"):
         qmp.execute("eject", {"device": "cd9"})
+    assert not qmp.unanswered  # an error is an answer
 
 
 def test_closed_connection_raises(tmp_path: Path) -> None:
@@ -97,6 +98,7 @@ def test_closed_connection_raises(tmp_path: Path) -> None:
     start_server(path, script, [])  # reads the command, then hangs up without an answer
     with QmpClient(path, timeout=5) as qmp, pytest.raises(QmpClosedError, match="closed"):
         qmp.execute("query-status")
+    assert qmp.unanswered
 
 
 def test_a_busy_monitor_is_explained(tmp_path: Path) -> None:

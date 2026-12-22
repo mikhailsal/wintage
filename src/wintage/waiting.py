@@ -188,10 +188,11 @@ class _Run:
 
     def pause_or_fail(self) -> None:
         """Sleep one interval, or raise the timeout if the time is up."""
-        if self.now() >= self.deadline:
+        left = self.deadline - self.now()
+        if left <= 0:
             reason = f"{self.spec.describe()}: not seen in {self.spec.timeout:g} s"
             raise WaitTimeoutError(reason, self.seen(), self.frame)
-        self.sleep(min(self.spec.interval, self.deadline - self.now()))
+        self.sleep(min(self.spec.interval, left))
 
 
 def _condition_met(run: _Run, reference: RgbImage | None) -> tuple[bool, tuple[int, int] | None]:

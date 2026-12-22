@@ -107,10 +107,11 @@ def test_a_picture_is_saved_only_to_a_new_file(tmp_path: Path) -> None:
 
 def test_what_a_step_did_is_told_though_its_picture_cannot_be_made(tmp_path: Path) -> None:
     shot = tmp_path / "s.png"
-    told, picture = render("x", crop="600,400,9,9", show=["image"], save_to=str(shot))
+    (told,) = render("x", crop="600,400,9,9", show=["image"], save_to=str(shot))
     assert told["text"].startswith("done")
-    assert "outside this screen" in told["text"]
-    assert decode_png(base64.b64decode(picture["data"])) == decode_png(shot.read_bytes()) == FRAME
+    assert "NO PICTURE: crop" in told["text"]
+    assert "NOT saved" in told["text"]
+    assert not shot.exists()
 
 
 def test_a_picture_that_does_not_fit_on_the_disk_leaves_nothing(tmp_path: Path) -> None:

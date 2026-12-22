@@ -23,7 +23,9 @@ class Keyboard:
         self.interrupt = False
         self.breaks: BaseException | None = None  # instead of the answer to the first event
         self.connections = 1
+        self.unanswered = False
         self.blind = False
+        self.closed = 0
         self.looks = 0
         self.now = 0.0
 
@@ -36,11 +38,13 @@ class Keyboard:
             self.log.append(("+" if data["down"] else "-") + data["key"]["data"])
         if self.breaks is not None:
             error, self.breaks = self.breaks, None
+            self.unanswered = True
             raise error
         return {}
 
     def close(self) -> None:
         self.connections -= 1
+        self.closed += 1
 
     def connect(self) -> None:
         self.connections += 1
@@ -118,6 +122,7 @@ def test_an_interrupted_press_releases_the_keys(vm: Vm, keyboard: Keyboard) -> N
     with pytest.raises(KeyboardInterrupt):
         vm.press("alt-f4")
     assert keyboard.log == ["+alt", "+f4", 0.02, "-f4", "-alt"]
+    assert keyboard.closed == 0  # a connection given up may go to somebody else
 
 
 @pytest.mark.parametrize("error", [KeyboardInterrupt(), TimeoutError("silent")])
@@ -129,6 +134,17 @@ def test_keys_whose_answer_did_not_come_go_up_on_a_new_connection(
         vm.press("alt-f4")
     assert keyboard.log == ["+alt", "+f4", "-f4", "-alt"]
     assert keyboard.connections == 1
+
+
+def test_keys_that_could_not_be_released_are_released_again(vm: Vm, keyboard: Keyboard) -> None:
+    def sleep(seconds: float) -> None:
+        if seconds == PRESS_HOLD_S:
+            keyboard.breaks = TimeoutError("silent")
+
+    with pytest.raises(TimeoutError):
+        vm.press("ret", sleep)
+    assert keyboard.log == ["+ret", "-ret", "-ret"]
+    assert (keyboard.closed, keyboard.connections) == (1, 1)
 
 
 def test_typing_can_be_given_up_between_two_characters(vm: Vm, keyboard: Keyboard) -> None:
@@ -165,6 +181,7 @@ def test_a_machine_silent_after_the_keys_went_down_is_told_as_that(
     vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def silent(_arguments: object) -> object:
+        keyboard.unanswered = True
         raise TimeoutError("silent")
 
     monkeypatch.setattr(keyboard, "save_flags", silent)

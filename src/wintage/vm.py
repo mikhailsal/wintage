@@ -197,14 +197,14 @@ class Vm:
         try:
             self.qmp.execute("input-send-event", key_events(keys, down=True))
             yield
-        except BaseException as error:  # a key left down would spoil everything typed later
+            self.qmp.execute("input-send-event", up)
+        except BaseException:  # a key left down would spoil everything typed later
             with contextlib.suppress(OSError, QmpError):
-                if isinstance(error, (KeyboardInterrupt, TimeoutError)):
-                    self.qmp.close()  # an answer may still be on its way: begin anew
+                if self.qmp.unanswered:  # the answer may still be on its way: begin anew
+                    self.qmp.close()
                     self.qmp.connect()
                 self.qmp.execute("input-send-event", up)
             raise
-        self.qmp.execute("input-send-event", up)
 
     def _wait_seen(self, keys: tuple[str, ...], sleep: Sleep) -> None:
         """Wait until the guest knows that shift, ctrl and alt are down, if it ever tells."""

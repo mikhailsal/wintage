@@ -193,17 +193,16 @@ class View:
         words, pictures = "", []
         part = _part(frame, self.crop)
         if part is None:  # the input may have changed the video mode; what it did matters more
-            head.append(f"crop {self.crop} is outside this screen: the whole of it is taken")
-            part = frame
+            head.append(f"NO PICTURE: crop {self.crop} is outside this screen")
         if self.show is None or "text" in self.show:
             words, note = _read(vm, frame)
             head.append(note)
-        if (self.show is None and not words) or "image" in (self.show or ()):
+        if part and ((self.show is None and not words) or "image" in (self.show or ())):
             pictures.append(part)
         if "changes" in (self.show or ()) and outcome.changed is not None:
             pictures.append(crop(frame, outcome.changed))
         if self.save_to is not None:
-            head.append(_save(part, self.save_to))
+            head.append(_save(part, self.save_to) if part else "NOT saved: no picture")
         said = "\n".join(head) + (f"\n{words}" if words else "")
         return [text(said), *(_image(picture) for picture in pictures)]
 
@@ -217,13 +216,15 @@ def _part(frame: RgbImage, region: Region | None) -> RgbImage | None:
 
 def _save(picture: RgbImage, path: Path) -> str:
     """Save to a new file. A failure is only told: the input is done, the screen matters more."""
+    data = encode_png(picture)
     try:
         with path.open("xb") as file:  # never over another file, nor through a link
             try:
-                file.write(encode_png(picture))
+                file.write(data)
                 file.flush()
             except OSError:  # a part of a picture would only be in the way
-                path.unlink()
+                if os.path.samestat(os.fstat(file.fileno()), path.lstat()):  # still this file
+                    path.unlink()
                 raise
     except OSError as error:
         return f"NOT saved: {error}"

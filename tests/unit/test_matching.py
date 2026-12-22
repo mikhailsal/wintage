@@ -55,3 +55,17 @@ def test_a_match_is_told_before_the_search_gets_stuck() -> None:
 def test_a_malformed_pattern_is_told_as_such(pattern: str) -> None:
     with pytest.raises(re.error):
         list(spans(pattern, TEXT))
+
+
+def test_a_long_pattern_is_told_slow_or_quick_at_once() -> None:
+    began = time.monotonic()
+    assert next(spans("x" * 20_000 + "|(Диск)", TEXT)) == (0, 4)
+    assert time.monotonic() - began < matching.MATCH_LIMIT_S / 2
+
+
+def test_a_helper_killed_before_it_has_read_the_text_is_a_slow_pattern(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(matching, "MATCH_LIMIT_S", 0.0)
+    with pytest.raises(SlowPatternError):
+        list(spans("(a)", "b" * 5_000_000))

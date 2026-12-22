@@ -7,6 +7,7 @@ the others go to a process of their own, which can be killed.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import subprocess
@@ -18,9 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 MATCH_LIMIT_S = 5.0  # a sane pattern takes milliseconds; the rest is for a busy computer
-# No groups (but for flags at the start) and at most one repeat, or what looks like one: such a
-# pattern is quadratic at worst, which is nothing on a screenful of text.
-_QUICK = re.compile(r"(?:\(\?[a-zA-Z]+\))?[^(*+?{]*[*+?{]?[^(*+?{]*")
+_FLAGS = re.compile(r"\(\?[a-zA-Z]+\)")  # such as (?i), at the start of a pattern
 _HELPER = """
 import json, re, sys
 pattern, text = json.load(sys.stdin)
@@ -36,7 +35,7 @@ class SlowPatternError(ValueError):
 def spans(pattern: str, text: str) -> Iterator[tuple[int, int]]:
     """Find where a regular expression matches, one match after another: its start and end."""
     compiled = re.compile(pattern)
-    if _QUICK.fullmatch(pattern):
+    if _is_quick(pattern):
         yield from (match.span() for match in compiled.finditer(text))
         return
     command = [sys.executable, "-I", "-S", "-c", _HELPER]
@@ -46,7 +45,8 @@ def spans(pattern: str, text: str) -> Iterator[tuple[int, int]]:
         try:
             if helper.stdin is None or helper.stdout is None:
                 raise AssertionError("no pipes to the helper")
-            with helper.stdin:
+            # A helper killed before it has read everything: its exit code tells about it below.
+            with contextlib.suppress(BrokenPipeError), helper.stdin:
                 helper.stdin.write(json.dumps([pattern, text]).encode("ascii"))
             for line in helper.stdout:
                 start, end = map(int, line.split())
@@ -57,3 +57,13 @@ def spans(pattern: str, text: str) -> Iterator[tuple[int, int]]:
             helper.kill()
     if code != 0:
         raise SlowPatternError(f"the regular expression {pattern!r} takes too long: simplify it")
+
+
+def _is_quick(pattern: str) -> bool:
+    """Tell whether a pattern has no groups and at most one repeat, or what looks like one.
+
+    Such a pattern is quadratic at worst, which is nothing on a screenful of text.
+    """
+    flags = _FLAGS.match(pattern)
+    body = pattern[flags.end() :] if flags else pattern
+    return "(" not in body and sum(map(body.count, "*+?{")) <= 1

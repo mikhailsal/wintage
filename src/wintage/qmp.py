@@ -38,6 +38,7 @@ class QmpClient:
         self._sock: socket.socket | None = None
         self._reader: io.BufferedReader | None = None
         self.events: list[JsonObject] = []
+        self.unanswered = False  # a command was sent, and its answer has not been read
 
     def connect(self) -> None:
         """Connect, read the greeting and enter command mode."""
@@ -68,17 +69,19 @@ class QmpClient:
         request: JsonObject = {"execute": command}
         if arguments:
             request["arguments"] = dict(arguments)
+        self.unanswered = True
         self._send(request)
         while True:
             message = self._read_message()
             if "event" in message:
                 self.events.append(message)
-            elif "error" in message:
+                continue
+            self.unanswered = False
+            if "error" in message:
                 raise QmpError(f"{command}: {message['error']}")
-            elif "return" in message:
+            if "return" in message:
                 return message["return"]
-            else:
-                raise QmpError(f"{command}: unexpected message {message!r}")
+            raise QmpError(f"{command}: unexpected message {message!r}")
 
     def hmp(self, command_line: str) -> str:
         """Run a human monitor command (for those QMP lacks, such as ``savevm``)."""
