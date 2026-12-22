@@ -142,7 +142,8 @@ def _write(
             else:
                 shown.append(None if screen is None else Shown(text=screen))
         entry = Entry(did, result.ok, result.message, *shown)
-        with (folder / STEPS).open("a", encoding="utf-8") as file:
+        # half of a character cannot be written as UTF-8; backslashed, it is JSON all the same
+        with (folder / STEPS).open("a", encoding="utf-8", errors="backslashreplace") as file:
             file.write(json.dumps(asdict(entry), ensure_ascii=False) + "\n")
     except OSError as error:
         _LOG.warning("this step is not in the run's journal: %s", error)

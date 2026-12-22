@@ -148,3 +148,11 @@ def test_a_line_cut_off_by_a_full_disk_does_not_spoil_the_rest(paths: MachinePat
     file = paths.folder / "journal" / "steps.jsonl"
     file.write_text('{"did": {\n' + file.read_text())
     assert len(read_journal(paths)) == 1
+
+
+def test_a_text_that_is_not_valid_unicode_does_not_fail_the_step(paths: MachinePaths) -> None:
+    broken = "\ud800|OK"  # half of a character, as a tool's JSON may bring it
+    did = step_fields(Step(wait=WaitSpec(text=broken)))
+    with recording(cast("Vm", Screens(paths)), did) as result:
+        result.ok = True
+    assert read_journal(paths)[-1].did == {"until_text": broken}
