@@ -248,9 +248,9 @@ P4 someday.
 
 ### A failed `--shot` hides the exit code
 
-**What:** When `--shot` cannot write its file after a timeout or a hang, print a warning and keep exit 3 or 4.
+**What:** When `--shot` cannot write its file after a timeout, a hang or a `--fail-text`, print a warning and keep exit 3, 4 or 5.
 
-**Why:** Today the `OSError` from writing the picture replaces the wait's own error, so a timeout or a hang exits 1 and the message about the screen is lost. A failed recipe does the same: `play` exits 1, not 5, and `Vm.play` raises `OSError`, not `RecipeFailedError`.
+**Why:** Today the `OSError` from writing the picture replaces the wait's own error, so a timeout, a hang or a failure text exits 1, the message about the screen is lost, and the journal of a run gets the file error without the last screen. A failed recipe does the same: `play` exits 1, not 5, and `Vm.play` raises `OSError`, not `RecipeFailedError`.
 
 **Context:** `run_wait` and `_save_last_screen` in `cli_wait.py`, `_save` in `cli_recipe.py`, `Vm.play` in `vm.py`. Noted in the pre-landing review of PR #2 and by the Codex review of the `recipes` branch.
 
