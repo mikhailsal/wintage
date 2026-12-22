@@ -13,8 +13,9 @@ import subprocess
 import sys
 
 MATCH_LIMIT_S = 5.0  # a sane pattern takes milliseconds; the rest is for a busy computer
-_REPEAT = re.compile(r"[*+{]")
-_REPEATED_GROUP = re.compile(r"\)[*+{]")
+# One repeat of one character is quadratic at worst: nothing on a screenful of text. Two of them,
+# or a repeated group, can be endless.
+_MAYBE_SLOW = re.compile(r"[*+{].*[*+{]|\)[*+{]", re.DOTALL)
 _HELPER = (
     "import json, re, sys; pattern, text = json.load(sys.stdin); "
     "json.dump([match.span() for match in re.finditer(pattern, text)], sys.stdout)"
@@ -27,8 +28,7 @@ class SlowPatternError(ValueError):
 
 def spans(pattern: str, text: str) -> list[tuple[int, int]]:
     """Return where a regular expression matches: the start and the end of each match."""
-    # One repeat of one character is quadratic at worst: nothing on a screenful of text.
-    if len(_REPEAT.findall(pattern)) < 2 and not _REPEATED_GROUP.search(pattern):  # noqa: PLR2004
+    if not _MAYBE_SLOW.search(pattern):
         return [match.span() for match in re.finditer(pattern, text)]
     try:
         done = subprocess.run(
