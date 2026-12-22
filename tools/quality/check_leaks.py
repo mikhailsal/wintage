@@ -45,8 +45,11 @@ SIZE_LIMIT = 1_000_000
 MIN_SECRET_LENGTH = 8
 ALLOWLIST = "tools/quality/binary_allowlist.txt"
 SUBMODULE = b"160000"
-PUSH_FIELDS = 4
-NO_COMMIT = re.compile(r"0{40}|0{64}")
+OID = "[0-9a-f]{40}|[0-9a-f]{64}"
+# From the right: a ref name can hold any space but this one, and the first field is what the
+# user typed.
+PUSH_LINE = re.compile(f"(.+) ({OID}) ([^ ]+) ({OID})\n?")
+OBJECT_HEADER = re.compile(f"({OID}) (commit|tag) ([0-9]+)\n".encode())
 IN_HISTORY = " in the git history"
 # Whatever stands around a key: in a binary file or an old encoding that can look like a letter.
 KEY_SHAPES = (
@@ -110,8 +113,15 @@ def normalize(text: str) -> str:
 def key_shaped(text: str) -> int:
     """Count the strings shaped like a product key, placeholders aside."""
     upper = text.upper()
-    found = (match.group() for shape in KEY_SHAPES for match in shape.finditer(upper))
-    return sum(1 for key in found if len(set(normalize(key.replace("OEM", "")))) > 1)
+    count = 0
+    for shape in KEY_SHAPES:
+        match = shape.search(upper)
+        while match:
+            real = len(set(normalize(match.group().replace("OEM", "")))) > 1
+            count += real
+            # A key can begin inside a placeholder.
+            match = shape.search(upper, match.end() if real else match.start() + 1)
+    return count
 
 
 def load_secrets(path: Path) -> Secrets:
@@ -302,15 +312,14 @@ def commits_and_tags(root: Path, push: Push) -> Iterator[tuple[str, str]]:
     answer = git(root, "cat-file", "--batch", stdin=asked)
     start = 0
     for oid in asked.split():
-        end = answer.find(b"\n", start)
-        found, kind, count = (*answer[start:end].split(), b"", b"")[:3]
-        size = int(count) if count.isdigit() else 0
-        text = answer[end + 1 : end + 1 + size]
-        start = end + 1 + size + 1
-        if found != oid or not count or answer[start - 1 : start] != b"\n":
+        header = OBJECT_HEADER.match(answer, start)
+        end = header.end() + int(header[3]) if header else 0
+        if not header or header[1] != oid or answer[end : end + 1] != b"\n":
             message = f"git could not read object {oid.decode()}"
             raise CannotCheckError(message)
-        yield f"{kind.decode()} {oid.decode()[:12]}", text.decode("utf-8", "replace")
+        text = answer[header.end() : end].decode("utf-8", "replace")
+        yield f"{header[2].decode()} {oid.decode()[:12]}", text
+        start = end + 1
 
 
 def check_history(root: Path, tracked: set[Entry], secrets: Secrets, push: Push) -> list[str]:
@@ -319,9 +328,10 @@ def check_history(root: Path, tracked: set[Entry], secrets: Secrets, push: Push)
         message = "the git history is cut short (shallow clone): run git fetch --unshallow"
         raise CannotCheckError(message)
     refs = git(root, "for-each-ref", "--format=%(objectname)").decode().split()
-    tips = "".join(f"{oid}^{{}}\n" for oid in {*refs, *push.oids}).encode()
-    kinds = git(root, "cat-file", "--batch-check=%(objecttype)", stdin=tips).split()
-    if set(kinds) - {b"commit"}:
+    tips = [f"{oid}^{{}}\n" for oid in {*refs, *push.oids}]
+    asked = "".join(tips).encode()
+    kinds = git(root, "cat-file", "--batch-check=%(objecttype)", stdin=asked).split()
+    if kinds != [b"commit"] * len(tips):
         message = "a ref names something that is not a commit, so its content was not looked at"
         raise CannotCheckError(message)
     errors = check_entries(root, history_entries(root, push) - tracked, secrets, IN_HISTORY)
@@ -337,14 +347,12 @@ def read_push(lines: Iterable[str]) -> Push:
     """Read what git tells a pre-push hook: "local-ref oid remote-ref oid" for each ref."""
     push = Push()
     for line in lines:
-        # From the right: a ref name can hold any space but this one, and the first field is what
-        # the user typed.
-        fields = line.rstrip("\n").rsplit(" ", 3)
-        if len(fields) != PUSH_FIELDS:
+        fields = PUSH_LINE.fullmatch(line)
+        if not fields:
             message = "git described the push in an unknown way"
             raise CannotCheckError(message)
-        source, oid, target, _ = fields
-        if not NO_COMMIT.fullmatch(oid):  # a deletion sends nothing
+        source, oid, target, _ = fields.groups()
+        if oid.strip("0"):  # a deletion sends nothing
             push = Push((*push.oids, oid), (*push.names, source, target))
     return push
 
