@@ -59,6 +59,7 @@ def test_defaults_fill_a_minimal_definition() -> None:
         ({"qemu": {"memory_mb": "64"}}, "memory_mb must be int"),
         ({"qemu": {"memory_mb": True}}, "memory_mb must be an integer"),
         ({"qemu": {"pointer": "lightpen"}}, "pointer must be one of"),
+        ({"qemu": {}, "screen": {"codepage": "cp0"}}, "unknown codepage 'cp0'"),
         ({"qemu": {}, "emulator": "bochs"}, "emulator must be one of"),
         ({"qemu": {}, "disk": {"file": "../escape.qcow2"}}, "plain file name"),
     ],

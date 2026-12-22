@@ -41,6 +41,8 @@ class TextLine:
     text: str
     region: Region
     starts: tuple[int, ...]  # x of every character
+    twins: Mapping[str, str] = field(default_factory=dict, repr=False, compare=False)
+    """The characters that look the same in this line's font, by character."""
 
 
 @dataclass(frozen=True)
@@ -63,7 +65,6 @@ class ScreenText:
     """What a graphics screen says."""
 
     lines: tuple[TextLine, ...]
-    twins: Mapping[str, str] = field(default_factory=dict, repr=False)
 
     def text(self) -> str:
         """Return the lines as plain text."""
@@ -74,13 +75,25 @@ class ScreenText:
         return "\n".join(f"{line.region}\t{line.text}" for line in self.lines)
 
     def contains(self, pattern: str) -> bool:
-        """Tell whether a regular expression matches somewhere (also across lines)."""
-        return re.search(with_twins(pattern, self.twins), self.text()) is not None
+        """Tell whether a regular expression matches somewhere (also across lines).
+
+        Lookalikes are those of any font on the screen: a match may span lines of several.
+        """
+        return re.search(with_twins(pattern, self._twins), self.text()) is not None
+
+    @cached_property
+    def _twins(self) -> dict[str, str]:
+        result: dict[str, str] = {}
+        for twins in {id(line.twins): line.twins for line in self.lines}.values():
+            for char, others in twins.items():
+                result[char] = "".join(sorted({*result.get(char, ""), *others}))
+        return result
 
     def find(self, pattern: str) -> list[Match]:
         """Return every line a regular expression matches in."""
-        compiled = re.compile(with_twins(pattern, self.twins))
-        matches = ((line, compiled.search(line.text)) for line in self.lines)
+        fonts = {id(line.twins): line.twins for line in self.lines}
+        compiled = {key: re.compile(with_twins(pattern, twins)) for key, twins in fonts.items()}
+        matches = ((line, compiled[id(line.twins)].search(line.text)) for line in self.lines)
         return [
             Match(match.group(), line, _part(line, *match.span()))
             for line, match in matches
@@ -100,24 +113,28 @@ def _part(line: TextLine, start: int, end: int) -> Region:
 def with_twins(pattern: str, twins: Mapping[str, str]) -> str:
     """Let every letter of a regular expression also match the letters that look the same."""
     result: list[str] = []
-    in_class = False
+    first = -1  # inside [...]: where its first member is
+    dash = False  # the member before was the "-" of a range
     at = 0
     while at < len(pattern):
         syntax = _SYNTAX.match(pattern, at)
-        if syntax and not (in_class and not syntax.group().startswith("\\")):
+        if syntax and (first < 0 or syntax.group().startswith("\\")):
             result.append(syntax.group())
-            at = syntax.end()
+            at, dash = syntax.end(), False
             continue
         char = pattern[at]
         others = twins.get(char, "") if char.isalnum() else ""
-        if in_class:
-            is_end = char == "]" and pattern[at - 1] != "[" and pattern[at - 2 : at] != "[^"
-            in_class = not is_end
-            ranged = "-" in (pattern[at - 1], pattern[at + 1 : at + 2])
-            result.append(char if ranged else char + others)
-        else:
-            in_class = char == "["
+        if first < 0:
+            if char == "[":
+                first = at + (2 if pattern[at + 1 : at + 2] == "^" else 1)
             result.append(f"[{char}{others}]" if others else char)
+        elif char == "]" and at > first:
+            first, dash = -1, False
+            result.append(char)
+        else:
+            ranged = dash or (pattern[at + 1 : at + 2] == "-" and pattern[at + 2 : at + 3] != "]")
+            result.append(char if ranged else char + others)
+            dash = char == "-" and at > first and not dash
         at += 1
     return "".join(result)
 

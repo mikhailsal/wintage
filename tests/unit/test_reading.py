@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from letters import BLACK, GREY, HEIGHT, WHITE, Canvas, make_font
 
-from wintage.fonts import Font
+from wintage.fonts import Font, Glyph
 from wintage.image import Region
 from wintage.reading import Reader
 
@@ -66,6 +66,31 @@ def test_a_covered_letter_is_unknown_never_another_one(reader: Reader) -> None:
     canvas.write((5, 3), "ДОСКА", FONT)
     canvas.box((18, 5, 4, 3), BLACK)  # something lies over the third letter
     assert read(reader, canvas) == ["ДО\N{REPLACEMENT CHARACTER}КА", "ДОСКА"]
+
+
+def test_a_short_or_a_covered_text_alone_on_the_screen(reader: Reader) -> None:
+    canvas = Canvas()
+    canvas.write((60, 20), "OK", FONT)
+    canvas.write((5, 3), "ДОСКА", BOLD)  # a real word, but in another font
+    assert read(reader, canvas) == ["ДОСКА", "OK"]
+    canvas = Canvas()
+    canvas.write((5, 3), "ДОСКА", FONT)
+    canvas.box((18, 5, 4, 3), BLACK)
+    assert read(reader, canvas) == ["ДО\N{REPLACEMENT CHARACTER}КА"]
+
+
+def test_strokes_before_a_text_are_read_once(reader: Reader) -> None:
+    canvas = Canvas()
+    canvas.write((5, 3), "HYDPA" + "l" * 13 + "OK", FONT)
+    for line in reader.read(canvas.image()).lines:
+        assert list(line.starts) == sorted(set(line.starts))
+
+
+def test_a_line_longer_than_pythons_stack() -> None:
+    narrow = Font("Narrow", 11, 9, bold=False, glyphs=(Glyph("i", (0x1FC, 0x154)),))
+    canvas = Canvas(width=2 * 1200, height=11)
+    canvas.write((0, 0), "i" * 1200, narrow)
+    assert read(Reader([narrow]), canvas) == ["i" * 1200]
 
 
 def test_the_last_letter_is_told_by_its_word(reader: Reader) -> None:

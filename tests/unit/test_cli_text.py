@@ -12,9 +12,16 @@ from letters import Canvas, fnt, fon, make_font
 from wintage import cli
 from wintage.cli_text import print_places, print_text
 from wintage.cli_wait import UsageError
-from wintage.fontfiles import FontsMissingError, fetch_fonts
+from wintage.fontfiles import (
+    FontsMissingError,
+    _partition_offset,
+    _replace_folder,
+    _run,
+    fetch_fonts,
+)
 from wintage.health import Probe, parse_registers
 from wintage.machine import Disk, load_machine
+from wintage.png import RgbImage
 from wintage.qemu import LaunchError, MachinePaths, machine_paths
 from wintage.textscreen import TextScreen, VideoState
 from wintage.throwaway import run_paths
@@ -22,7 +29,6 @@ from wintage.vm import Vm
 from wintage.waiting import WaitSpec, WaitTimeoutError
 
 if TYPE_CHECKING:
-    from wintage.png import RgbImage
     from wintage.qmp import QmpClient
 
 FONT = make_font()
@@ -38,6 +44,7 @@ class DesktopVm(Vm):
         super().__init__(MACHINE, paths, cast("QmpClient", None))
         self.canvas = Canvas()
         self.dos: TextScreen | None = None
+        self.stale = False  # Windows switched to graphics and did not tell the BIOS
 
     def text_screen(self) -> TextScreen | None:
         return self.dos
@@ -46,6 +53,8 @@ class DesktopVm(Vm):
         return Probe(0, "running", 0, RUNNING)
 
     def frame(self) -> RgbImage:
+        if self.dos and not self.stale:
+            return RgbImage(720, 400, bytes(720 * 400 * 3))
         return self.canvas.image()
 
 
@@ -82,9 +91,16 @@ def test_a_picture_is_read_again_only_when_it_changes(paths: MachinePaths) -> No
 def test_a_text_mode_needs_no_fonts_and_has_no_places(tmp_path: Path) -> None:
     vm = DesktopVm(machine_paths(tmp_path, "m"))
     vm.dos = TextScreen(VideoState(3, 80, 25, 0, 0, 0), ("C:\\>",), ())
-    assert vm.wait(WaitSpec(text="C:")).screen is vm.dos
+    assert vm.wait(WaitSpec(text="C:", timeout=5)).screen is vm.dos
     with pytest.raises(UsageError, match="text mode"):
         print_places(vm, "C:")
+
+
+def test_an_old_text_screen_under_a_graphics_mode_is_not_read(paths: MachinePaths) -> None:
+    vm = DesktopVm(paths)
+    vm.dos, vm.stale = TextScreen(VideoState(3, 80, 25, 0, 0, 0), ("C:\\>",), ()), True
+    vm.canvas.write((5, 3), "ДОСКА", FONT)
+    assert vm.read_screen().text() == "ДОСКА"
 
 
 def test_without_fonts_the_command_that_gets_them_is_named(tmp_path: Path) -> None:
@@ -119,3 +135,56 @@ def test_fonts_are_not_taken_without_a_disk_or_from_a_running_machine(
     with pytest.raises(LaunchError, match="stop it first"):
         fetch_fonts(machine, paths)
     assert (paths.fonts / "test.fon").is_file()
+    monkeypatch.undo()
+    monkeypatch.setattr("wintage.fontfiles.shutil.which", lambda _name: None)
+    with pytest.raises(LaunchError, match="install mtools"):
+        fetch_fonts(machine, paths)
+    with pytest.raises(LaunchError, match=r"ls: .*no-such-file"):
+        _run(["ls", str(paths.folder / "no-such-file")])
+
+
+def test_fonts_of_a_run_are_those_of_its_machine(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["--root", str(REPO_MACHINES.parent), "fonts", "bios-only@try"]) == 2
+    assert "wintage fonts bios-only" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("kind", "signature", "offset"),
+    [(0x0B, b"\x55\xaa", 63 * 512), (0x07, b"\x55\xaa", None), (0x0B, b"\0\0", None)],
+)
+def test_only_a_fat_partition_is_read(
+    tmp_path: Path, kind: int, signature: bytes, offset: int | None
+) -> None:
+    table = bytearray(512)
+    table[450], table[454], table[510:] = kind, 63, signature
+    disk = tmp_path / "disk.raw"
+    disk.write_bytes(table)
+    if offset is None:
+        with pytest.raises(LaunchError, match="not FAT"):
+            _partition_offset(disk)
+    else:
+        assert _partition_offset(disk) == offset
+
+
+def test_old_fonts_stay_when_new_ones_cannot_take_their_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target, source = tmp_path / "fonts", tmp_path / "new"
+    for folder, name in ((target, "old.fon"), (source, "new.fon")):
+        folder.mkdir()
+        (folder / name).touch()
+    rename = Path.rename
+
+    def fail_for_new(path: Path, to: Path) -> Path:
+        if path.name == "new":
+            raise OSError("disk full")
+        return rename(path, to)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "rename", fail_for_new)
+        with pytest.raises(OSError, match="disk full"):
+            _replace_folder(target, source)
+    assert [file.name for file in target.iterdir()] == ["old.fon"]
+    _replace_folder(target, source)
+    assert [file.name for file in target.iterdir()] == ["new.fon"]
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["fonts", "new"]

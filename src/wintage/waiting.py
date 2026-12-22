@@ -60,8 +60,8 @@ class Screen(Protocol):
         """Return the screen's pixels."""
         ...
 
-    def read_screen(self) -> AnyScreen:
-        """Return the text on the screen; FontsMissingError if it cannot be read."""
+    def read_screen(self, frame: RgbImage | None = None) -> AnyScreen:
+        """Return the text on the screen (this frame of it); FontsMissingError if unreadable."""
         ...
 
     def probe(self) -> Probe:
@@ -132,6 +132,7 @@ class _Run:
     sleep: Callable[[float], None]
     start: float = 0.0
     frame: RgbImage | None = None
+    frame_at: float = 0.0  # when it was taken: reading its text may take seconds
     screen: AnyScreen | None = None
     unread: FontsMissingError | None = None  # why the last screen has no text
     small_since: float | None = None  # when a cursor-sized change against the reference began
@@ -153,10 +154,13 @@ class _Run:
         """Take the screen (text, and the picture if needed) and watch the machine."""
         self._watch()
         if need_frame:
-            self.frame = self.source.frame()
+            self.frame, self.frame_at = self.source.frame(), self.now()
         if self.spec.text is not None:
             try:
-                self.screen, self.unread = self.source.read_screen(), None
+                self.screen, self.unread = (
+                    self.source.read_screen(self.frame if need_frame else None),
+                    None,
+                )
             except FontsMissingError as error:  # may pass: a logo before a text screen
                 self.screen, self.unread = None, error
 
@@ -219,8 +223,7 @@ def _changed(run: _Run, reference: RgbImage) -> bool:
 
 def _until_stable(run: _Run) -> None:
     run.look(need_frame=True)
-    held = run.picture()
-    since = run.now()
+    held, since = run.picture(), run.frame_at
     blink: Region | None = None  # where a cursor may blink; its toggling is not a change
     looks: tuple[RgbImage, ...] = ()  # the blink box before and after: cursor on and off
     while True:
@@ -237,10 +240,10 @@ def _until_stable(run: _Run) -> None:
             and crop(held, blink) in looks
         )
         if box is not None and not blinked:
-            since = run.now()
+            since = run.frame_at
             blink = box if box.cursor_sized else None
             looks = (crop(before, box), crop(held, box)) if blink else ()
-        if run.now() - since >= run.spec.stable:
+        if run.frame_at - since >= run.spec.stable:
             return
 
 

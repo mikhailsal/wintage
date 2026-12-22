@@ -38,6 +38,7 @@ _CODECS = {
     204: "cp1251",
     238: "cp1250",
 }
+MAX_SIZE = 255  # pixels, either way; a bigger letter means a damaged file
 MIN_HEIGHT = 8  # smaller faces are for page previews: their letters are not legible
 MIN_LETTER_INK = 7  # pixels
 MIN_LETTER_COLUMNS = 2  # an "l" is any short vertical stroke
@@ -115,6 +116,8 @@ def _resources(data: bytes) -> Iterator[bytes]:
 
 def _columns(data: bytes, offset: int, width: int, height: int) -> tuple[int, ...]:
     """Turn a glyph (byte columns, top to bottom) into one integer per pixel column."""
+    if width > MAX_SIZE or height > MAX_SIZE or offset + (width + 7) // 8 * height > len(data):
+        raise ValueError(f"damaged font file: no {width}x{height} letter at byte {offset}")
     result = []
     for x in range(width):
         start, bit = offset + x // 8 * height, 0x80 >> x % 8
@@ -124,7 +127,7 @@ def _columns(data: bytes, offset: int, width: int, height: int) -> tuple[int, ..
 
 
 def _parse_font(data: bytes, oem_codepage: str) -> Font | None:
-    """Read one FNT resource; None for a vector or a symbol font."""
+    """Read one FNT resource; None for a vector or a symbol font, or one without letters."""
     version, kind = struct.unpack_from("<H", data, 0)[0], struct.unpack_from("<H", data, 0x42)[0]
     charset = data[0x55]
     face = int(struct.unpack_from("<I", data, 0x69)[0])
@@ -148,6 +151,8 @@ def _parse_font(data: bytes, oem_codepage: str) -> Font | None:
             columns = _columns(data, offset, width, height)
             pictures[columns] = pictures.get(columns, "") + char
     glyphs = tuple(Glyph(chars, columns) for columns, chars in pictures.items())
+    if not any(glyph.distinct for glyph in glyphs):
+        return None
     return Font(name, height, ascent, bold=weight >= _SEMIBOLD, glyphs=glyphs)
 
 

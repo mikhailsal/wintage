@@ -50,7 +50,7 @@ P4 someday.
 
 **Why:** QEMU is a daemon, so it outlives a killed pytest, and nothing deletes the `runs/t<hex>/` folder. Each one holds memory and disk space until someone runs `wintage down` on it.
 
-**Context:** `wintage machines` lists such runs. `throwaway()` in `src/wintage/throwaway.py` could write its own pid and start time to `run.json`; `prune` would delete the runs of dead owners and leave the ones started by `wintage up`, which have none. Found by two reviewers of PR #3.
+**Context:** `wintage machines` lists such runs. `throwaway()` in `src/wintage/throwaway.py` could write its own pid and start time to `run.json`; `prune` would delete the runs of dead owners and leave the ones started by `wintage up`, which have none. Found by two reviewers of PR #3. The same command could delete `var/<machine>/tmp/fonts-*`: a `wintage fonts` killed by SIGKILL leaves a raw copy of the whole disk there (found in the review of PR #4).
 
 **Effort:** S
 **Priority:** P3

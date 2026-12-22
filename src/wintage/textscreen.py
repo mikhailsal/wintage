@@ -7,7 +7,7 @@ from the guest: it works in any text-mode program, also one that took the Print 
 
 Caveat: a graphical driver (Windows) switches modes without updating the BIOS data area,
 which may then still claim a text mode. The screenshot's size tells the truth in that case
-(QEMU draws the 80x25 text mode as 720x400 pixels).
+(QEMU draws the 80x25 text mode as 720x400 pixels): see :meth:`VideoState.draws`.
 """
 
 from __future__ import annotations
@@ -62,6 +62,14 @@ class VideoState:
     def buffer_size(self) -> int:
         """Bytes in one page: two per cell."""
         return self.columns * self.rows * 2
+
+    def draws(self, width: int, height: int) -> bool:
+        """Tell whether QEMU draws this text mode in so many pixels.
+
+        A cell is 8 or 9 pixels wide, or twice that, and up to 32 high.
+        """
+        cell = width / self.columns, height / self.rows
+        return cell[0] in (8, 9, 16, 18) and cell[1] in range(1, 33)
 
 
 @dataclass(frozen=True)

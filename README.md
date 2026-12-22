@@ -50,8 +50,9 @@ their own tests.
 - Text in every mode. A text screen comes from video memory. A Windows 9x desktop is read by the
   bitmap fonts that `wintage fonts win98se` copies once from the machine's own disk into `var/`
   (never into git): every line with its place, menus, bold titles and disabled buttons too, in
-  1-2 s. What cannot be read, such as a letter under the mouse pointer, shows as "�". TrueType
-  text (web pages, WordPad) is not read yet.
+  1-2 s. Before the fonts are copied, `text` and `find` in a graphics mode end with an error that
+  names that command. What cannot be read, such as a letter under the mouse pointer, shows as "�". TrueType
+  text (web pages, WordPad, often a DOS window) is not read yet.
 - Waiting on the screen instead of sleeping: for text, a picture, a change or
   stillness; `key` and `type` wait the same way after acting and can save a screenshot, so
   "act, wait, look" is one command. Blinking cursors are ignored. A wait fails fast when the

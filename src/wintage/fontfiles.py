@@ -58,9 +58,23 @@ def fetch_fonts(machine: Machine, paths: MachinePaths) -> list[str]:
                 file.rename(chosen / name)
         if not load_fonts(chosen, machine.codepage):
             raise LaunchError(f"no bitmap fonts in WINDOWS\\FONTS on {disk}")
-        shutil.rmtree(paths.fonts, ignore_errors=True)
-        chosen.rename(paths.fonts)
+        _replace_folder(paths.fonts, chosen)
     return sorted(file.name for file in paths.fonts.iterdir())
+
+
+def _replace_folder(target: Path, source: Path) -> None:
+    """Put a copy of a folder in place of another one, which stays if anything fails."""
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix="fonts-") as folder:
+        new, old = Path(folder, "new"), Path(folder, "old")
+        shutil.copytree(source, new)  # `source` may be on another file system: no rename from it
+        if target.exists():
+            target.rename(old)
+        try:
+            new.rename(target)
+        except OSError:
+            if old.exists():
+                old.rename(target)
+            raise
 
 
 def _run(command: list[str]) -> None:

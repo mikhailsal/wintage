@@ -76,7 +76,7 @@ uv run wintage health win98se               # running, hung or stopped?
 uv run wintage save win98se tag; uv run wintage load win98se tag
 uv run wintage down win98se
 ```
-Throwaway runs: use these for tests and experiments. Every command above takes `name@run`.
+Throwaway runs: use these for tests and experiments. Every command above but `fonts` takes `name@run`.
 ```sh
 uv run wintage up win98se@try1 --ready desktop [--vnc 7]   # goes on from a ready point
 uv run wintage up win98se@prep              # or boot on a throwaway layer
@@ -108,10 +108,13 @@ Waiting (`wait`, and `key`/`type` with the same options):
   machine waits for it (and gives up after 30 s).
 Text in graphics modes (`text`, `find`, `wait`):
 - Lines come top to bottom across all windows, the ones behind too: there is no "active window".
+- One or two letters count as text only with nothing drawn next to them, unless their font also
+  writes a longer word on the screen: icons are full of letter-like dots.
 - Exact letters or "�": a mouse pointer over a word hides a letter, and a pattern with that letter
   does not match. Letters that look the same (Latin and Cyrillic "C", "I" and "l") match each other.
 - Case matters: "Display", not "display" (or `(?i)`). Reading a changed screen takes 1-2 s.
-- Not read: TrueType text (web pages, WordPad).
+- Not read: TrueType text (web pages, WordPad, often a DOS window: `alt-ret` makes it full screen,
+  a text mode that is read).
 - Left idle for a while, Windows 98 blanks the screen and `text` prints nothing: press `ctrl`.
 MCP: `.mcp.json` (gitignored, from `.mcp.example.json`) starts a vnc-controller on 127.0.0.1:5900
 with no password. `vnc_screenshot` returns QEMU's screen as an image in one call (checked

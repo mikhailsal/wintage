@@ -48,7 +48,10 @@ def print_places(vm: Vm, pattern: str) -> int:
 
 def cmd_fonts(workspace: Workspace, args: argparse.Namespace) -> int:
     """Copy the screen fonts from a machine's disk."""
-    machine = workspace.machine(args.machine)
+    name, is_run, _run = args.machine.partition("@")
+    if is_run:
+        raise UsageError(f"a run reads with its machine's fonts: wintage fonts {name}")
+    machine = workspace.machine(name)
     paths = workspace.paths(machine)
     names = fetch_fonts(machine, paths)
     print(f"{paths.fonts}: {', '.join(names)}")

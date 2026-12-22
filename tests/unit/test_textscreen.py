@@ -55,6 +55,15 @@ def test_graphics_modes_have_no_text_buffer() -> None:
     assert parse_bios_data_area(bda(mode=0x13)).buffer_address is None
 
 
+def test_the_size_of_the_picture_tells_a_text_mode_from_an_old_record() -> None:
+    state = parse_bios_data_area(bda())
+    for size in ((720, 400), (640, 400), (640, 350), (1440, 400)):
+        assert state.draws(*size)
+    for size in ((640, 480), (800, 600), (1024, 768), (1280, 1024), (320, 200)):
+        assert not state.draws(*size)
+    assert parse_bios_data_area(bda(columns=40)).draws(360, 400)
+
+
 def test_the_no_clear_flag_does_not_change_the_mode() -> None:
     assert parse_bios_data_area(bda(mode=0x83)).mode == 3
 

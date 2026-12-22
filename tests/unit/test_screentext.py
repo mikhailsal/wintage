@@ -25,6 +25,10 @@ TWINS = {"C": "С", "С": "C", "a": "а", "а": "a", "o": "о", "о": "o", "I": 
         ("(?i:PCI)", "pcl"),
         (r"\x43o", "Cо"),
         (r"\[a\]", "[а]"),
+        (r"[\[]Ca\]", "[Са]"),  # an escaped bracket does not begin the class again
+        ("[-a]o", "аo"),
+        ("[a-]o", "аo"),
+        ("[0-9a]o", "аo"),
     ],
 )
 def test_a_letter_in_a_pattern_also_matches_its_lookalikes(pattern: str, text: str) -> None:
@@ -34,6 +38,15 @@ def test_a_letter_in_a_pattern_also_matches_its_lookalikes(pattern: str, text: s
 @pytest.mark.parametrize(("pattern", "text"), [("[^C]o", "Со"), ("Cдача", "Удача"), ("b", "в")])
 def test_other_letters_do_not_match(pattern: str, text: str) -> None:
     assert not re.search(with_twins(pattern, TWINS), text)
+
+
+def test_lookalikes_are_those_of_the_lines_own_font() -> None:
+    place, starts = Region(0, 0, 20, 10), (0, 5, 10, 15)
+    small = TextLine("PCIA", place, starts, TWINS)
+    clear = TextLine("PCIA", place, starts)  # its "I" and "l" are different pictures
+    assert [found.line for found in ScreenText((clear, small)).find("PClA")] == [small]
+    assert not ScreenText((clear,)).contains("PClA")
+    assert ScreenText((small,)).contains("PClA")
 
 
 def test_a_match_points_at_its_own_part_of_the_line() -> None:
@@ -60,6 +73,8 @@ def test_a_match_points_at_its_own_part_of_the_line() -> None:
         (["1", "OО0"], "10"),
         (["Il", "D"], "ID"),
         (["Il", "d"], "ld"),
+        (["1", " ", "2"], "1 2"),
+        ([], ""),
         (["Д", UNKNOWN, "CС"], f"Д{UNKNOWN}С"),
     ],
 )

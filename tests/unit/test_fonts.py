@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import struct
 from typing import TYPE_CHECKING
 
 import pytest
@@ -42,6 +43,17 @@ def test_a_damaged_file_is_an_error_that_names_it(tmp_path: Path, data: bytes) -
     (tmp_path / "bad.fon").write_bytes(data)
     with pytest.raises(ValueError, match=r"bad\.fon"):
         load_fonts(tmp_path, "cp866")
+
+
+def test_letters_outside_the_file_or_too_big_are_damage() -> None:
+    outside, tall, empty = bytearray(fnt()), bytearray(fnt()), bytearray(fnt())
+    struct.pack_into("<H", outside, 0x76 + (ord("A") - 0x20) * 4 + 2, 0xFFF0)
+    struct.pack_into("<H", tall, 0x58, 300)
+    for data in (outside, tall):
+        with pytest.raises(ValueError, match=r"damaged font file: no .* letter at byte"):
+            parse_fon(fon(bytes(data)), "cp866")
+    empty[0x60] = 0x20  # the last character is the first one, a space
+    assert parse_fon(fon(bytes(empty)), "cp866") == []
 
 
 def test_a_folder_gives_each_font_once_and_its_bold_face(tmp_path: Path) -> None:

@@ -47,6 +47,8 @@ class Machine:
     dump: str = REAL_MODE
     t: float = 0.0
     frames_taken: list[float] = field(default_factory=list)
+    read_frames: list[RgbImage | None] = field(default_factory=list)
+    reading_s: float = 0.0
 
     def now(self) -> float:
         return self.t
@@ -58,7 +60,9 @@ class Machine:
         self.frames_taken.append(self.t)
         return self.screen(self.t)
 
-    def read_screen(self) -> TextScreen:
+    def read_screen(self, frame: RgbImage | None = None) -> TextScreen:
+        self.read_frames.append(frame)
+        self.t += self.reading_s
         text = self.text(self.t)
         if text is None:
             raise FontsMissingError("a graphics mode without fonts")
@@ -79,6 +83,26 @@ def test_text_wait_reads_no_pictures() -> None:
     machine = Machine(text=lambda t: "Setup is ready" if t >= 1.5 else "Loading...")
     assert 1.5 <= run(machine, WaitSpec(text="ready")) < 1.8
     assert machine.frames_taken == []
+
+
+def test_a_text_wait_outlasts_a_picture_without_fonts() -> None:
+    machine = Machine(text=lambda t: "Setup is ready" if t >= 1.5 else None)  # a logo first
+    assert 1.5 <= run(machine, WaitSpec(text="ready")) < 1.8
+    logo = Machine()
+    with pytest.raises(WaitTimeoutError, match="the screen is in a graphics mode without fonts"):
+        run(logo, WaitSpec(text="ready", timeout=2))
+
+
+def test_stillness_is_counted_by_frames_and_the_text_is_of_the_last_one() -> None:
+    machine = Machine(  # the picture changes while its text is being read
+        text=lambda _t: "ready", screen=lambda t: frame((5, 5, 20, 20)) if t >= 2 else frame()
+    )
+    machine.reading_s = 1.0
+    spec = WaitSpec(text="ready", stable=1.2)
+    result = wait(machine, spec, now=machine.now, sleep=machine.sleep)
+    assert result.frame == frame((5, 5, 20, 20))
+    assert result.frame is machine.read_frames[-1]
+    assert machine.frames_taken[-1] - 2 >= 1.2
 
 
 def test_image_wait_reports_where() -> None:

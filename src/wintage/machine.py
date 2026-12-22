@@ -12,6 +12,7 @@ See ``machines/win98se.toml`` for every field.
 
 from __future__ import annotations
 
+import codecs
 import re
 import tomllib
 from dataclasses import dataclass
@@ -166,13 +167,21 @@ def parse_machine(name: str, data: Mapping[str, object]) -> Machine:
         cdrom_media=cdrom.optional_text("media"),
         boot_order=boot.text("order", "c"),
         boot_menu_ms=boot.integer("menu_timeout_ms", 0),
-        codepage=screen.text("codepage", "cp437"),
+        codepage=_codepage(screen.text("codepage", "cp437"), name),
         vnc_display=screen.optional_integer("vnc_display"),
         parallel_file=ports.boolean("parallel_file", default=False),
     )
     for table in (cdrom, boot, screen, ports):
         table.finish()
     return machine
+
+
+def _codepage(codec: str, name: str) -> str:
+    try:
+        codecs.lookup(codec)
+    except LookupError as error:
+        raise DefinitionError(f"{name}: unknown codepage {codec!r}") from error
+    return codec
 
 
 def machine_names(machines_dir: Path) -> list[str]:

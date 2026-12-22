@@ -84,16 +84,16 @@ class Vm:
         buffer = self.read_memory(address, state.buffer_size)
         return decode_text_buffer(buffer, state, self.machine.codepage)
 
-    def read_screen(self) -> AnyScreen:
-        """Return the text on the screen in any mode.
+    def read_screen(self, frame: RgbImage | None = None) -> AnyScreen:
+        """Return the text on the screen in any mode; of this frame of it, if one is given.
 
         A graphics mode is read with the bitmap fonts of the machine's own Windows; without
         them this is a FontsMissingError.
         """
         screen = self.text_screen()
-        if screen is not None:
+        frame = frame or self.frame()
+        if screen is not None and screen.state.draws(frame.width, frame.height):
             return screen
-        frame = self.frame()
         if self._last_read is None or self._last_read[0] != frame:
             self._last_read = frame, self._reader.read(frame)
         return self._last_read[1]

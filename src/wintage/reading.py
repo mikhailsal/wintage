@@ -16,6 +16,7 @@ picks one by the word around it.
 
 from __future__ import annotations
 
+import sys
 from collections import Counter, defaultdict
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -135,7 +136,7 @@ class Reader:
         """Index the fonts; this takes a moment, so keep the reader."""
         self.fonts = tuple(fonts)
         sizes: dict[int, _Size] = {}
-        twins: dict[str, set[str]] = defaultdict(set)
+        self._twins: list[dict[str, str]] = []
         # Without the blank columns after it an "I" may be an "l": at the end of a line they are.
         self._last: list[dict[tuple[int, ...], str]] = []
         for index, font in enumerate(self.fonts):
@@ -145,25 +146,32 @@ class Reader:
                 size.add(index, font, glyph)
                 last[_without_margin(glyph)] += glyph.chars
             self._last.append(last)
-            for chars in last.values():
-                for char in chars:
-                    twins[char] |= set(chars) - {char}
+            self._twins.append(
+                {
+                    char: chars.replace(char, "")
+                    for chars in last.values()
+                    if len(chars) > 1
+                    for char in chars
+                }
+            )
         self._starts: list[list[_Start]] = [[] for _ in range(1 << (PEEK + PEEK_NEXT))]
         for size in sizes.values():
             for peek, start in size.starts():
                 self._starts[peek].append(start)
-        self.twins = {char: "".join(sorted(others)) for char, others in twins.items() if others}
 
     def read(self, image: RgbImage) -> ScreenText:
         """Return the texts on the screen, top to bottom, then left to right."""
         found: list[_Found] = []
         for columns in map(_without_dotted_lines, _colour_columns(image)):
             for (font, y), chains in self._chains(columns, image.height).items():
-                found += _lines(columns, self.fonts[font], self._last[font], y, chains)
+                found += _lines(columns, (font, self.fonts[font]), self._last[font], y, chains)
         clear = _without_scraps(_without_shadows(found))
-        lines = [TextLine(resolve(item.options), item.region, item.starts) for item in clear]
+        lines = [
+            TextLine(resolve(item.options), item.region, item.starts, self._twins[item.font])
+            for item in clear
+        ]
         lines.sort(key=lambda line: (line.region.y, line.region.x))
-        return ScreenText(tuple(lines), self.twins)
+        return ScreenText(tuple(lines))
 
     def _chains(self, columns: list[int], height: int) -> dict[tuple[int, int], list[_Chain]]:
         """Read on from every place where a word can begin; grouped by font and top row."""
@@ -193,6 +201,15 @@ class Reader:
         return result
 
 
+class _Place(NamedTuple):
+    """Where to read on: how many spaces, and dots or strokes, came just before."""
+
+    font: int
+    x: int
+    spaces: int = 0
+    weak: int = 0
+
+
 class _Words:
     """Reads the words whose letters have their top on one row."""
 
@@ -200,7 +217,7 @@ class _Words:
         self._columns = columns
         self._size = size
         self._y = y
-        self._memo: dict[tuple[int, int, int, int], _Chain] = {}
+        self._memo: dict[_Place, _Chain] = {}
         self._seen: dict[int, list[tuple[int, Glyph]]] = {}
         self._read_to: dict[int, int] = {}  # font -> where its last text ends
 
@@ -209,21 +226,23 @@ class _Words:
         if x < 0:
             return
         for font in {font for font, _glyph in self._glyphs(x)}:
-            if x < self._read_to.get(font, 0):
+            read_to = self._read_to.get(font, 0)
+            if x < read_to:
                 continue
             chain = self._read(font, x)
             if any(hit.glyph.distinct for hit in chain.hits):  # not the dots of an icon
                 last = chain.hits[-1]
                 self._read_to[font] = last.x + last.glyph.width
-                yield font, self._with_weak(font, chain)
+                yield font, self._with_weak(font, chain, read_to)
 
-    def _with_weak(self, font: int, chain: _Chain) -> _Chain:
-        """Add the dots, dashes and strokes ("I", "l") just before a text that begins later."""
+    def _with_weak(self, font: int, chain: _Chain, start: int) -> _Chain:
+        """Add the dots, dashes and strokes ("I", "l") just before a text, from ``start`` on."""
         y, mask = self._y, self._size.mask
         while True:
             end = chain.hits[0].x
             before = tuple(
-                column >> y & mask for column in self._columns[max(0, end - MAX_GLYPH_WIDTH) : end]
+                column >> y & mask
+                for column in self._columns[max(start, end - MAX_GLYPH_WIDTH) : end]
             )
             fits = [
                 glyph
@@ -250,27 +269,42 @@ class _Words:
             found += node.ends
         return found
 
-    def _read(self, font: int, x: int, spaces: int = 0, weak: int = 0) -> _Chain:
+    def _read(self, font: int, x: int) -> _Chain:
         """Return the split into letters that explains the most pixels, from here to the right.
 
-        ``spaces`` and ``weak`` say how many spaces, and dots or strokes, came just before.
+        What follows a place is worked out before the place itself; a stack and not recursion,
+        for a line may be longer than Python's stack is deep.
         """
-        key = (font, x, spaces, weak)
-        if key in self._memo:
-            return self._memo[key]
-        best = _NOTHING
-        for glyph in (glyph for of_font, glyph in self._glyphs(x) if of_font == font):
-            blanks = 0 if glyph.ink else spaces + 1
-            strokes = 0 if glyph.distinct else weak + 1
-            if blanks > MAX_SPACES or strokes > MAX_WEAK:
+        start = _Place(font, x)
+        todo = [start]
+        while todo:
+            place = todo[-1]
+            steps = [] if place in self._memo else self._steps(place)
+            if ahead := [after for _glyph, after in steps if after not in self._memo]:
+                todo += ahead
                 continue
-            end = x + glyph.width
-            rest = self._read(font, end, blanks, strokes)
-            if not glyph.ink and not rest.hits:
-                continue  # no spaces at the end
-            chain = _Chain(glyph.ink + rest.ink, (_Hit(x, glyph), *rest.hits))
-            best = max(best, chain, key=_score)
-        self._memo[key] = best
+            todo.pop()
+            if place not in self._memo:
+                self._memo[place] = self._best(place.x, steps)
+        return self._memo[start]
+
+    def _steps(self, place: _Place) -> list[tuple[Glyph, _Place]]:
+        """Return the letters that can stand here, each with the place after it."""
+        steps = []
+        for font, glyph in self._glyphs(place.x):
+            spaces = 0 if glyph.ink else place.spaces + 1
+            weak = 0 if glyph.distinct else place.weak + 1
+            if font == place.font and spaces <= MAX_SPACES and weak <= MAX_WEAK:
+                steps.append((glyph, _Place(font, place.x + glyph.width, spaces, weak)))
+        return steps
+
+    def _best(self, x: int, steps: list[tuple[Glyph, _Place]]) -> _Chain:
+        best = _NOTHING
+        for glyph, after in steps:
+            rest = self._memo[after]
+            if glyph.ink or rest.hits:  # no spaces at the end
+                chain = _Chain(glyph.ink + rest.ink, (_Hit(x, glyph), *rest.hits))
+                best = max(best, chain, key=_score)
         return best
 
 
@@ -279,7 +313,7 @@ def _score(chain: _Chain) -> tuple[int, int]:
 
 
 class _Found(NamedTuple):
-    font: Font
+    font: int
     ink: int
     options: tuple[str, ...]  # per character: what it may be
     starts: tuple[int, ...]  # per character: its x
@@ -304,7 +338,7 @@ def _colour_columns(image: RgbImage) -> Iterator[list[int]]:
         if pixels < MIN_COLOUR_PIXELS:
             return
         mask = -1
-        for plane, value in zip(planes, colour.to_bytes(4, "little")[:3], strict=True):
+        for plane, value in zip(planes, colour.to_bytes(4, sys.byteorder)[:3], strict=True):
             table = bytes(0xFF if byte == value else 0 for byte in range(256))
             mask &= int.from_bytes(plane.translate(table), "little")
         digits = (mask & int.from_bytes(b"\x01" * count, "little")).to_bytes(count, "little")
@@ -343,41 +377,48 @@ def _without_margin(glyph: Glyph) -> tuple[int, ...]:
 
 def _lines(
     columns: list[int],
-    font: Font,
+    face: tuple[int, Font],
     last: Mapping[tuple[int, ...], str],
     y: int,
     chains: list[_Chain],
 ) -> list[_Found]:
     """Turn the texts of one font on one row into lines: a covered letter does not split one."""
+    height = face[1].height
     result: list[_Found] = []
     line: list[_Hit] = []
     cells: list[tuple[int, str]] = []  # x of a character and what it may be
     for chain in chains:
         if line:
             end = line[-1].x + line[-1].glyph.width
-            if _is_hole(columns, end, chain.hits[0].x, y, font.height):
+            start = chain.hits[0].x
+            if start > end and _is_hole(columns, end, start, y, height):
                 cells.append((end, UNKNOWN))
-            else:
-                result.append(_found(columns, font, line, cells, y))
+            elif start > end:
+                result.append(_found(columns, face, line, cells, y))
                 line, cells = [], []
         line += chain.hits
         cells += [(hit.x, hit.glyph.chars) for hit in chain.hits[:-1]]
         cells.append((chain.hits[-1].x, last[_without_margin(chain.hits[-1].glyph)]))
     if line:
-        result.append(_found(columns, font, line, cells, y))
+        result.append(_found(columns, face, line, cells, y))
     return result
 
 
 def _found(
-    columns: list[int], font: Font, line: list[_Hit], cells: list[tuple[int, str]], y: int
+    columns: list[int],
+    face: tuple[int, Font],
+    line: list[_Hit],
+    cells: list[tuple[int, str]],
+    y: int,
 ) -> _Found:
+    index, font = face
     left, right = line[0].x, line[-1].x + line[-1].glyph.width
     mask = (1 << font.height) - 1
     sides = columns[max(0, left - MARGIN) : left] + columns[right : right + MARGIN]
     alone = not any(column >> y & mask for column in sides)
     region = Region(left, y, right - left, font.height)
     starts, options = zip(*cells, strict=True)
-    return _Found(font, sum(hit.glyph.ink for hit in line), options, starts, region, alone)
+    return _Found(index, sum(hit.glyph.ink for hit in line), options, starts, region, alone)
 
 
 def _is_hole(columns: list[int], start: int, end: int, y: int, height: int) -> bool:
@@ -405,19 +446,18 @@ def _without_shadows(found: list[_Found]) -> list[_Found]:
 def _without_scraps(found: list[_Found]) -> list[_Found]:
     """Drop bits of icons that look like a letter or two.
 
-    A short text counts only in a font that also writes a real word on this screen, and a
-    single letter only with nothing of its colour next to it.
+    In a font that also writes a real word on this screen, two letters are enough, and one with
+    nothing of its colour next to it. In another font a short text ("OK") must be whole and
+    have nothing next to it.
     """
-    fonts = {
-        id(item.font)
-        for item in found
-        if item.letters >= WORD_LETTERS and UNKNOWN not in item.options
-    }
-    return [
-        item
-        for item in found
-        if id(item.font) in fonts and (item.letters > 1 or (item.letters == 1 and item.alone))
-    ]
+    fonts = {item.font for item in found if item.letters >= WORD_LETTERS}
+
+    def is_text(item: _Found) -> bool:
+        if item.font in fonts:
+            return item.letters > 1 or (item.letters == 1 and item.alone)
+        return item.letters > 1 and item.alone and UNKNOWN not in item.options
+
+    return [item for item in found if is_text(item)]
 
 
 def _overlap(a: Region, b: Region) -> bool:
