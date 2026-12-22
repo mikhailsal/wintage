@@ -1,0 +1,112 @@
+"""Recipes on a real QEMU: the BIOS menu everywhere, Internet Explorer where Windows is."""
+
+from __future__ import annotations
+
+import functools
+import http.server
+import shutil
+import threading
+import tomllib
+from typing import TYPE_CHECKING
+
+import pytest
+
+from wintage import cli
+from wintage.playing import RecipeFailedError
+from wintage.recipe import parse_recipe
+from wintage.throwaway import ready_names
+from wintage.workspace import Workspace, default_root
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+    from wintage.pytest_plugin import StartRun
+
+pytest_plugins = ["wintage.pytest_plugin"]
+pytestmark = pytest.mark.integration
+MENU = """
+about = "Open the boot menu"
+params = ["title"]
+[[step]]
+until_text = "Press ESC"
+[[step]]
+keys = ["esc"]
+until_text = "{title}"
+fail_text = "No bootable device"
+timeout = 5
+"""
+
+
+@pytest.fixture
+def recipe(tmp_path: Path) -> Path:
+    if shutil.which("qemu-system-i386") is None:
+        pytest.skip("qemu-system-i386 is not installed")
+    file = tmp_path / "menu.toml"
+    file.write_text(MENU, encoding="utf-8")
+    return file
+
+
+def test_a_test_plays_a_recipe(wintage_run: StartRun, recipe: Path, tmp_path: Path) -> None:
+    vm = wintage_run("bios-only")
+    outcome = vm.play(recipe, title="Select boot device")
+    assert outcome.changed is not None
+    with pytest.raises(RecipeFailedError, match="step 2 of 2") as told:
+        vm.play(recipe, title="Never there")
+    assert "Select boot device" in str(told.value)
+    assert (tmp_path / "menu-failed.png").is_file()
+
+
+def test_steps_done_by_hand_become_a_recipe_that_plays(
+    recipe: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shutil.copytree(default_root() / "machines", tmp_path / "machines")
+
+    def wintage(*words: str) -> str:
+        assert cli.main(["--root", str(tmp_path), *words]) == 0
+        return capsys.readouterr().out
+
+    try:
+        wintage("up", "bios-only@a")
+        wintage("wait", "bios-only@a", "Press ESC")
+        wintage("key", "bios-only@a", "esc", "--change", "--stable", "0.5")
+        drafted = wintage("draft", "bios-only@a")
+        steps = parse_recipe("drafted", tomllib.loads(drafted), tmp_path).steps
+        assert [step.keys for step in steps] == [(), ("esc",)]
+        assert "Select boot device" in drafted
+        recipe.write_text(drafted, encoding="utf-8")
+        wintage("up", "bios-only@b")
+        assert "played menu" in wintage("play", "bios-only@b", str(recipe))
+    finally:
+        for run in ("a", "b"):
+            wintage("down", f"bios-only@{run}")
+    assert not list((tmp_path / "var" / "bios-only" / "runs").iterdir())  # the journal too
+
+
+class _Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *_args: object) -> None:
+        pass
+
+
+@pytest.fixture
+def site(tmp_path: Path) -> Iterator[str]:
+    """Two pages on this computer; the address a guest sees them at."""
+    for name, title in (("one", "First (1+1)?"), ("two", "Second page")):
+        (tmp_path / f"{name}.html").write_text(f"<title>{title}</title>{name}", encoding="ascii")
+    handler = functools.partial(_Quiet, directory=str(tmp_path))
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield f"http://10.0.2.2:{server.server_port}"
+        server.shutdown()
+
+
+def test_internet_explorer_opens_pages(wintage_run: StartRun, site: str) -> None:
+    workspace = Workspace(default_root())
+    base = workspace.paths(workspace.machine("win98se"))
+    if "browser" not in ready_names(base) or not base.fonts.is_dir():
+        pytest.skip("needs win98se with a ready point `browser` and its fonts")
+    vm = wintage_run("win98se", ready="browser")
+    vm.play("ie-open", url=f"{site}/one.html", title="First (1+1)?")
+    with pytest.raises(RecipeFailedError, match="FAILURE SEEN"):
+        vm.play("ie-open", url="http://10.0.2.2:9/", title="Nobody listens there")
+    vm.play("ie-open", url=f"{site}/two.html", title="Second page")  # the old failure is over

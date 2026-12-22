@@ -7,11 +7,19 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage.acting import Outcome, Step, perform
+from wintage.fontfiles import FontsMissingError
 from wintage.image import Region
 from wintage.matching import SlowPatternError
 from wintage.png import RgbImage
 from wintage.qmp import QmpClosedError
-from wintage.waiting import MachineStateError, WaitResult, WaitSpec, WaitTimeoutError
+from wintage.textscreen import TextScreen, VideoState
+from wintage.waiting import (
+    FailureSeenError,
+    MachineStateError,
+    WaitResult,
+    WaitSpec,
+    WaitTimeoutError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -172,3 +180,23 @@ def test_a_cancelled_step_presses_no_more_keys() -> None:
     with pytest.raises(KeyboardInterrupt):
         perform(cast("Vm", vm), Step(keys=("a", "b", "c")), stop)
     assert vm.did == ["a"]
+
+
+@pytest.mark.parametrize(
+    ("words", "old"), [("Error 5", True), ("fine", False), (FontsMissingError("a logo"), False)]
+)
+def test_a_failure_left_from_before_is_told_from_a_new_one(
+    words: str | Exception, *, old: bool
+) -> None:
+    class Reading(FakeVm):
+        def read_screen(self, frame: RgbImage) -> TextScreen:
+            assert (frame, self.did) == (BLACK, [])  # before the input
+            if isinstance(words, Exception):
+                raise words
+            return TextScreen(VideoState(3, 80, 25, 0, 0, 0), (words,), ())
+
+    vm = Reading(FailureSeenError("the screen shows 'Error'", "", SPOT))
+    outcome = act(vm, Step(keys=("ret",), wait=WaitSpec(text="x", fail_text="Error")))
+    assert (outcome.ok, outcome.frame) == (False, SPOT)
+    assert outcome.message == "FAILURE SEEN: the screen shows 'Error'"
+    assert vm.waits[0][0].fail_is_old == old

@@ -98,8 +98,10 @@ def test_a_windows_98_menu_is_found_by_its_words(wintage_run: StartRun) -> None:
     vm = wintage_run("win98se", ready="desktop")
     vm.wait(WaitSpec(stable=2))  # Windows can lose a key pressed right after a ready point
     vm.press("ctrl-esc")
-    screen = vm.wait_for_text(r"Выполнить\.\.\.", timeout=60)
+    # The last item: Windows draws a menu from the top down, and a look may come half-way.
+    screen = vm.wait_for_text("Завершение работы", timeout=60)
     assert isinstance(screen, ScreenText)
+    assert screen.contains(r"Выполнить\.\.\.")
     (item,) = screen.find("Завершение работы")
     (start,) = screen.find("Пуск")
     assert item.center[1] < start.center[1]  # the menu is above the button

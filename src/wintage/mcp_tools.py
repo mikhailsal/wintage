@@ -5,40 +5,36 @@ The main one is ``act``: type, press, wait and see the result, in one call.
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.acting import Outcome, Step, perform
-from wintage.fontfiles import FontsMissingError
 from wintage.health import verdict
-from wintage.image import Region, crop
-from wintage.machine import DefinitionError
+from wintage.journal import recording, step_fields
 from wintage.mcp_server import Cancel, JsonObject, Server, Tool, text
-from wintage.png import decode_png, encode_png
+from wintage.mcp_view import View, string, strings, wait_spec
+from wintage.playing import play
 from wintage.qemu import LaunchError
 from wintage.qmp import QmpError
-from wintage.screentext import ScreenText
+from wintage.recipe import find_recipe
+from wintage.tables import DefinitionError
 from wintage.targets import (
     StartOptions,
     UsageError,
     bring_up,
+    draft_of,
     freeze,
     overview,
     resolve,
     running,
     take_down,
 )
-from wintage.vm import telling_loss
-from wintage.waiting import MachineStateError, WaitSpec
 
 if TYPE_CHECKING:
-    from wintage.png import RgbImage
-    from wintage.vm import Vm
     from wintage.workspace import Workspace
 
 EXPECTED = (DefinitionError, LaunchError, QmpError, OSError, ValueError)
@@ -50,6 +46,8 @@ wintage drives old operating systems (Windows 98, DOS) in an emulator.
 is the base machine: starting it changes its disk, so do that only when the user asks.
 - `act` is the main tool: it types, presses keys, waits and returns the screen. Give it something \
 to wait for (`until_text`) whenever you know what should come; no separate sleeping or looking.
+- `play` does a whole known sequence in one call (`machines` lists the recipes). Did you find a \
+new one by hand? `draft` writes it down as a recipe.
 - There is no mouse yet: use the keyboard (ctrl-esc opens Start, alt-f4 closes, tab, arrows, \
 alt-letter for menus).
 - Text of a graphics screen comes from all windows, top to bottom, each line after its x,y,w,h. \
@@ -76,6 +74,11 @@ _WAIT: dict[str, JsonObject] = {
         "type": "boolean",
         "description": "Wait until the screen (or region) differs from what it was before the "
         "input. The taskbar clock is a change too: give a region",
+    },
+    "fail_text": {
+        "type": "string",
+        "description": "Give up at once when this regular expression matches: the text of an "
+        "error window, for example. Goes with any of the waits",
     },
     "stable": {
         "type": "number",
@@ -110,146 +113,6 @@ _SAVE_TO: JsonObject = {
 }
 
 
-def _string(arguments: JsonObject, name: str) -> str | None:
-    value = arguments.get(name)
-    return None if value is None else str(value)
-
-
-def _number(arguments: JsonObject, name: str, default: float) -> float:
-    value = arguments.get(name, default)
-    return float(value) if isinstance(value, (int, float)) else default
-
-
-def _strings(arguments: JsonObject, name: str) -> tuple[str, ...]:
-    value = arguments.get(name)
-    return tuple(str(item) for item in value) if isinstance(value, list) else ()
-
-
-def _region(arguments: JsonObject, name: str) -> Region | None:
-    value = _string(arguments, name)
-    return None if value is None else Region.parse(value)
-
-
-def _png_path(arguments: JsonObject, name: str) -> Path | None:
-    value = _string(arguments, name)
-    if value is None:
-        return None
-    path = Path(value)
-    if not path.is_absolute() or path.suffix.lower() != ".png" or "\0" in value:
-        raise UsageError(f"{name} must be the absolute path of a .png file, not {value!r}")
-    return path
-
-
-def wait_spec(arguments: JsonObject) -> WaitSpec | None:
-    """Build the wait the arguments ask for, or None when they ask for none."""
-    template = _png_path(arguments, "until_image")
-    spec_text = _string(arguments, "until_text")
-    change = arguments.get("until_change") is True
-    stable = _number(arguments, "stable", 0.0)
-    region = _region(arguments, "region")
-    if spec_text is None and template is None and not change and stable <= 0:
-        if region is not None or "timeout" in arguments:
-            raise UsageError(
-                "region and timeout need until_text, until_image, until_change, stable"
-            )
-        return None
-    return WaitSpec(
-        text=spec_text,
-        image=decode_png(template.read_bytes()) if template else None,
-        change=change,
-        stable=stable,
-        region=region,
-        timeout=_number(arguments, "timeout", 60.0),
-    )
-
-
-@dataclass(frozen=True)
-class View:
-    """What to return of the screen."""
-
-    show: tuple[str, ...] | None  # None: the text, or the picture if there is none
-    crop: Region | None
-    save_to: Path | None
-
-    @classmethod
-    def of(cls, arguments: JsonObject) -> View:
-        """Read the options of a call."""
-        show = _strings(arguments, "show") if "show" in arguments else None
-        save_to = _png_path(arguments, "save_to")
-        if save_to is not None and os.path.lexists(save_to):
-            raise UsageError(f"{save_to} exists already: give a new name")
-        if save_to is not None and not save_to.parent.is_dir():
-            raise UsageError(f"no folder {save_to.parent}")
-        return cls(show, _region(arguments, "crop"), save_to)
-
-    def render(self, vm: Vm, outcome: Outcome) -> list[JsonObject]:
-        """Return the outcome of a step as the content of a tool's result."""
-        frame = outcome.frame
-        if frame is None:
-            return [text(outcome.message)]
-        head = [outcome.message, f"screen: {frame.width}x{frame.height}"]
-        if outcome.changed is not None:
-            head.append(f"changed since the call began: {outcome.changed}")
-        words, pictures = "", []
-        part = _part(frame, self.crop)
-        if part is None:  # the input may have changed the video mode; what it did matters more
-            head.append(f"NO PICTURE of crop {self.crop}: it is outside this screen")
-        if self.show is None or "text" in self.show:
-            words, note = _read(vm, frame)
-            head.append(note)
-        if part and ((self.show is None and not words) or "image" in (self.show or ())):
-            pictures.append(part)
-        if "changes" in (self.show or ()) and outcome.changed is not None:
-            pictures.append(crop(frame, outcome.changed))
-        if self.save_to is not None:
-            head.append(_save(part, self.save_to) if part else "NOT saved: no picture")
-        said = "\n".join(head) + (f"\n{words}" if words else "")
-        return [text(said), *(_image(picture) for picture in pictures)]
-
-
-def _part(frame: RgbImage, region: Region | None) -> RgbImage | None:
-    try:
-        return crop(frame, region)
-    except ValueError:
-        return None
-
-
-def _save(picture: RgbImage, path: Path) -> str:
-    """Save to a new file. A failure is only told: the input is done, the screen matters more."""
-    data = encode_png(picture)
-    try:
-        with path.open("xb") as file:  # never over another file, nor through a link
-            try:
-                file.write(data)
-                file.flush()
-            except OSError:  # a part of a picture would only be in the way
-                if os.path.samestat(os.fstat(file.fileno()), path.lstat()):  # still this file
-                    path.unlink()
-                raise
-    except OSError as error:
-        return f"NOT saved: {error}"
-    return f"saved: {path}"
-
-
-def _read(vm: Vm, frame: RgbImage) -> tuple[str, str]:
-    """Return the text of the screen and a line about it."""
-    try:
-        with telling_loss():
-            screen = vm.read_screen(frame)
-    except (FontsMissingError, MachineStateError) as error:  # what the step did is told anyway
-        return "", f"no text: {error}"
-    if isinstance(screen, ScreenText):
-        words = screen.listing()
-        return words, "text, each line after its x,y,w,h:" if words else "no text on the screen"
-    words = screen.text()
-    return words, "text mode:" if words.strip() else "text mode, the screen is empty"
-
-
-def _image(picture: RgbImage) -> JsonObject:
-    data = base64.b64encode(encode_png(picture)).decode("ascii")
-    return {"type": "image", "data": data, "mimeType": "image/png"}
-
-
 class Toolbox:
     """The tools, over one wintage checkout."""
 
@@ -267,9 +130,9 @@ class Toolbox:
         self._guard_base(arguments)
         vnc = arguments.get("vnc")
         options = StartOptions(
-            ready=_string(arguments, "ready"),
+            ready=string(arguments, "ready"),
             vnc=vnc if isinstance(vnc, int) else None,
-            boot_once=_string(arguments, "boot_once"),
+            boot_once=string(arguments, "boot_once"),
         )
         return [text(bring_up(self._workspace, target, options))]
 
@@ -291,10 +154,43 @@ class Toolbox:
     def act(self, arguments: JsonObject, cancel: Cancel) -> list[JsonObject]:
         """Type, press, wait and look; ``look`` is the same without input."""
         view = View.of(arguments)
-        typed = _string(arguments, "type") or ""
-        step = Step(typed, _strings(arguments, "keys"), wait_spec(arguments))
+        typed = string(arguments, "type") or ""
+        step = Step(typed, strings(arguments, "keys"), wait_spec(arguments))
         with running(self._workspace, str(arguments["machine"])) as vm:
-            return view.render(vm, perform(vm, step, cancel.sleep))
+            with recording(vm, step_fields(step)) as result:
+                outcome = perform(vm, step, cancel.sleep)
+                result.ok, result.message, result.frame = outcome.ok, outcome.message, outcome.frame
+            return view.render(vm, outcome)
+
+    def play(self, arguments: JsonObject, cancel: Cancel) -> list[JsonObject]:
+        """Play a recipe; of a failed step return the text and the picture."""
+        target, name = str(arguments["machine"]), str(arguments["recipe"])
+        if name.endswith(".toml") and not Path(name).is_absolute():
+            raise UsageError(f"give the absolute path of a recipe file, not {name!r}")
+        given = arguments.get("params")
+        values = (
+            {key: str(value) for key, value in given.items()} if isinstance(given, dict) else {}
+        )
+        machine, _paths, _run = resolve(self._workspace, target)
+        recipe = find_recipe(self._workspace.recipes_dir / machine.name, name)
+        recipe.fill(values)  # refuse wrong parameters before looking for the machine
+        view = View.of(arguments)
+        with running(self._workspace, target) as vm:
+            with recording(vm, {"play": name, "params": values}) as result:
+                played = play(vm, recipe, values, cancel.sleep)
+                result.ok, result.message, result.frame = (
+                    played.ok,
+                    played.end,
+                    played.outcome.frame,
+                )
+            if not played.ok and view.show is None:
+                view = replace(view, show=("text", "image"))
+            said = "\n".join([played.end, *played.lines[:-1]])
+            return view.render(vm, Outcome(played.ok, said, played.outcome.frame))
+
+    def draft(self, arguments: JsonObject, _cancel: Cancel) -> list[JsonObject]:
+        """Make a recipe of what was done with a run."""
+        return [text(draft_of(self._workspace, str(arguments["machine"])))]
 
     def health(self, arguments: JsonObject, cancel: Cancel) -> list[JsonObject]:
         """Tell whether the machine lives."""
@@ -327,7 +223,7 @@ class Toolbox:
 
     def tools(self) -> list[Tool]:
         """Return the tools in the order they are listed."""
-        return [*self._driving_tools(), *self._managing_tools()]
+        return [*self._driving_tools(), *self._recipe_tools(), *self._managing_tools()]
 
     def _driving_tools(self) -> list[Tool]:
         act: dict[str, JsonObject] = {
@@ -371,6 +267,41 @@ class Toolbox:
                 self.health,
                 {"readOnlyHint": True, "openWorldHint": False},
             ),
+        ]
+
+    def _recipe_tools(self) -> list[Tool]:
+        play: dict[str, JsonObject] = {
+            "machine": _MACHINE,
+            "recipe": {
+                "type": "string",
+                "description": "Name of a recipe from `machines`, or the absolute path of a .toml "
+                "file",
+            },
+            "params": {
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+                "description": 'Its parameters, all of them: {"url": "http://10.0.2.2:8000/"}',
+            },
+            **_SHOW,
+        }
+        playing = (
+            "Play a recipe: steps written down once, each with what it waits for. The result "
+            "begins with RECIPE FAILED if a step did not go as written; the machine then stands "
+            "where that step left it."
+        )
+        drafting = (
+            "Write a recipe (TOML) out of everything done with a throwaway run so far, with texts "
+            "to wait for. Edit it, save it as a file, play it. What was typed is all in there."
+        )
+        writes: JsonObject = {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "openWorldHint": False,
+        }
+        reads: JsonObject = {"readOnlyHint": True, "openWorldHint": False}
+        return [
+            Tool("play", playing, play, ("machine", "recipe"), self.play, writes),
+            Tool("draft", drafting, {"machine": _MACHINE}, ("machine",), self.draft, reads),
         ]
 
     def _managing_tools(self) -> list[Tool]:

@@ -10,12 +10,18 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, diff_box
 from wintage.keys import keys_for_char, parse_combo
 from wintage.matching import SlowPatternError
 from wintage.qmp import QmpError
-from wintage.vm import telling_loss
-from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError
+from wintage.waiting import (
+    FailureSeenError,
+    MachineStateError,
+    WaitSpec,
+    WaitTimeoutError,
+    telling_loss,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -50,6 +56,11 @@ class Step:
         for combo in self.keys:
             parse_combo(combo)
 
+    def describe(self) -> str:
+        """Return the input in words, for messages."""
+        typed = [f"type {self.text!r}"] if self.text else []
+        return ", ".join([*typed, *self.keys]) or "look"
+
 
 @dataclass(frozen=True)
 class Outcome:
@@ -66,6 +77,8 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
     before = vm.frame()
     try:
         with telling_loss():
+            if step.wait and (step.text or step.keys):
+                step = replace(step, wait=knowing_old_failure(vm, step.wait, before))
             if step.text:
                 vm.type_text(step.text, sleep)
             for combo in step.keys:
@@ -73,6 +86,8 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
         ok, message, frame = _wait(vm, step, before, sleep)
     except WaitTimeoutError as error:
         ok, message, frame = False, f"TIMEOUT: {error.reason}", error.frame
+    except FailureSeenError as error:
+        ok, message, frame = False, f"FAILURE SEEN: {error.reason}", error.frame
     except SlowPatternError as error:
         ok, message, frame = False, f"BAD PATTERN: {error}", None
     except MachineStateError as error:
@@ -83,6 +98,17 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
     except MachineStateError as error:  # it may be meant: the last words of a shutdown were seen
         return Outcome(ok, f"{message}; then MACHINE STOPPED OR HUNG: {error}", None)
     return Outcome(ok, message, frame, diff_box(before, frame))
+
+
+def knowing_old_failure(vm: Vm, spec: WaitSpec, before: RgbImage) -> WaitSpec:
+    """Look, before an input, whether the text that means failure is there from an earlier one."""
+    if spec.fail_text is None:
+        return spec
+    try:
+        old = vm.read_screen(before).contains(spec.fail_text)
+    except FontsMissingError:
+        return spec
+    return replace(spec, fail_is_old=old)
 
 
 def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str, RgbImage | None]:

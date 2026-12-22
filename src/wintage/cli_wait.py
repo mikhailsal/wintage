@@ -2,7 +2,7 @@
 
 Exit codes: 0 done, 1 error, 2 bad or contradictory options, 3 the wait timed out (the screen
 is described, and saved with --shot), 4 the machine stopped or hung (--shot saves the screen
-while QEMU runs).
+while QEMU runs), 5 the screen shows the text of --fail-text, or a step of a recipe failed.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from wintage.qmp import QmpError
 from wintage.screentext import ScreenText
 from wintage.targets import UsageError
 from wintage.vm import save_png
-from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError
+from wintage.waiting import FailureSeenError, MachineStateError, WaitSpec, WaitTimeoutError
 
 if TYPE_CHECKING:
     import argparse
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 EXIT_USAGE = 2
 EXIT_TIMEOUT = 3
 EXIT_MACHINE = 4
+EXIT_FAILED = 5
 
 
 def region(text: str) -> Region:
@@ -63,6 +64,9 @@ def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> 
         metavar="X,Y,W,H",
         help="look only here (pixels; for --image, --change and --stable, not for text)",
     )
+    parser.add_argument(
+        "--fail-text", metavar="REGEX", help="fail at once when this text shows, as an error does"
+    )
     parser.add_argument("--timeout", type=float, default=60.0, metavar="S")
     parser.add_argument(
         "--hang-after",
@@ -77,6 +81,8 @@ def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> 
 def spec_from_args(args: argparse.Namespace) -> WaitSpec | None:
     """Build the wait the options ask for, or None when they ask for none."""
     if args.pattern is None and args.image is None and not args.change and args.stable <= 0:
+        if args.fail_text is not None:
+            raise UsageError("--fail-text goes with a wait: a text, --image, --change, --stable")
         return None
     image = decode_png(args.image.read_bytes()) if args.image else None
     try:
@@ -88,6 +94,8 @@ def spec_from_args(args: argparse.Namespace) -> WaitSpec | None:
             region=args.region,
             timeout=args.timeout,
             hang_after=args.hang_after,
+            fail_text=args.fail_text,
+            image_file=args.image,
         )
     except ValueError as error:
         raise UsageError(str(error)) from error
@@ -135,7 +143,7 @@ def run_wait(
         return 0
     try:
         result = vm.wait(spec, reference)
-    except WaitTimeoutError as error:
+    except (WaitTimeoutError, FailureSeenError) as error:
         _save_shot(vm, args.shot, error.frame)
         raise
     except MachineStateError:

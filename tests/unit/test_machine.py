@@ -7,13 +7,13 @@ from pathlib import Path
 import pytest
 
 from wintage.machine import (
-    DefinitionError,
     load_machine,
     load_media,
     machine_names,
     parse_machine,
     resolve_media,
 )
+from wintage.tables import DefinitionError
 
 REPO_MACHINES = Path(__file__).resolve().parents[2] / "machines"
 

@@ -1,0 +1,168 @@
+"""The arguments of the tools of ``wintage mcp``, and how a screen is returned to an agent."""
+
+from __future__ import annotations
+
+import base64
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from wintage.fontfiles import FontsMissingError
+from wintage.image import Region, crop
+from wintage.mcp_server import JsonObject, text
+from wintage.png import decode_png, encode_png
+from wintage.screentext import ScreenText
+from wintage.targets import UsageError
+from wintage.waiting import MachineStateError, WaitSpec, telling_loss
+
+if TYPE_CHECKING:
+    from wintage.acting import Outcome
+    from wintage.png import RgbImage
+    from wintage.vm import Vm
+
+
+def string(arguments: JsonObject, name: str) -> str | None:
+    """Return a string argument, or None."""
+    value = arguments.get(name)
+    return None if value is None else str(value)
+
+
+def number(arguments: JsonObject, name: str, default: float) -> float:
+    """Return a number, or the default."""
+    value = arguments.get(name, default)
+    return float(value) if isinstance(value, (int, float)) else default
+
+
+def strings(arguments: JsonObject, name: str) -> tuple[str, ...]:
+    """Return a list of strings; a missing one is empty."""
+    value = arguments.get(name)
+    return tuple(str(item) for item in value) if isinstance(value, list) else ()
+
+
+def _region(arguments: JsonObject, name: str) -> Region | None:
+    value = string(arguments, name)
+    return None if value is None else Region.parse(value)
+
+
+def _png_path(arguments: JsonObject, name: str) -> Path | None:
+    value = string(arguments, name)
+    if value is None:
+        return None
+    path = Path(value)
+    if not path.is_absolute() or path.suffix.lower() != ".png" or "\0" in value:
+        raise UsageError(f"{name} must be the absolute path of a .png file, not {value!r}")
+    return path
+
+
+def wait_spec(arguments: JsonObject) -> WaitSpec | None:
+    """Build the wait the arguments ask for, or None when they ask for none."""
+    template = _png_path(arguments, "until_image")
+    spec_text = string(arguments, "until_text")
+    change = arguments.get("until_change") is True
+    stable = number(arguments, "stable", 0.0)
+    region = _region(arguments, "region")
+    fail_text = string(arguments, "fail_text")
+    if spec_text is None and template is None and not change and stable <= 0:
+        if region is not None or fail_text is not None or "timeout" in arguments:
+            raise UsageError(
+                "region, timeout and fail_text need until_text, until_image, until_change, stable"
+            )
+        return None
+    return WaitSpec(
+        text=spec_text,
+        image=decode_png(template.read_bytes()) if template else None,
+        change=change,
+        stable=stable,
+        region=region,
+        timeout=number(arguments, "timeout", 60.0),
+        fail_text=fail_text,
+        image_file=template,
+    )
+
+
+@dataclass(frozen=True)
+class View:
+    """What to return of the screen."""
+
+    show: tuple[str, ...] | None  # None: the text, or the picture if there is none
+    crop: Region | None
+    save_to: Path | None
+
+    @classmethod
+    def of(cls, arguments: JsonObject) -> View:
+        """Read the options of a call."""
+        show = strings(arguments, "show") if "show" in arguments else None
+        save_to = _png_path(arguments, "save_to")
+        if save_to is not None and os.path.lexists(save_to):
+            raise UsageError(f"{save_to} exists already: give a new name")
+        if save_to is not None and not save_to.parent.is_dir():
+            raise UsageError(f"no folder {save_to.parent}")
+        return cls(show, _region(arguments, "crop"), save_to)
+
+    def render(self, vm: Vm, outcome: Outcome) -> list[JsonObject]:
+        """Return the outcome of a step as the content of a tool's result."""
+        frame = outcome.frame
+        if frame is None:
+            return [text(outcome.message)]
+        head = [outcome.message, f"screen: {frame.width}x{frame.height}"]
+        if outcome.changed is not None:
+            head.append(f"changed since the call began: {outcome.changed}")
+        words, pictures = "", []
+        part = _part(frame, self.crop)
+        if part is None:  # the input may have changed the video mode; what it did matters more
+            head.append(f"NO PICTURE of crop {self.crop}: it is outside this screen")
+        if self.show is None or "text" in self.show:
+            words, note = _read(vm, frame)
+            head.append(note)
+        if part and ((self.show is None and not words) or "image" in (self.show or ())):
+            pictures.append(part)
+        if "changes" in (self.show or ()) and outcome.changed is not None:
+            pictures.append(crop(frame, outcome.changed))
+        if self.save_to is not None:
+            head.append(_save(part, self.save_to) if part else "NOT saved: no picture")
+        said = "\n".join(head) + (f"\n{words}" if words else "")
+        return [text(said), *(_image(picture) for picture in pictures)]
+
+
+def _part(frame: RgbImage, region: Region | None) -> RgbImage | None:
+    try:
+        return crop(frame, region)
+    except ValueError:
+        return None
+
+
+def _save(picture: RgbImage, path: Path) -> str:
+    """Save to a new file. A failure is only told: the input is done, the screen matters more."""
+    data = encode_png(picture)
+    try:
+        with path.open("xb") as file:  # never over another file, nor through a link
+            try:
+                file.write(data)
+                file.flush()
+            except OSError:  # a part of a picture would only be in the way
+                if os.path.samestat(os.fstat(file.fileno()), path.lstat()):  # still this file
+                    path.unlink()
+                raise
+    except OSError as error:
+        return f"NOT saved: {error}"
+    return f"saved: {path}"
+
+
+def _read(vm: Vm, frame: RgbImage) -> tuple[str, str]:
+    """Return the text of the screen and a line about it."""
+    try:
+        with telling_loss():
+            screen = vm.read_screen(frame)
+    except (FontsMissingError, MachineStateError) as error:  # what the step did is told anyway
+        return "", f"no text: {error}"
+    if isinstance(screen, ScreenText):
+        words = screen.listing()
+        return words, "text, each line after its x,y,w,h:" if words else "no text on the screen"
+    words = screen.text()
+    return words, "text mode:" if words.strip() else "text mode, the screen is empty"
+
+
+def _image(picture: RgbImage) -> JsonObject:
+    data = base64.b64encode(encode_png(picture)).decode("ascii")
+    return {"type": "image", "data": data, "mimeType": "image/png"}

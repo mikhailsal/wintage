@@ -270,6 +270,30 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
+### Secrets in a run's journal
+
+**What:** A way to type a secret that the journal, the pictures and a draft do not keep (`type --secret`, a recipe parameter marked as secret).
+
+**Why:** The journal of a throwaway run keeps everything typed as plain text until `wintage down`, so for now the docs only warn.
+
+**Context:** `step_fields` in `src/wintage/journal.py` writes the step, `did` of `play` the parameters. A failed recipe also names what it typed (`Step.describe`). Case C4 of the QA report adds masks for screenshots.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
+### Patterns read as letters
+
+**What:** Leave out lines such as "ШШШШШШ" and "юююююю" that `text` reads off dotted and striped patterns (seen in Internet Explorer's status bar and in its "Открыть" dialog).
+
+**Why:** They are noise in every answer to an agent, and a search for one such letter could match them.
+
+**Context:** Seen on 2026-12-22 at 800x600 with `win98se@…` from the ready point `browser`: `681,562,112,12` and `375,107,280,8`. A run of one letter with the same step and no other letter in the line is hardly ever a word. `draft.py` already leaves such lines out of its suggestions; the place for the rule is `reading.py`.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ## Web
 
 ### Retro web proxy
@@ -317,6 +341,14 @@ P4 someday.
 **Depends on:** None
 
 ## Completed
+
+### Recipes and the journal
+
+**What:** Steps with a machine written down once and played by the command line, tests and AI agents; a draft of them out of what was done by hand (cases E1, E2 of the QA report).
+
+**Why:** Every key and wait of the first install lived only in a transcript and in prose.
+
+**Completed:** 2026-12-22 (`recipe.py`, `playing.py`, `journal.py`, `draft.py`, `recipes/win98se/`), without conditions, loops and secrets.
 
 ### wintage MCP server
 

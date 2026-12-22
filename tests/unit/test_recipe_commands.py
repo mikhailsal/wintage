@@ -1,0 +1,174 @@
+"""``play`` and ``draft`` at the command line and over MCP; what the journal gets from both."""
+
+from __future__ import annotations
+
+import base64
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from wintage import cli, cli_recipe, mcp_tools, playing
+from wintage.acting import Outcome, Step
+from wintage.cli_wait import EXIT_FAILED, EXIT_USAGE
+from wintage.fontfiles import FontsMissingError
+from wintage.journal import read_journal
+from wintage.mcp_server import Cancel, JsonObject
+from wintage.mcp_tools import Toolbox
+from wintage.png import RgbImage, decode_png
+from wintage.qemu import MachinePaths
+from wintage.targets import UsageError
+from wintage.workspace import Workspace
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+    from wintage.waiting import WaitResult, WaitSpec
+
+FRAME = RgbImage(1, 1, b"\1\2\3")
+GO = 'about = "Go"\nparams = ["x"]\n[[step]]\ntype = "{x}"\nuntil_text = "Done"\n'
+
+
+class FakeVm:
+    """A run whose screen never changes and cannot be read."""
+
+    def __init__(self, folder: Path) -> None:
+        self.paths = MachinePaths(folder, folder.parent)
+        self.did: list[str] = []
+
+    def frame(self) -> RgbImage:
+        return FRAME
+
+    def text_screen(self) -> None:
+        return None
+
+    def read_screen(self, _frame: RgbImage | None = None) -> object:
+        raise FontsMissingError("a graphics mode")
+
+    def type_text(self, text: str) -> None:
+        self.did.append(text)
+
+    def press(self, combo: str) -> None:
+        self.did.append(combo)
+
+    def wait(self, _spec: WaitSpec, _reference: RgbImage | None = None) -> WaitResult:
+        raise AssertionError("no wait was asked for")
+
+    def failure_picture(self, recipe: str) -> Path:
+        return self.paths.folder / f"{recipe}-failed.png"
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Workspace:
+    for folder in ("machines", "recipes/m", "var/m/runs/r"):
+        (tmp_path / folder).mkdir(parents=True)
+    (tmp_path / "machines" / "m.toml").write_text("[qemu]\n", encoding="utf-8")
+    (tmp_path / "recipes" / "m" / "go.toml").write_text(GO, encoding="utf-8")
+    return Workspace(tmp_path)
+
+
+@pytest.fixture
+def vm(workspace: Workspace, monkeypatch: pytest.MonkeyPatch) -> FakeVm:
+    """The run m@r; a step that types "bad" fails."""
+    fake = FakeVm(workspace.var_dir / "m" / "runs" / "r")
+
+    @contextmanager
+    def running(_workspace: Workspace, _target: str) -> Iterator[FakeVm]:
+        yield fake
+
+    def perform(vm: FakeVm, step: Step, _sleep: object) -> Outcome:
+        vm.did.append(step.text)
+        ok = step.text != "bad"
+        return Outcome(ok, "seen" if ok else "TIMEOUT: Done", FRAME)
+
+    for module in (cli, cli_recipe, mcp_tools):
+        monkeypatch.setattr(module, "running", running)
+    for performer in (playing, mcp_tools):
+        monkeypatch.setattr(performer, "perform", perform)
+    return fake
+
+
+def command(workspace: Workspace, *words: str) -> int:
+    return cli.main(["--root", str(workspace.root), *words])
+
+
+def test_a_recipe_is_played_from_the_command_line(
+    workspace: Workspace, vm: FakeVm, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    shot = tmp_path / "end.png"
+    assert command(workspace, "play", "m@r", "go", "x=a=b", "--shot", str(shot)) == 0
+    assert vm.did == ["a=b"]
+    assert "1/1 type 'a=b': seen\nplayed go" in capsys.readouterr().out
+    assert decode_png(shot.read_bytes()) == FRAME
+    assert command(workspace, "play", "m@r", "go", "x=bad") == EXIT_FAILED
+    out = capsys.readouterr().out
+    assert "RECIPE FAILED: go, step 1 of 1 (type 'bad'): TIMEOUT: Done" in out
+    assert "no text: a graphics mode" in out
+    assert decode_png(vm.failure_picture("go").read_bytes()) == FRAME
+
+
+@pytest.mark.parametrize(
+    ("words", "message"),
+    [
+        (["go"], "needs x"),
+        (["go", "x"], "as name=value"),
+        (["go", "x=1", "x=2"], "twice"),
+        (["go", "x=1", "y=2"], "no parameter y"),
+    ],
+)
+def test_wrong_parameters_are_a_usage_error(
+    workspace: Workspace,
+    vm: FakeVm,
+    capsys: pytest.CaptureFixture[str],
+    words: list[str],
+    message: str,
+) -> None:
+    assert command(workspace, "play", "m@r", *words) == EXIT_USAGE
+    assert message in capsys.readouterr().err
+    assert vm.did == []
+
+
+def test_what_is_done_at_the_command_line_comes_back_as_a_draft(
+    workspace: Workspace, vm: FakeVm, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert command(workspace, "type", "m@r", "dir") == 0
+    assert command(workspace, "key", "m@r", "ret", "alt-f4") == 0
+    assert command(workspace, "play", "m@r", "go", "x=1") == 0
+    assert vm.did == ["dir", "ret", "alt-f4", "1"]
+    capsys.readouterr()
+    assert command(workspace, "draft", "m@r") == 0
+    out = capsys.readouterr().out
+    assert 'type = "dir"' in out
+    assert 'keys = ["ret", "alt-f4"]' in out
+    assert "# Here go x=1 was played" in out
+
+
+def test_an_agent_plays_a_recipe(workspace: Workspace, vm: FakeVm) -> None:
+    toolbox = Toolbox(workspace)
+
+    def call(**arguments: object) -> list[Any]:
+        return toolbox.play({"machine": "m@r", "recipe": "go", **arguments}, Cancel())
+
+    (said, *_) = call(params={"x": "1"}, show=["text"])
+    assert said["text"].startswith("played go\n1/1 type '1': seen")
+    said, picture = call(params={"x": "bad"})
+    assert said["text"].startswith("RECIPE FAILED: go, step 1 of 1")
+    assert decode_png(base64.b64decode(picture["data"])) == FRAME
+    assert [(entry.did["play"], entry.ok) for entry in read_journal(vm.paths)] == [
+        ("go", True),
+        ("go", False),
+    ]
+    with pytest.raises(ValueError, match="needs x"):
+        call()
+    with pytest.raises(UsageError, match="absolute path"):
+        call(recipe="go.toml")
+
+
+def test_what_an_agent_does_comes_back_as_a_draft(workspace: Workspace, vm: FakeVm) -> None:
+    toolbox = Toolbox(workspace)
+    call: JsonObject = {"machine": "m@r", "type": "dir\n", "until_text": "C:", "fail_text": "Bad"}
+    toolbox.act(call, Cancel())
+    assert vm.did == ["dir\n"]
+    text = str(toolbox.draft({"machine": "m@r"}, Cancel())[0]["text"])
+    assert 'type = "dir\\n"\nuntil_text = "C:"\nfail_text = "Bad"\n' in text

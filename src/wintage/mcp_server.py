@@ -105,6 +105,10 @@ def _check_value(where: str, value: object, schema: Mapping[str, object]) -> Non
     options = schema.get("enum")
     if isinstance(options, list) and value not in options:
         raise ValueError(f"{where} must be one of {', '.join(map(str, options))}, not {value!r}")
+    fields = schema.get("additionalProperties")
+    if isinstance(value, dict) and isinstance(fields, dict):
+        for name, item in value.items():
+            _check_value(f"{where}: {name}", item, fields)
     items = schema.get("items")
     if isinstance(value, list) and isinstance(items, dict):
         for item in value:

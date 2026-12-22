@@ -42,6 +42,29 @@ def test_overview_lists_runs_and_ready_points(workspace: Workspace) -> None:
     assert lines[2].strip() == "ready points: desktop"
 
 
+def test_overview_lists_recipes_and_a_broken_one_does_not_hide_the_rest(
+    workspace: Workspace,
+) -> None:
+    folder = workspace.recipes_dir / "m"
+    folder.mkdir(parents=True)
+    (folder / "a.toml").write_text("about = 5", encoding="utf-8")
+    (folder / "b.toml").write_text(
+        'about = "Go"\nparams = ["x"]\n[[step]]\nuntil_text = "{x}"', encoding="utf-8"
+    )
+    broken, good = targets.overview(workspace).splitlines()[1:]
+    assert broken.strip().startswith("recipe a: BROKEN: recipe a: about must be str")
+    assert good.strip() == "recipe b x=…: Go"
+
+
+def test_only_a_run_can_be_drafted(workspace: Workspace) -> None:
+    with pytest.raises(UsageError, match="m@some-name"):
+        targets.draft_of(workspace, "m")
+    with pytest.raises(UsageError, match="there is no run m@r"):
+        targets.draft_of(workspace, "m@r")
+    machine_paths(workspace.var_dir, "m").folder.joinpath("runs", "r").mkdir(parents=True)
+    assert "params = []" in targets.draft_of(workspace, "m@r")  # nothing was done yet
+
+
 def test_down_deletes_a_run_and_stops_a_base(
     workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:

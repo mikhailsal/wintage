@@ -10,6 +10,8 @@ Cursors blink (the DOS cursor about three times a second, the Windows caret twic
 change no bigger than a cursor counts only once it has lasted a second, and stability
 ignores a cursor-sized spot that keeps blinking in one place.
 
+A text that means failure ends either phase at once, instead of the timeout.
+
 While it waits it watches the machine: a machine that stopped running, or one whose BIOS
 timer stands still in real mode (see :mod:`wintage.health`), fails the wait at once instead
 of letting it sit out its whole timeout.
@@ -19,15 +21,18 @@ from __future__ import annotations
 
 import re
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from wintage.fontfiles import FontsMissingError
 from wintage.health import Probe, timer_stopped, verdict
 from wintage.image import Region, crop, diff_box, find
+from wintage.qmp import QmpClosedError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
+    from pathlib import Path
 
     from wintage.png import RgbImage
     from wintage.screentext import ScreenText
@@ -49,8 +54,33 @@ class WaitTimeoutError(TimeoutError):
         self.frame = frame
 
 
+class FailureSeenError(RuntimeError):
+    """The screen shows the text that means failure."""
+
+    def __init__(self, reason: str, seen: str, frame: RgbImage | None) -> None:
+        """Say which text it was and what the screen shows; keep the frame if one was taken."""
+        super().__init__(f"{reason}; {seen}")
+        self.reason = reason
+        self.frame = frame
+
+
 class MachineStateError(RuntimeError):
     """The machine stopped running or hung while we waited."""
+
+
+@contextmanager
+def telling_loss() -> Iterator[None]:
+    """Turn a connection that broke or went silent into a MachineStateError."""
+    try:
+        yield
+    except (QmpClosedError, ConnectionError) as error:
+        message = f"the machine stopped: QEMU exited ({error})"
+        raise MachineStateError(message) from error
+    except WaitTimeoutError:
+        raise  # the wait's own timeout: the screen never showed what it waited for
+    except TimeoutError as error:  # a QMP read timed out
+        message = f"the machine is hung: QEMU does not answer ({error})"
+        raise MachineStateError(message) from error
 
 
 class Screen(Protocol):
@@ -71,7 +101,11 @@ class Screen(Protocol):
 
 @dataclass(frozen=True)
 class WaitSpec:
-    """What to wait for. At most one of text, image and change; stable may follow any."""
+    """What to wait for. At most one of text, image and change; stable may follow any.
+
+    ``fail_text`` is a regular expression too: when it shows, the wait fails at once. One that was
+    on the screen before the input (``fail_is_old``) counts only after it has been away.
+    """
 
     text: str | None = None
     image: RgbImage | None = None
@@ -81,6 +115,9 @@ class WaitSpec:
     timeout: float = 60.0
     interval: float = 0.25
     hang_after: float = 10.0  # seconds of a still BIOS timer in real mode; 0 turns it off
+    fail_text: str | None = None
+    fail_is_old: bool = False
+    image_file: Path | None = None  # where the image came from, for the journal
 
     def __post_init__(self) -> None:
         """Refuse a wait with no condition or with competing ones."""
@@ -91,11 +128,11 @@ class WaitSpec:
             raise ValueError("nothing to wait for: give text, an image, change or stable")
         if self.text is not None and self.region is not None and self.stable <= 0:
             raise ValueError("a region looks at pictures; a text wait reads the whole screen")
-        if self.text is not None:
+        for pattern in (self.text, self.fail_text):
             try:
-                re.compile(self.text)
+                re.compile(pattern or "")
             except re.error as error:
-                raise ValueError(f"bad regular expression {self.text!r}: {error}") from error
+                raise ValueError(f"bad regular expression {pattern!r}: {error}") from error
 
     def describe(self) -> str:
         """Return the wait in words, for messages."""
@@ -135,6 +172,7 @@ class _Run:
     frame_at: float = 0.0  # when it was taken: reading its text may take seconds
     screen: AnyScreen | None = None
     unread: FontsMissingError | None = None  # why the last screen has no text
+    fail_is_old: bool = False
     small_since: float | None = None  # when a cursor-sized change against the reference began
     _first: Probe | None = None
     _last_probe: float = float("-inf")
@@ -155,7 +193,7 @@ class _Run:
         self._watch()
         if need_frame:
             self.frame, self.frame_at = self.source.frame(), self.now()
-        if self.spec.text is not None:
+        if self.spec.text is not None or self.spec.fail_text is not None:
             try:
                 self.screen, self.unread = (
                     self.source.read_screen(self.frame if need_frame else None),
@@ -163,6 +201,17 @@ class _Run:
                 )
             except FontsMissingError as error:  # may pass: a logo before a text screen
                 self.screen, self.unread = None, error
+            self._look_for_failure()
+
+    def _look_for_failure(self) -> None:
+        pattern = self.spec.fail_text
+        if pattern is None or self.screen is None:
+            return
+        if not self.screen.contains(pattern):
+            self.fail_is_old = False
+        elif not self.fail_is_old:
+            reason = f"the screen shows {pattern!r}"
+            raise FailureSeenError(reason, self.seen(), self.frame)
 
     def _watch(self) -> None:
         if self.now() - self._last_probe < PROBE_EVERY_S:
@@ -259,7 +308,7 @@ def wait(
 
     Without a reference, a change wait takes one at the start.
     """
-    run = _Run(source, spec, now, sleep, start=now())
+    run = _Run(source, spec, now, sleep, start=now(), fail_is_old=spec.fail_is_old)
     need_frame = spec.text is None
     if spec.change and reference is None:
         reference = source.frame()

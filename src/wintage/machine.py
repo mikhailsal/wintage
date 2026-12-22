@@ -18,65 +18,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.tables import DefinitionError, Table
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
 POINTERS = ("ps2", "usb-tablet")
 EMULATORS = ("qemu",)
-
-
-class DefinitionError(ValueError):
-    """A machine definition or local.toml is wrong."""
-
-
-class _Table:
-    """A TOML table read field by field; fields nobody read are reported as typos."""
-
-    def __init__(self, data: Mapping[str, object], where: str) -> None:
-        self._data = data
-        self._where = where
-        self._read: set[str] = set()
-
-    def _get(self, key: str, kind: type[object], default: object) -> object:
-        self._read.add(key)
-        value = self._data.get(key, default)
-        if value is not None and not isinstance(value, kind):
-            raise DefinitionError(f"{self._where}: {key} must be {kind.__name__}")
-        return value
-
-    def text(self, key: str, default: str) -> str:
-        return str(self._get(key, str, default))
-
-    def optional_text(self, key: str) -> str | None:
-        value = self._get(key, str, None)
-        return None if value is None else str(value)
-
-    def integer(self, key: str, default: int) -> int:
-        value = self._get(key, int, default)
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise DefinitionError(f"{self._where}: {key} must be an integer")
-        return value
-
-    def optional_integer(self, key: str) -> int | None:
-        return None if key not in self._data else self.integer(key, 0)
-
-    def boolean(self, key: str, *, default: bool) -> bool:
-        return bool(self._get(key, bool, default))
-
-    def table(self, key: str) -> _Table:
-        """Return a sub-table; a missing one reads as empty, so every field takes its default."""
-        value = self._get(key, dict, None)
-        data = value if isinstance(value, dict) else {}
-        return _Table(data, f"{self._where} [{key}]")
-
-    def has(self, key: str) -> bool:
-        return key in self._data
-
-    def finish(self) -> None:
-        unknown = sorted(set(self._data) - self._read)
-        if unknown:
-            raise DefinitionError(f"{self._where}: unknown field(s) {', '.join(unknown)}")
 
 
 @dataclass(frozen=True)
@@ -118,7 +67,7 @@ class Machine:
     parallel_file: bool
 
 
-def _read_qemu(table: _Table) -> QemuHardware:
+def _read_qemu(table: Table) -> QemuHardware:
     hardware = QemuHardware(
         binary=table.text("binary", "qemu-system-i386"),
         machine=table.text("machine", "pc"),
@@ -136,7 +85,7 @@ def _read_qemu(table: _Table) -> QemuHardware:
     return hardware
 
 
-def _read_disk(table: _Table) -> Disk:
+def _read_disk(table: Table) -> Disk:
     disk = Disk(file=table.text("file", "disk.qcow2"), size=table.text("size", "2G"))
     table.finish()
     if "/" in disk.file or disk.file.startswith(".") or not disk.file.endswith(".qcow2"):
@@ -149,7 +98,7 @@ def parse_machine(name: str, data: Mapping[str, object]) -> Machine:
     """Build a machine from parsed TOML; every unknown field is an error."""
     if not NAME_PATTERN.match(name):
         raise DefinitionError(f"bad machine name {name!r}: lowercase letters, digits, dashes")
-    top = _Table(data, f"machines/{name}.toml")
+    top = Table(data, f"machines/{name}.toml")
     description = top.text("description", "")
     if top.text("emulator", "qemu") not in EMULATORS:
         raise DefinitionError(f"{name}: emulator must be one of {', '.join(EMULATORS)}")

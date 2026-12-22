@@ -13,7 +13,13 @@ from wintage.health import Probe, parse_registers
 from wintage.image import Region
 from wintage.png import RgbImage
 from wintage.textscreen import TextScreen, VideoState
-from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError, wait
+from wintage.waiting import (
+    FailureSeenError,
+    MachineStateError,
+    WaitSpec,
+    WaitTimeoutError,
+    wait,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -214,6 +220,27 @@ def test_text_timeout_shows_the_text() -> None:
     machine = Machine(text=lambda _t: "C:\\>")
     with pytest.raises(WaitTimeoutError, match=r"(?s)text 'Setup': not seen in 1 s; screen:\nC:"):
         run(machine, WaitSpec(text="Setup", timeout=1))
+
+
+@pytest.mark.parametrize(
+    "spec", [WaitSpec(text="ready", fail_text="Err.r"), WaitSpec(stable=9, fail_text="Err.r")]
+)
+def test_a_text_that_means_failure_ends_the_wait_at_once(spec: WaitSpec) -> None:
+    machine = Machine(text=lambda t: "Error 5" if t >= 2 else "Loading")
+    with pytest.raises(FailureSeenError) as told:
+        run(machine, spec)
+    assert "Error 5" in str(told.value)
+    assert told.value.reason == "the screen shows 'Err.r'"
+    assert 2 <= machine.t < 2.5
+
+
+def test_an_old_failure_counts_only_after_it_has_been_away() -> None:
+    old = WaitSpec(text="ready", fail_text="Error", fail_is_old=True)
+    assert run(Machine(text=lambda t: "Error" if t < 2 else "ready"), old) < 2.5
+    again = Machine(text=lambda t: "Loading" if 1 <= t < 2 else "Error")
+    with pytest.raises(FailureSeenError):
+        run(again, old)
+    assert 2 <= again.t < 2.5
 
 
 def test_a_still_timer_in_real_mode_is_a_hang() -> None:
