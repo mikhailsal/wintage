@@ -46,11 +46,12 @@ MIN_SECRET_LENGTH = 8
 ALLOWLIST = "tools/quality/binary_allowlist.txt"
 SUBMODULE = b"160000"
 PUSH_FIELDS = 4
-NO_COMMIT = re.compile(r"0+")
+NO_COMMIT = re.compile(r"0{40}|0{64}")
 IN_HISTORY = " in the git history"
+# Whatever stands around a key: in a binary file or an old encoding that can look like a letter.
 KEY_SHAPES = (
-    re.compile(r"(?<![0-9A-Z])[0-9A-Z]{5}(?:-[0-9A-Z]{5}){4}(?![0-9A-Z])"),
-    re.compile(r"(?<![0-9A-Z])[0-9]{5}-OEM-[0-9]{7}-[0-9]{5}(?![0-9A-Z])"),
+    re.compile(r"[0-9A-Z]{5}(?:-[0-9A-Z]{5}){4}"),
+    re.compile(r"[0-9]{5}-OEM-[0-9]{7}-[0-9]{5}"),
 )
 # fmt: off
 MEDIA_SUFFIXES = frozenset({
@@ -275,11 +276,8 @@ def check_file(
         errors.append(f"binary file (not in {ALLOWLIST})")
     if size > SIZE_LIMIT:
         errors.append(f"{size} bytes (limit {SIZE_LIMIT})")
-    text = data.decode("utf-8", "replace")
-    # In UTF-16 every letter has a NUL byte, and two or more in a row separate words.
-    wide = re.sub("\0{2,}", "\n", text).replace("\0", "")
-    errors.extend(leaks_in(text, secrets))
-    errors.extend(leak for leak in leaks_in(wide, secrets) if leak not in errors)
+    # Without the NUL bytes, UTF-16 and UTF-32 text reads as plain letters.
+    errors.extend(leaks_in(data.replace(b"\0", b"").decode("utf-8", "replace"), secrets))
     return errors
 
 
@@ -305,15 +303,14 @@ def commits_and_tags(root: Path, push: Push) -> Iterator[tuple[str, str]]:
     start = 0
     for oid in asked.split():
         end = answer.find(b"\n", start)
-        asked_oid, kind, size = (*answer[start:end].split(), b"", b"")[:3]
-        if asked_oid != oid or not size.isdigit():
+        found, kind, count = (*answer[start:end].split(), b"", b"")[:3]
+        size = int(count) if count.isdigit() else 0
+        text = answer[end + 1 : end + 1 + size]
+        start = end + 1 + size + 1
+        if found != oid or not count or answer[start - 1 : start] != b"\n":
             message = f"git could not read object {oid.decode()}"
             raise CannotCheckError(message)
-        start = end + 1 + int(size) + 1
-        yield (
-            f"{kind.decode()} {oid.decode()[:12]}",
-            answer[end + 1 : start].decode(errors="replace"),
-        )
+        yield f"{kind.decode()} {oid.decode()[:12]}", text.decode("utf-8", "replace")
 
 
 def check_history(root: Path, tracked: set[Entry], secrets: Secrets, push: Push) -> list[str]:

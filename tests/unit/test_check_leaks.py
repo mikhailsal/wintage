@@ -84,8 +84,10 @@ def test_key_shaped_strings() -> None:
     assert check_leaks.key_shaped(f"a {FAKE_KEY} b {FAKE_KEY.lower()} c {oem}.") == 3
 
 
-@pytest.mark.parametrize("around", ["win98-{}", "cd-key-{}-1", "<!--{}-->", "_{}_", "ABCDE-{}"])
-def test_key_next_to_a_dash_is_found(around: str) -> None:
+@pytest.mark.parametrize(
+    "around", ["win98-{}", "cd-key-{}-1", "<!--{}-->", "_{}_", "ABCDE-{}", "A{}B"]
+)
+def test_key_is_found_whatever_is_around_it(around: str) -> None:
     assert check_leaks.key_shaped(around.format(FAKE_KEY)) == 1
 
 
@@ -95,8 +97,6 @@ def test_key_next_to_a_dash_is_found(around: str) -> None:
         "-".join(["XXXXX"] * 5),
         "00000-OEM-0000000-00000",
         "-".join(GROUPS[:4]),
-        f"A{FAKE_KEY}",
-        f"{FAKE_KEY}A",
         " ".join(GROUPS),
         "about which there those would",
     ],
@@ -165,10 +165,8 @@ def test_file_problems() -> None:
         f"{len(big)} bytes (limit {check_leaks.SIZE_LIMIT})"
     ]
     words = f"name\0{FAKE_KEY}\0value"
-    for data in (
-        FAKE_KEY.encode("utf-16"),
-        *map(words.encode, ("utf-8", "utf-16-le", "utf-16-be")),
-    ):
+    encodings = ("utf-8", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be")
+    for data in (f"「{FAKE_KEY}」".encode("utf-16"), *map(words.encode, encodings)):
         assert check_leaks.check_file("a.reg", data, {"a.reg"}, none) == [
             "1 string(s) shaped like a product key"
         ]
@@ -337,6 +335,16 @@ def test_key_outside_the_files_is_found(repo: Path, command: tuple[str, ...], pl
     ]
 
 
+def test_a_key_in_a_commit_with_an_old_encoding_is_found(repo: Path) -> None:
+    git(repo, "config", "i18n.commitEncoding", "Shift_JIS")
+    (repo / "message").write_bytes(f"【{FAKE_KEY}】".encode("shift_jis"))
+    git(repo, "commit", "-q", "--allow-empty", "-F", "message")
+    oid = git(repo, "rev-parse", "HEAD")
+    assert history_problems(repo) == [
+        f"commit {oid[:12]} in the git history: 1 string(s) shaped like a product key"
+    ]
+
+
 def test_a_tag_kept_inside_a_merge_commit_is_found(repo: Path) -> None:
     head, tree = (git(repo, "rev-parse", name) for name in ("HEAD", "HEAD^{tree}"))
     who = "t <t@example.invalid> 0 +0000"
@@ -406,6 +414,20 @@ def test_an_object_that_goes_away_is_not_a_clean_result(
         list(check_leaks.commits_and_tags(repo, check_leaks.Push()))
 
 
+def test_a_cut_short_answer_is_not_a_clean_result(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = check_leaks.git
+
+    def cut(root: Path, *args: str, stdin: bytes = b"") -> bytes:
+        output = real(root, *args, stdin=stdin)
+        return output[:-9] if args == ("cat-file", "--batch") else output
+
+    monkeypatch.setattr(check_leaks, "git", cut)
+    with pytest.raises(check_leaks.CannotCheckError, match="git could not read object"):
+        list(check_leaks.commits_and_tags(repo, check_leaks.Push()))
+
+
 def test_a_replaced_commit_is_checked_as_it_is_pushed(repo: Path) -> None:
     clean = git(repo, "rev-parse", "HEAD")
     (repo / "notes.md").write_text(f"{FAKE_KEY}\n", encoding="utf-8")
@@ -455,7 +477,8 @@ def test_the_name_on_the_remote_is_checked(
         assert check_leaks.normalize(FAKE_KEY) not in check_leaks.normalize(out)
     # Deleting such a branch is how one repairs it.
     assert push(repo, monkeypatch, f"(delete) {ZERO} refs/heads/{FAKE_KEY} {head}") == 0
-    assert push(repo, monkeypatch, "something else") == 1
+    for line in ("something else", f"HEAD 0 refs/heads/x {ZERO}", ""):
+        assert push(repo, monkeypatch, line) == 1
 
 
 def test_a_ref_to_a_file_is_not_a_clean_result(
