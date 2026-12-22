@@ -45,6 +45,7 @@ SIZE_LIMIT = 1_000_000
 MIN_SECRET_LENGTH = 8
 ALLOWLIST = "tools/quality/binary_allowlist.txt"
 SUBMODULE = b"160000"
+PUSH_FIELDS = 4
 NO_COMMIT = re.compile(r"0+")
 IN_HISTORY = " in the git history"
 KEY_SHAPES = (
@@ -275,8 +276,10 @@ def check_file(
     if size > SIZE_LIMIT:
         errors.append(f"{size} bytes (limit {SIZE_LIMIT})")
     text = data.decode("utf-8", "replace")
-    # A NUL byte separates words in a binary file; without them UTF-16 text reads as plain letters.
-    errors.extend(leaks_in(text, secrets) or leaks_in(text.replace("\0", ""), secrets))
+    # In UTF-16 every letter has a NUL byte, and two or more in a row separate words.
+    wide = re.sub("\0{2,}", "\n", text).replace("\0", "")
+    errors.extend(leaks_in(text, secrets))
+    errors.extend(leak for leak in leaks_in(wide, secrets) if leak not in errors)
     return errors
 
 
@@ -294,6 +297,25 @@ def check_entries(root: Path, entries: set[Entry], secrets: Secrets, where: str 
     return errors
 
 
+def commits_and_tags(root: Path, push: Push) -> Iterator[tuple[str, str]]:
+    """Every commit and tag object as git stores it: names, message, the tags a merge took in."""
+    no_files = ("--objects", "--no-object-names", "--filter=tree:0")
+    asked = git(root, "rev-list", *no_files, "--all", *push.oids, "--")
+    answer = git(root, "cat-file", "--batch", stdin=asked)
+    start = 0
+    for oid in asked.split():
+        end = answer.find(b"\n", start)
+        asked_oid, kind, size = (*answer[start:end].split(), b"", b"")[:3]
+        if asked_oid != oid or not size.isdigit():
+            message = f"git could not read object {oid.decode()}"
+            raise CannotCheckError(message)
+        start = end + 1 + int(size) + 1
+        yield (
+            f"{kind.decode()} {oid.decode()[:12]}",
+            answer[end + 1 : start].decode(errors="replace"),
+        )
+
+
 def check_history(root: Path, tracked: set[Entry], secrets: Secrets, push: Push) -> list[str]:
     """Every file version that is not tracked now, every ref name, commit and tag."""
     if git(root, "rev-parse", "--is-shallow-repository").strip() == b"true":
@@ -306,30 +328,28 @@ def check_history(root: Path, tracked: set[Entry], secrets: Secrets, push: Push)
         message = "a ref names something that is not a commit, so its content was not looked at"
         raise CannotCheckError(message)
     errors = check_entries(root, history_entries(root, push) - tracked, secrets, IN_HISTORY)
-    about = "--format=%an%n%ae%n%cn%n%ce%n%B"
-    everything = ("--all", *push.oids, "--")
-    commits = git(root, "log", "--no-patch", "--no-show-signature", about, *everything)
-    only_tags = ("--objects", "--no-object-names", "--filter=object:type=tag")
-    tags = git(root, "rev-list", *only_tags, "--filter-provided-objects", *everything)
-    names = git(root, "for-each-ref", "--format=%(refname)")
-    for name, output in (
-        ("commits", commits),
-        ("tags", git(root, "cat-file", "--batch", stdin=tags)),
-        ("ref names", names + "\n".join(push.names).encode()),
-    ):
-        leaks = leaks_in(output.decode("utf-8", "replace"), secrets)
-        errors.extend(f"{name}{IN_HISTORY}: {leak}" for leak in leaks)
+    for name, text in commits_and_tags(root, push):
+        errors.extend(f"{name}{IN_HISTORY}: {leak}" for leak in leaks_in(text, secrets))
+    names = git(root, "for-each-ref", "--format=%(refname)").decode("utf-8", "replace")
+    leaks = leaks_in(names + "\n".join(push.names), secrets)
+    errors.extend(f"ref names: {leak}" for leak in leaks)
     return errors
 
 
 def read_push(lines: Iterable[str]) -> Push:
     """Read what git tells a pre-push hook: "local-ref oid remote-ref oid" for each ref."""
-    sent = [line.split() for line in lines if line.strip()]
-    kept = [fields for fields in sent if not NO_COMMIT.fullmatch(fields[1])]  # not a deletion
-    return Push(
-        oids=tuple(fields[1] for fields in kept),
-        names=tuple(name for fields in kept for name in (fields[0], fields[2])),
-    )
+    push = Push()
+    for line in lines:
+        # From the right: a ref name can hold any space but this one, and the first field is what
+        # the user typed.
+        fields = line.rstrip("\n").rsplit(" ", 3)
+        if len(fields) != PUSH_FIELDS:
+            message = "git described the push in an unknown way"
+            raise CannotCheckError(message)
+        source, oid, target, _ = fields
+        if not NO_COMMIT.fullmatch(oid):  # a deletion sends nothing
+            push = Push((*push.oids, oid), (*push.names, source, target))
+    return push
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:

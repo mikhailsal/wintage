@@ -164,7 +164,11 @@ def test_file_problems() -> None:
     assert check_leaks.check_file("big.txt", big, set(), none) == [
         f"{len(big)} bytes (limit {check_leaks.SIZE_LIMIT})"
     ]
-    for data in (FAKE_KEY.encode("utf-16"), f"name\0{FAKE_KEY}\0value".encode()):
+    words = f"name\0{FAKE_KEY}\0value"
+    for data in (
+        FAKE_KEY.encode("utf-16"),
+        *map(words.encode, ("utf-8", "utf-16-le", "utf-16-be")),
+    ):
         assert check_leaks.check_file("a.reg", data, {"a.reg"}, none) == [
             "1 string(s) shaped like a product key"
         ]
@@ -314,18 +318,36 @@ def test_content_added_by_a_merge_is_found_in_history(repo: Path) -> None:
 @pytest.mark.parametrize(
     ("command", "place"),
     [
-        (("commit", "-q", "--allow-empty", "-m", f"the key is {FAKE_KEY}"), "commits"),
-        (("tag", "-a", "v1", "-m", f"the key is {FAKE_KEY}"), "tags"),
+        (("commit", "-q", "--allow-empty", "-m", f"the key is {FAKE_KEY}"), "commit"),
+        (("tag", "-a", "v1", "-m", f"the key is {FAKE_KEY}"), "tag"),
         (("branch", FAKE_KEY), "ref names"),
-        (("commit", "-q", "--allow-empty", "-m", "x", "--author", f"{FAKE_KEY} <a@b>"), "commits"),
+        (("commit", "-q", "--allow-empty", "-m", "x", "--author", f"{FAKE_KEY} <a@b>"), "commit"),
     ],
     ids=["commit", "tag", "branch", "author"],
 )
 def test_key_outside_the_files_is_found(repo: Path, command: tuple[str, ...], place: str) -> None:
     git(repo, *command)
+    if place != "ref names":
+        place += (
+            f" {git(repo, 'rev-parse', 'v1' if place == 'tag' else 'HEAD')[:12]} in the git history"
+        )
     assert history_problems(repo, secrets(repo)) == [
-        f"{place} in the git history: contains secret 'win-key'",
-        f"{place} in the git history: 1 string(s) shaped like a product key",
+        f"{place}: contains secret 'win-key'",
+        f"{place}: 1 string(s) shaped like a product key",
+    ]
+
+
+def test_a_tag_kept_inside_a_merge_commit_is_found(repo: Path) -> None:
+    head, tree = (git(repo, "rev-parse", name) for name in ("HEAD", "HEAD^{tree}"))
+    who = "t <t@example.invalid> 0 +0000"
+    (repo / "merge").write_text(
+        f"tree {tree}\nparent {head}\nauthor {who}\ncommitter {who}\n"
+        f"mergetag object {head}\n type commit\n tag v1\n tagger {who}\n \n {FAKE_KEY}\n\nmerge\n",
+        encoding="utf-8",
+    )
+    oid = git(repo, "hash-object", "-t", "commit", "-w", "merge")
+    assert history_problems(repo, push=check_leaks.Push((oid,))) == [
+        f"commit {oid[:12]} in the git history: 1 string(s) shaped like a product key"
     ]
 
 
@@ -366,10 +388,10 @@ def test_a_missing_object_is_not_a_clean_result(
     assert f"git has no content for object {entry.oid}" in capsys.readouterr().out
 
 
-def test_a_failing_batch_reader_is_not_a_clean_result(
-    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_an_object_that_goes_away_is_not_a_clean_result(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The object goes away between the question about its size and the one about its content."""
+    """git listed the object, and does not have it when it is asked for the content."""
     fake = tmp_path / "fake-git"
     fake.write_text(
         '#!/bin/sh\ncase "$*" in *"cat-file --batch") read -r oid; echo "$oid missing";; '
@@ -378,8 +400,10 @@ def test_a_failing_batch_reader_is_not_a_clean_result(
     )
     fake.chmod(0o755)
     monkeypatch.setattr(check_leaks, "GIT", (str(fake),))
-    assert check_leaks.main([], root=repo) == 1
-    assert "could not run: git could not read object" in capsys.readouterr().out
+    with pytest.raises(check_leaks.CannotCheckError, match="git could not read object"):
+        list(check_leaks.contents(repo, check_leaks.index_entries(repo)))
+    with pytest.raises(check_leaks.CannotCheckError, match="git could not read object"):
+        list(check_leaks.commits_and_tags(repo, check_leaks.Push()))
 
 
 def test_a_replaced_commit_is_checked_as_it_is_pushed(repo: Path) -> None:
@@ -417,19 +441,21 @@ def test_a_push_is_checked_by_object_and_not_by_branch(
     assert push(repo, monkeypatch, f"{lost} {lost} refs/heads/x {ZERO}") == 1
     assert "boot.iso in the git history: media file extension" in capsys.readouterr().out
     assert push(repo, monkeypatch, f"{tag} {tag} refs/tags/v1 {ZERO}") == 1
-    assert "tags in the git history: contains secret 'win-key'" in capsys.readouterr().out
+    assert "in the git history: contains secret 'win-key'" in capsys.readouterr().out
 
 
 def test_the_name_on_the_remote_is_checked(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     head = git(repo, "rev-parse", "HEAD")
-    assert push(repo, monkeypatch, f"refs/heads/main {head} refs/heads/{FAKE_KEY} {ZERO}") == 1
-    out = capsys.readouterr().out
-    assert "ref names in the git history: contains secret 'win-key'" in out
-    assert check_leaks.normalize(FAKE_KEY) not in check_leaks.normalize(out)
+    for name in (FAKE_KEY, f"release\N{NO-BREAK SPACE}{FAKE_KEY}"):
+        assert push(repo, monkeypatch, f"HEAD@{{1 day ago}} {head} refs/heads/{name} {ZERO}") == 1
+        out = capsys.readouterr().out
+        assert "ref names: contains secret 'win-key'" in out
+        assert check_leaks.normalize(FAKE_KEY) not in check_leaks.normalize(out)
     # Deleting such a branch is how one repairs it.
     assert push(repo, monkeypatch, f"(delete) {ZERO} refs/heads/{FAKE_KEY} {head}") == 0
+    assert push(repo, monkeypatch, "something else") == 1
 
 
 def test_a_ref_to_a_file_is_not_a_clean_result(
