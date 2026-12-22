@@ -222,6 +222,18 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
+### A failed picture could take another program's file with it
+
+**What:** Write the picture of `act`'s `save_to` under a temporary name and give it its own name only when it is whole.
+
+**Why:** When the write fails (a full disk), the unfinished file is deleted after a check that it is still the same file. Another program that replaces it between the check and the deletion, within microseconds, loses its file.
+
+**Context:** `_save` in `src/wintage/mcp_tools.py`. Found by the last review of PR #5; the owner decided on 2026-12-22 to ship with it written down. A hard link (`os.link`) gives the name without overwriting, but FAT disks have none.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
 ### Letters that look the same but are not equally wide
 
 **What:** Check whether a search takes "l" for "I" (and other twins) in the middle of a word when their widths differ in that font.
