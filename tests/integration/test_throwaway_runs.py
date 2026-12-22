@@ -23,7 +23,6 @@ from wintage.throwaway import (
     discard,
     ready_names,
     run_names,
-    run_paths,
     save_ready,
     start_run,
     throwaway,
@@ -32,6 +31,8 @@ from wintage.vm import connect
 from wintage.workspace import Workspace
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from wintage.pytest_plugin import StartRun
     from wintage.vm import Vm
 
@@ -51,11 +52,13 @@ def machine() -> Machine:
 
 
 @pytest.fixture
-def base(machine: Machine, tmp_path: Path) -> MachinePaths:
+def base(machine: Machine, tmp_path: Path) -> Iterator[MachinePaths]:
     paths = machine_paths(tmp_path / "v", "m")
     paths.folder.mkdir(parents=True)
     create_disk(machine, paths)
-    return paths
+    yield paths
+    for run in run_names(paths):  # a failed test must not leave its QEMU behind
+        discard(paths, run)
 
 
 def digest(base: MachinePaths) -> str:
@@ -91,8 +94,9 @@ def test_a_run_writes_to_its_layer_only_and_is_deleted(
     with throwaway(machine, base) as vm:
         pid = running_pid(vm.paths)
         write(vm, 66)
-    with throwaway(machine, base) as vm:
+    with throwaway(dataclasses.replace(machine, vnc_display=61), base) as vm:
         assert holds(vm, 0)
+        assert vm.machine.vnc_display is None  # the display belongs to the base machine
     assert digest(base) == before
     assert run_names(base) == []
     assert not Path(f"/proc/{pid}").exists()
@@ -134,6 +138,35 @@ def test_a_ready_point_can_stand_on_another_but_not_on_itself(
         assert holds(vm, 67)
 
 
+def test_a_replaced_point_is_not_mixed_into_the_next_one(
+    machine: Machine, base: MachinePaths
+) -> None:
+    make_menu_point(machine, base)
+    paths = start_run(machine, base, "old", RunOptions(ready="menu"))
+    other = start_run(machine, base, "new")
+    with connect(machine, other) as vm:
+        write(vm, 68)
+        save_ready(vm, base, "menu", replace=True)
+    assert ready_names(base) == ["menu"]
+    with connect(machine, paths) as vm:
+        assert holds(vm, 65)  # it still reads the old point's disk
+        with pytest.raises(LaunchError, match=r"disk\.qcow2 changed since .* start a new run"):
+            save_ready(vm, base, "mixed")
+        assert vm.status() == "running"
+    with throwaway(machine, base, RunOptions(ready="menu")) as vm:
+        assert holds(vm, 68)
+
+
+def test_a_full_disk_does_not_make_a_cut_off_memory(
+    machine: Machine, base: MachinePaths, tmp_path: Path
+) -> None:
+    (tmp_path / "memory.part").symlink_to("/dev/full")
+    with throwaway(machine, base) as vm:
+        with pytest.raises(QmpError, match="saving the memory"):
+            vm.save_memory(tmp_path / "memory")
+        assert vm.status() == "running"
+
+
 def test_a_run_goes_on_when_its_memory_cannot_be_saved(
     machine: Machine, base: MachinePaths, tmp_path: Path
 ) -> None:
@@ -156,7 +189,7 @@ def test_a_broken_memory_file_fails_the_start_and_leaves_nothing(
 def test_discard_stops_a_running_machine(machine: Machine, base: MachinePaths) -> None:
     paths = start_run(machine, base, "r")
     pid = running_pid(paths)
-    assert discard(run_paths(base, "r"))
+    assert discard(base, "r")
     assert not Path(f"/proc/{pid}").exists()
 
 
@@ -174,4 +207,7 @@ def test_the_fixture_gives_running_machines(
 ) -> None:
     first, second = wintage_run("bios-only"), wintage_run("bios-only")
     assert first.status() == second.status() == "running"
-    assert len(run_names(wintage_workspace.paths(first.machine))) == 2
+    base = wintage_workspace.paths(first.machine)
+    assert len(run_names(base)) == 2
+    save_ready(first, base, "point")
+    assert wintage_run("bios-only", ready="point").status() == "running"

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 import shlex
 import tempfile
 import time
-from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -148,23 +148,37 @@ class Vm:
         The machine stays paused, so its disk keeps matching the file; if saving fails, it
         runs on. ``throwaway.save_ready`` keeps the two together.
         """
-        self.qmp.execute("stop")
         try:
+            self.qmp.execute("stop")
+            out.unlink(missing_ok=True)
             self._write_memory(out)
-        except QmpClosedError:
-            raise  # QEMU has exited: nothing is left to run on
-        except QmpError:
-            self.qmp.execute("migrate_cancel")
-            self.qmp.execute("cont")
+        except BaseException:  # also Ctrl+C: a machine left paused looks hung
+            self.go_on()
             raise
 
+    def go_on(self) -> None:
+        """Run on after a memory save that failed or is not wanted, if QEMU is still there.
+
+        The connection is a new one: an interrupted one may still get the answer to an old command.
+        """
+        self.qmp.close()
+        with contextlib.suppress(OSError, QmpError):
+            self.qmp.connect()
+            self.qmp.execute("migrate_cancel")
+            self.qmp.execute("cont")
+
     def _write_memory(self, out: Path) -> None:
-        self.qmp.execute("migrate", {"uri": f"exec:cat > {shlex.quote(str(out))}"})
+        # QEMU does not look at how `cat` ended, and a full disk can cut off the last piece.
+        # So the file gets its name only when `cat` has written all of it.
+        part, done = shlex.quote(f"{out}.part"), shlex.quote(str(out))
+        self.qmp.execute("migrate", {"uri": f"exec:cat > {part} && mv {part} {done}"})
         deadline = time.monotonic() + SAVE_MEMORY_TIMEOUT
         while (status := self._migration_status()) != "completed":
             if status in ("failed", "cancelled") or time.monotonic() > deadline:
                 raise QmpError(f"saving the memory to {out}: {status}")
             time.sleep(0.05)
+        if not out.is_file():
+            raise QmpError(f"saving the memory to {out}: not all of it was written (disk full?)")
 
     def _migration_status(self) -> str:
         result = self.qmp.execute("query-migrate")
@@ -177,7 +191,7 @@ def save_png(image: RgbImage, out: Path) -> tuple[int, int]:
     return image.width, image.height
 
 
-@contextmanager
+@contextlib.contextmanager
 def connect(machine: Machine, paths: MachinePaths, timeout: float = 30.0) -> Iterator[Vm]:
     """Open a QMP connection to a running machine."""
     with QmpClient(paths.qmp_socket, timeout=timeout) as qmp:

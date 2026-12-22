@@ -34,9 +34,12 @@
 - **Throwaway runs** (`throwaway.py`): `var/<name>/runs/<run>/` holds a machine whose disk is a
   qcow2 overlay, so the base disk is only read. A ready point, `var/<name>/ready/<tag>/`, is a
   frozen run: its disk layer, its memory (QMP `migrate` to a file, read back with `-incoming`)
-  and `ready.json`: the hardware, the QEMU version, the CD, and size and time of every disk
-  underneath. If any of these has changed, the start is refused, because old memory over a
-  changed disk would corrupt the guest's file system without a word.
+  and `ready.json`: the hardware, the QEMU version, and size and time of the CD, of the layer and
+  of every disk underneath. A run keeps the same record (`run.json`) from its start. If any of
+  these has changed, both the start from a point and the freezing of a run are refused, because
+  old memory over a changed disk would corrupt the guest's file system without a word. A lock
+  (`var/<name>/throwaway.lock`) keeps starts, `ready` and `down` of one machine from getting into
+  each other's way. If `ready` fails before the machine is switched off, the run goes on.
 - **Interfaces**: the `wintage` command (`cli.py`, `cli_wait.py`, `cli_runs.py`) and a pytest
   plugin (`pytest_plugin.py`: the `wintage_run` fixture). Next comes the MCP server.
 

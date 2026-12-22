@@ -44,6 +44,18 @@ P4 someday.
 **Priority:** P1
 **Depends on:** None
 
+### Clean up runs left by a killed test session
+
+**What:** `wintage prune`: stop and delete the runs whose owner is gone (a test session killed by SIGKILL, an out-of-memory kill or a CI timeout).
+
+**Why:** QEMU is a daemon, so it outlives a killed pytest, and nothing deletes the `runs/t<hex>/` folder. Each one holds memory and disk space until someone runs `wintage down` on it.
+
+**Context:** `wintage machines` lists such runs. `throwaway()` in `src/wintage/throwaway.py` could write its own pid and start time to `run.json`; `prune` would delete the runs of dead owners and leave the ones started by `wintage up`, which have none. Found by two reviewers of PR #3.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ### Keys typed on a loaded host
 
 **What:** Measure how often `type` loses or changes characters on a loaded host, and lengthen the hold if it does.

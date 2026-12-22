@@ -87,9 +87,10 @@ def cmd_up(workspace: Workspace, args: argparse.Namespace) -> int:
 
 def cmd_down(workspace: Workspace, args: argparse.Namespace) -> int:
     """Power a machine off; a throwaway run is deleted as well."""
-    _machine, paths, run = resolve(workspace, args.machine)
+    machine, paths, run = resolve(workspace, args.machine)
     if run is not None:
-        print("stopped and deleted" if discard(paths) else "no such run")
+        deleted = discard(workspace.paths(machine), run)
+        print("stopped and deleted" if deleted else "no such run")
     else:
         print("stopped" if stop(paths) else "was not running")
     return 0

@@ -5,14 +5,15 @@ base disk is only read; several runs can share it at the same time.
 
 A ready point (``var/<machine>/ready/<tag>/``) is a run frozen at a useful moment, such as an
 idle desktop: its disk layer plus the machine's memory (a QEMU migration to a file). A run
-started from it goes on from that moment and skips the boot. Memory fits only the disk and
-the hardware it was saved with, so ``ready.json`` records both, and a ready point whose base
-disk or definition has changed since is refused.
+started from it goes on from that moment and skips the boot. Memory fits only the disks, the CD
+and the hardware it was made with: a run records them when it starts, a ready point keeps the
+record in ``ready.json``, and memory whose files or definition have changed since is refused.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import fcntl
 import json
 import secrets
 import shutil
@@ -35,6 +36,9 @@ if TYPE_CHECKING:
 RUNS = "runs"
 READY = "ready"
 LAYER = "disk.qcow2"
+RUN_RECORD = "run.json"
+PRIVATE = 0o700  # a guest's memory and disk can hold passwords and cookies
+LOCK = "throwaway.lock"
 CD_DEVICE = "ide1-cd0"  # QEMU's name for the drive qemu.py puts the CD into
 # Fields of a definition that do not change the emulated computer.
 NOT_HARDWARE = ("name", "description", "codepage", "vnc_display", "cdrom_media")
@@ -73,8 +77,47 @@ class ReadyPoint:
 
     @property
     def record(self) -> Path:
-        """What the memory fits: hardware, CD, disks underneath."""
+        """What the memory fits."""
         return self.folder / "ready.json"
+
+
+@dataclass(frozen=True)
+class Record:
+    """What a machine's memory fits: the hardware, every disk (the top one first), the CD."""
+
+    hardware: dict[str, object]
+    disks: list[dict[str, object]]
+    cdrom: dict[str, object] | None
+
+    def write(self, file: Path) -> None:
+        """Save the record as JSON."""
+        text = json.dumps(dataclasses.asdict(self), indent=2)
+        file.write_text(text + "\n", encoding="utf-8")
+
+    @classmethod
+    def read(cls, file: Path) -> Record:
+        """Load a record; a damaged one, or one of an older wintage, is a LaunchError."""
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+            cdrom = data["cdrom"]
+            return cls(
+                hardware=dict(data["hardware"]),
+                disks=[dict(disk) for disk in data["disks"]],
+                cdrom=None if cdrom is None else dict(cdrom),
+            )
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise LaunchError(f"cannot use {file} ({error!r})") from error
+
+    def check(self, machine: Machine, advice: str) -> None:
+        """Refuse when the hardware or a file has changed since."""
+        now = _hardware(machine)
+        keys = now.keys() | self.hardware.keys()
+        if changed := sorted(key for key in keys if now.get(key) != self.hardware.get(key)):
+            raise LaunchError(f"{machine.name} changed since ({', '.join(changed)}): {advice}")
+        for saved in [*self.disks, *([self.cdrom] if self.cdrom else [])]:
+            file = Path(str(saved.get("file")))
+            if not file.is_file() or _fingerprint(file) != saved:
+                raise LaunchError(f"{file} changed since or is gone: {advice}")
 
 
 def _checked_name(name: str, what: str) -> str:
@@ -91,6 +134,18 @@ def run_paths(base: MachinePaths, run: str) -> MachinePaths:
 def ready_point(base: MachinePaths, tag: str) -> ReadyPoint:
     """Files of a ready point, whether it exists or not."""
     return ReadyPoint(base.folder / READY / _checked_name(tag, "ready point"))
+
+
+@contextmanager
+def _locked(base: MachinePaths, how: int) -> Iterator[None]:
+    """Let one command at a time change runs and ready points; starts share the lock.
+
+    So a ready point is not replaced, and a run is not deleted, in the middle of a start.
+    """
+    base.folder.mkdir(parents=True, exist_ok=True)
+    with (base.folder / LOCK).open("a") as lock:
+        fcntl.flock(lock, how)
+        yield
 
 
 def _names(folder: Path) -> list[str]:
@@ -126,17 +181,19 @@ def _disks_under(layer: Path) -> list[Path]:
     return [Path(image["filename"]) for image in chain[1:]]
 
 
-def _fingerprint(disk: Path) -> dict[str, object]:
-    """Tell a disk that changed since; hashing gigabytes at every start would be slow."""
-    stat = disk.stat()
-    return {"file": str(disk), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+def _fingerprint(file: Path) -> dict[str, object]:
+    """Tell a file that changed since; hashing gigabytes at every start would be slow."""
+    stat = file.stat()
+    return {"file": str(file), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
 
 
 def _emulator_version(machine: Machine) -> str:
-    done = subprocess.run(
-        [machine.qemu.binary, "--version"], capture_output=True, text=True, check=True
-    )
-    return done.stdout.splitlines()[0]
+    command = [machine.qemu.binary, "--version"]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise LaunchError(f"cannot ask {machine.qemu.binary} for its version: {error}") from error
+    return done.stdout.partition("\n")[0]
 
 
 def _hardware(machine: Machine) -> dict[str, object]:
@@ -151,24 +208,13 @@ def _load_ready(machine: Machine, base: MachinePaths, tag: str) -> tuple[ReadyPo
     if not point.record.is_file():
         known = ", ".join(ready_names(base)) or "none"
         raise LaunchError(f"{machine.name} has no ready point {tag!r} (known: {known})")
-    record = json.loads(point.record.read_text(encoding="utf-8"))
-    again = f"make the ready point {tag!r} again"
-    hardware = _hardware(machine)
-    changed = sorted(
-        key
-        for key in hardware.keys() | record["hardware"].keys()
-        if hardware.get(key) != record["hardware"].get(key)
-    )
-    if changed:
-        raise LaunchError(f"{machine.name} changed since ({', '.join(changed)}): {again}")
-    for saved in record["disks"]:
-        disk = Path(saved["file"])
-        if not disk.is_file() or _fingerprint(disk) != saved:
-            raise LaunchError(f"{disk} changed since or is gone: {again}")
-    cdrom = Path(record["cdrom"]) if record["cdrom"] else None
-    if cdrom is not None and not cdrom.is_file():
-        raise LaunchError(f"the CD of ready point {tag!r} is gone: {cdrom}")
-    return point, cdrom
+    advice = f"make the ready point {tag!r} again"
+    try:
+        record = Record.read(point.record)
+    except LaunchError as error:
+        raise LaunchError(f"{error}: {advice}") from error
+    record.check(machine, advice)
+    return point, Path(str(record.cdrom["file"])) if record.cdrom else None
 
 
 def start_run(
@@ -176,41 +222,63 @@ def start_run(
 ) -> MachinePaths:
     """Start a throwaway run and return its state folder. Nothing is left if it fails."""
     options = options or RunOptions()
-    paths = run_paths(base, run)
     if running_pid(base) is not None:
         raise LaunchError(f"{machine.name} itself runs and may write to its disk: stop it first")
-    point, cdrom = None, options.cdrom
-    under = base.disk(machine.disk.file) if machine.disk else None
-    if options.ready is not None:
-        point, cdrom = _load_ready(machine, base, options.ready)
-        under = point.disk if machine.disk else None
-    if under is not None and not under.is_file():
-        raise LaunchError(f"{machine.name} has no disk yet ({under}): install it first")
-    try:
-        paths.folder.mkdir(parents=True)
-    except FileExistsError as error:
-        raise LaunchError(f"run {run!r} of {machine.name} exists already") from error
-    machine = dataclasses.replace(machine, vnc_display=options.vnc_display)
-    try:
-        if under is not None and machine.disk is not None:
-            _create_layer(paths.disk(machine.disk.file), under)
-        memory = point.memory if point else None
-        start(machine, paths, cdrom=cdrom, boot_once=options.boot_once, incoming=memory)
-    except BaseException:
-        discard(paths)
-        raise
+    paths = run_paths(base, run)
+    with _locked(base, fcntl.LOCK_SH):
+        # Absolute: the ready point made from this run is used from other folders too.
+        point, cdrom = None, options.cdrom.resolve() if options.cdrom else None
+        under = base.disk(machine.disk.file) if machine.disk else None
+        if options.ready is not None:
+            point, cdrom = _load_ready(machine, base, options.ready)
+            under = point.disk if machine.disk else None
+        if under is not None and not under.is_file():
+            raise LaunchError(f"{machine.name} has no disk yet ({under}): install it first")
+        try:
+            paths.folder.parent.mkdir(exist_ok=True)
+            paths.folder.mkdir(mode=PRIVATE)
+        except FileExistsError as error:
+            raise LaunchError(f"run {run!r} of {machine.name} exists already") from error
+        machine = dataclasses.replace(machine, vnc_display=options.vnc_display)
+        try:
+            _prepare(machine, paths, under, cdrom)
+            memory = point.memory if point else None
+            start(machine, paths, cdrom=cdrom, boot_once=options.boot_once, incoming=memory)
+        except BaseException:
+            _delete(paths)
+            raise
     return paths
 
 
-def discard(paths: MachinePaths) -> bool:
+def _prepare(machine: Machine, paths: MachinePaths, under: Path | None, cdrom: Path | None) -> None:
+    """Create a run's disk layer and record what the run is made of, for ``save_ready``."""
+    disks: list[Path] = []
+    if under is not None and machine.disk is not None:
+        layer = paths.disk(machine.disk.file)
+        _create_layer(layer, under)
+        disks = _disks_under(layer)
+    Record(
+        hardware=_hardware(machine),
+        disks=[_fingerprint(disk) for disk in disks],
+        cdrom=_fingerprint(cdrom) if cdrom else None,
+    ).write(paths.folder / RUN_RECORD)
+
+
+def discard(base: MachinePaths, run: str) -> bool:
     """Stop a run and delete everything it wrote. False if there was no such run."""
-    if paths.folder.parent.name != RUNS:
-        raise LaunchError(f"{paths.folder} is not a throwaway run: not deleting it")
+    paths = run_paths(base, run)
     if not paths.folder.is_dir():
         return False
+    with _locked(base, fcntl.LOCK_EX):
+        if not paths.folder.is_dir():  # another command deleted it meanwhile
+            return False
+        _delete(paths)
+    return True
+
+
+def _delete(paths: MachinePaths) -> None:
     stop(paths)
     shutil.rmtree(paths.folder)
-    return True
 
 
 def _cd_in_drive(vm: Vm) -> str | None:
@@ -222,39 +290,55 @@ def _cd_in_drive(vm: Vm) -> str | None:
 
 
 def save_ready(vm: Vm, base: MachinePaths, tag: str, *, replace: bool = False) -> ReadyPoint:
-    """Turn a run into a ready point. The run ends: its disk becomes the point's layer."""
+    """Turn a run into a ready point. The run ends: its disk becomes the point's layer.
+
+    If it cannot be done, the run goes on and an older point of this name stays.
+    """
     if vm.paths.folder.parent != base.folder / RUNS:
         raise LaunchError("a ready point is made from a throwaway run, not from the base machine")
     point = ready_point(base, tag)
-    if point.folder.exists() and not replace:
-        raise LaunchError(f"ready point {tag!r} exists already")
+    with _locked(base, fcntl.LOCK_EX):
+        if point.folder.exists() and not replace:
+            raise LaunchError(f"ready point {tag!r} exists already")
+        record = Record.read(vm.paths.folder / RUN_RECORD)
+        if str(point.disk) in [disk["file"] for disk in record.disks]:
+            message = f"this run stands on ready point {tag!r}: give the new one another name"
+            raise LaunchError(message)
+        record.check(vm.machine, "its memory fits no disk any more, start a new run")
+        new = ReadyPoint(point.folder.with_name(f".{tag}.new"))
+        layer = _freeze(vm, record, point, new)
+        vm.qmp.close()  # QEMU serves one client, and stop() needs the socket
+        stop(vm.paths)
+        if layer is not None:
+            layer.rename(new.disk)
+        old = point.folder.with_name(f".{tag}.old")
+        shutil.rmtree(old, ignore_errors=True)
+        if point.folder.exists():
+            point.folder.rename(old)
+        new.folder.rename(point.folder)
+        shutil.rmtree(old, ignore_errors=True)
+        _delete(vm.paths)
+    return point
+
+
+def _freeze(vm: Vm, record: Record, point: ReadyPoint, new: ReadyPoint) -> Path | None:
+    """Pause a run and write its memory and record; return its disk layer. It runs on on failure."""
     layer = vm.paths.disk(vm.machine.disk.file) if vm.machine.disk else None
-    disks = _disks_under(layer) if layer else []
-    if point.disk in disks:
-        raise LaunchError(f"this run stands on ready point {tag!r}: give the new one another name")
-    record = {
-        "hardware": _hardware(vm.machine),
-        "cdrom": _cd_in_drive(vm),
-        "disks": [_fingerprint(disk) for disk in disks],
-    }
-    new = ReadyPoint(point.folder.with_name(f".{tag}.new"))
+    cdrom = _cd_in_drive(vm)
     shutil.rmtree(new.folder, ignore_errors=True)
-    new.folder.mkdir(parents=True)
+    new.folder.parent.mkdir(exist_ok=True)
+    new.folder.mkdir(mode=PRIVATE)
     try:
         vm.save_memory(new.memory)
+        # From here on QEMU does not write to the layer, so its size and time are final.
+        top = [{**_fingerprint(layer), "file": str(point.disk)}] if layer else []
+        cd = _fingerprint(Path(cdrom)) if cdrom else None
+        Record(record.hardware, [*top, *record.disks], cd).write(new.record)
     except BaseException:
         shutil.rmtree(new.folder)
+        vm.go_on()
         raise
-    vm.qmp.close()  # QEMU serves one client, and stop() needs the socket
-    stop(vm.paths)
-    if layer is not None:
-        layer.rename(new.disk)
-    new.record.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    if point.folder.exists():
-        shutil.rmtree(point.folder)
-    new.folder.rename(point.folder)
-    discard(vm.paths)
-    return point
+    return layer
 
 
 @contextmanager
@@ -262,9 +346,12 @@ def throwaway(
     machine: Machine, base: MachinePaths, options: RunOptions | None = None
 ) -> Iterator[Vm]:
     """Run a machine on a throwaway layer for the length of a ``with`` block."""
-    paths = start_run(machine, base, f"t{secrets.token_hex(4)}", options)
+    options = options or RunOptions()
+    run = f"t{secrets.token_hex(4)}"
+    paths = start_run(machine, base, run, options)
     try:
-        with connect(machine, paths) as vm:
+        # The base's VNC display is not this run's.
+        with connect(dataclasses.replace(machine, vnc_display=options.vnc_display), paths) as vm:
             yield vm
     finally:
-        discard(paths)
+        discard(base, run)

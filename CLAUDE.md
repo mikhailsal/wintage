@@ -80,6 +80,9 @@ uv run wintage ready win98se@prep desktop [--replace]      # freeze it; the run 
 uv run wintage machines                     # also lists runs and ready points
 uv run wintage down win98se@try1            # stop and delete
 ```
+- A run can be frozen only while its definition, its CD and the disks under it are as they were at
+  its start: after an edit of `machines/<name>.toml`, or `ready --replace` of the point it came
+  from, start a new run.
 - Before `ready`, wait until the desktop is idle: a picture of the Start button, then
   `--stable 5`. Stillness alone is not enough: the boot stands still for over 12 s.
 - The guest's clock goes on from the moment the point was saved, not from the current time
