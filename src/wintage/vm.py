@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
+import shlex
 import tempfile
 import time
-from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -30,8 +31,12 @@ if TYPE_CHECKING:
     from wintage.qemu import MachinePaths
     from wintage.waiting import WaitResult
 
-KEY_HOLD_MS = 40
+# On a loaded host Windows 98 missed 3 of 14 ctrl-esc held for 40 ms, and none held for 100 ms.
+PRESS_HOLD_MS = 100
+TYPE_HOLD_MS = 40
 TYPE_PAUSE_S = 0.03
+SAVE_MEMORY_TIMEOUT = 120.0
+WRITER_TIMEOUT = 10.0  # s for the last piece of the memory to reach the disk
 _HMP_ERROR = re.compile(r"^(Error|error):|Could not|does not", re.MULTILINE)
 
 
@@ -108,12 +113,12 @@ class Vm:
 
     def press(self, combo: str) -> None:
         """Press a key combination such as ``ret`` or ``ctrl-alt-delete``."""
-        self.qmp.execute("send-key", send_key_arguments(parse_combo(combo), KEY_HOLD_MS))
+        self.qmp.execute("send-key", send_key_arguments(parse_combo(combo), PRESS_HOLD_MS))
 
     def type_text(self, text: str) -> None:
         """Type text on the guest's US keyboard, one character at a time."""
         for char in text:
-            self.qmp.execute("send-key", send_key_arguments(keys_for_char(char), KEY_HOLD_MS))
+            self.qmp.execute("send-key", send_key_arguments(keys_for_char(char), TYPE_HOLD_MS))
             time.sleep(TYPE_PAUSE_S)
 
     def wait_for_text(
@@ -138,6 +143,54 @@ class Vm:
         """Return to a saved state."""
         self._hmp_checked(f"loadvm {tag}")
 
+    def save_memory(self, out: Path) -> None:
+        """Pause the machine and write its memory and devices, without the disk, to a file.
+
+        The machine stays paused, so its disk keeps matching the file; if saving fails, it
+        runs on. ``throwaway.save_ready`` keeps the two together.
+        """
+        try:
+            self.qmp.execute("stop")
+            out.unlink(missing_ok=True)
+            self._write_memory(out)
+        except BaseException:  # also Ctrl+C: a machine left paused looks hung
+            self.go_on()
+            raise
+
+    def go_on(self) -> None:
+        """Run on after a memory save that failed or is not wanted, if QEMU is still there.
+
+        The connection is a new one: an interrupted one may still get the answer to an old command.
+        """
+        self.qmp.close()
+        with contextlib.suppress(OSError, QmpError):
+            self.qmp.connect()
+            with contextlib.suppress(QmpError):  # nothing to cancel is no reason to stay paused
+                self.qmp.execute("migrate_cancel")
+            self.qmp.execute("cont")
+
+    def _write_memory(self, out: Path) -> None:
+        # QEMU does not look at how `cat` ended, and a full disk can cut off the last piece.
+        # So the file gets its name only when `cat` has written all of it.
+        part, done = shlex.quote(f"{out}.part"), shlex.quote(str(out))
+        self.qmp.execute("migrate", {"uri": f"exec:cat > {part} && mv {part} {done}"})
+        deadline = time.monotonic() + SAVE_MEMORY_TIMEOUT
+        while (status := self._migration_status()) != "completed":
+            if status in ("failed", "cancelled") or time.monotonic() > deadline:
+                raise QmpError(f"saving the memory to {out}: {status}")
+            time.sleep(0.05)
+        deadline = time.monotonic() + WRITER_TIMEOUT  # `cat` and `mv` may end after QEMU is done
+        while not out.is_file():
+            if time.monotonic() < deadline:
+                time.sleep(0.01)
+                continue
+            Path(f"{out}.part").unlink(missing_ok=True)
+            raise QmpError(f"saving the memory to {out}: not all of it was written (disk full?)")
+
+    def _migration_status(self) -> str:
+        result = self.qmp.execute("query-migrate")
+        return str(result.get("status")) if isinstance(result, dict) else "unknown"
+
 
 def save_png(image: RgbImage, out: Path) -> tuple[int, int]:
     """Write the image as PNG; returns (width, height)."""
@@ -145,7 +198,7 @@ def save_png(image: RgbImage, out: Path) -> tuple[int, int]:
     return image.width, image.height
 
 
-@contextmanager
+@contextlib.contextmanager
 def connect(machine: Machine, paths: MachinePaths, timeout: float = 30.0) -> Iterator[Vm]:
     """Open a QMP connection to a running machine."""
     with QmpClient(paths.qmp_socket, timeout=timeout) as qmp:

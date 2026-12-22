@@ -50,6 +50,11 @@ their own tests.
   stillness; `key` and `type` wait the same way after acting and can save a screenshot, so
   "act, wait, look" is one command. Blinking cursors are ignored. A wait fails fast when the
   machine stops or hangs (the BIOS timer stands still in real mode); `health` reports the same.
+- Throwaway runs: `wintage up win98se@try1` runs the machine on a temporary layer over its disk,
+  and `down` deletes it. `wintage ready` freezes a run (disk layer and memory) into a ready point,
+  and `up name@run --ready TAG` goes on from there: a Windows 98 desktop in about 1-3 s instead
+  of a boot of about a minute. Several runs work side by side. For pytest there is a
+  `wintage_run` fixture (`wintage.pytest_plugin`).
 - A QMP client, a text-screen decoder, PPM-to-PNG and PNG reading, standard library only.
 - A vnc-controller MCP server for Claude Code: copy `.mcp.example.json` to `.mcp.json`
   (gitignored) and set the paths. It looks at 127.0.0.1:5900, which is where the `win98se`
@@ -78,6 +83,9 @@ uv run wintage health bios-only
 uv run wintage text bios-only
 uv run wintage shot bios-only /tmp/menu.png
 uv run wintage down bios-only
+
+uv run wintage up bios-only@try1       # a throwaway run; `down bios-only@try1` deletes it
+uv run wintage down bios-only@try1
 ```
 
 Windows 98 SE: copy `local.example.toml` to `local.toml`, set the path to the CD image, then

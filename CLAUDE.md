@@ -9,12 +9,14 @@ interface.
 ## Layout
 - `src/wintage/`: the library and the `wintage` command (Python 3.11+, standard library only).
   `qmp.py` (QMP client), `qemu.py` (command line, start/stop), `vm.py` (screen, keys, states),
-  `textscreen.py`, `keys.py`, `png.py`, `machine.py` (definitions), `workspace.py`, `cli.py`.
+  `throwaway.py` (runs, ready points), `pytest_plugin.py`, `textscreen.py`, `keys.py`, `png.py`,
+  `machine.py` (definitions), `workspace.py`, `cli.py`.
 - `machines/*.toml`: machine definitions, in git. Every field is validated; unknown ones fail.
 - `local.toml` (gitignored, from `local.example.toml`): paths to installation media, product keys.
 - `.mcp.json` (gitignored, from `.mcp.example.json`): MCP servers with paths on this computer.
 - `media/` (gitignored): the owner's installation media (ISO and the like) on this computer.
-- `var/<machine>/` (gitignored): disk, `qmp.sock`, `qemu.pid`, `lpt1.txt`, `tmp/`.
+- `var/<machine>/` (gitignored): disk, `qmp.sock`, `qemu.pid`, `lpt1.txt`, `tmp/`, `runs/<run>/`,
+  `ready/<tag>/`.
 - `tests/unit/` (no emulator), `tests/integration/` (real QEMU, marker `integration`).
 
 ## Rules
@@ -23,8 +25,9 @@ interface.
   Downloading anything needs the owner's permission (say the file, its source and its size).
   The repository is public. `tools/quality/check_leaks.py` refuses media extensions, binary
   files and anything shaped like a product key, in files and in the whole history.
-- **Never change a base machine from a test.** Tests run on throwaway layers (see TODOS.md);
-  until those exist, a test that needs Windows 98 runs only on a machine the owner names.
+- **Never change a base machine from a test.** Tests run on throwaway runs (`name@run`,
+  the `wintage_run` fixture). Starting a base machine (`up win98se`) writes to its disk and
+  makes its ready points unusable: do it only when the owner asks.
 - Never print secrets. A Windows product key lives in `local.toml` only, never in git or chat.
 - QEMU runs daemonized. Stop machines you started (`wintage down <name>`) before you answer.
 - Port 5900 (VNC display 0) belongs to `win98se`; the vnc-controller MCP looks there.
@@ -69,6 +72,22 @@ uv run wintage health win98se               # running, hung or stopped?
 uv run wintage save win98se tag; uv run wintage load win98se tag
 uv run wintage down win98se
 ```
+Throwaway runs: use these for tests and experiments. Every command above takes `name@run`.
+```sh
+uv run wintage up win98se@try1 --ready desktop [--vnc 7]   # goes on from a ready point
+uv run wintage up win98se@prep              # or boot on a throwaway layer
+uv run wintage ready win98se@prep desktop [--replace]      # freeze it; the run ends
+uv run wintage machines                     # also lists runs and ready points
+uv run wintage down win98se@try1            # stop and delete
+```
+- A run can be frozen only while its definition, its CD and the disks under it are as they were at
+  its start: after an edit of `machines/<name>.toml`, or `ready --replace` of the point it came
+  from, start a new run.
+- Before `ready`, wait until the desktop is idle: a picture of the Start button, then
+  `--stable 5`. Stillness alone is not enough: the boot stands still for over 12 s.
+- The guest's clock goes on from the moment the point was saved, not from the current time
+  (matters for cookies, certificates and file dates).
+- `--change` on a Windows desktop also sees the taskbar clock: add `--region`, or use `--image`.
 Waiting (`wait`, and `key`/`type` with the same options):
 - Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys),
   `--stable S` (nothing moves for S seconds: a dialog has finished drawing), `--image PNG`

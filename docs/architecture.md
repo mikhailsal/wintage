@@ -31,8 +31,17 @@
   - health (`health.py`): run state, CPU mode from `info registers`, the BIOS tick count at
     0x46C; a count standing still in real mode means interrupts no longer arrive (a hang);
   - saved states: HMP `savevm`/`loadvm` inside the qcow2 disk.
-- **Interfaces**: the `wintage` command (`cli.py`) now. Next come the MCP server and pytest
-  fixtures for consumers.
+- **Throwaway runs** (`throwaway.py`): `var/<name>/runs/<run>/` holds a machine whose disk is a
+  qcow2 overlay, so the base disk is only read. A ready point, `var/<name>/ready/<tag>/`, is a
+  frozen run: its disk layer, its memory (QMP `migrate` to a file, read back with `-incoming`)
+  and `ready.json`: the hardware, the QEMU version, and size and time of the CD, of the layer and
+  of every disk underneath. A run keeps the same record (`run.json`) from its start. If any of
+  these has changed, both the start from a point and the freezing of a run are refused, because
+  old memory over a changed disk would corrupt the guest's file system without a word. A lock
+  (`var/<name>/throwaway.lock`) keeps starts, `ready` and `down` of one machine from getting into
+  each other's way. If `ready` fails before the machine is switched off, the run goes on.
+- **Interfaces**: the `wintage` command (`cli.py`, `cli_wait.py`, `cli_runs.py`) and a pytest
+  plugin (`pytest_plugin.py`: the `wintage_run` fixture). Next comes the MCP server.
 
 ## Decisions
 
@@ -48,12 +57,13 @@
 - **Software CPU (TCG).** Windows 9x often breaks under KVM, and the host may have no KVM. TCG
   is slower but behaves the same everywhere, including CI.
 
+- **Memory in a file, not `savevm`, for ready points.** `savevm` keeps the state inside the
+  qcow2 disk that made it, and an overlay cannot load it from the disk underneath.
+
 ## Planned pieces (details in TODOS.md)
 
 - **MCP server** (`wintage mcp`): every tool takes a machine name; a screenshot comes back as an
   image and a text screen as text, one call each. It replaces the vnc-controller for QEMU.
-- **Throwaway runs**: a qcow2 overlay over the base disk plus a saved memory state (QEMU
-  migration to a file), so tests start in seconds from a ready desktop and never change the base.
 - **Retro web proxy**: an HTTP proxy for old browsers. It maps public host names to local test
   servers, injects a `window.onerror` reporter into every page (script errors come back as
   text), logs requests and cookies, and can serve HTTPS-only sites to browsers that only speak

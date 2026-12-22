@@ -44,17 +44,41 @@ P4 someday.
 **Priority:** P1
 **Depends on:** None
 
-### Throwaway runs
+### Clean up runs left by a killed test session
 
-**What:** Start a machine from its base on a temporary qcow2 overlay plus a saved memory state, and throw both away afterwards.
+**What:** `wintage prune`: stop and delete the runs whose owner is gone (a test session killed by SIGKILL, an out-of-memory kill or a CI timeout).
 
-**Why:** Tests must never change a base machine, and booting Windows 98 for every test is slow.
+**Why:** QEMU is a daemon, so it outlives a killed pytest, and nothing deletes the `runs/t<hex>/` folder. Each one holds memory and disk space until someone runs `wintage down` on it.
 
-**Context:** `qemu-img create -b base.qcow2 -F qcow2 overlay.qcow2`; memory state through QMP `migrate` to `exec:cat > state` and `-incoming`. `savevm` stores states inside the disk, which an overlay cannot share. Add a pytest fixture (`wintage.pytest_plugin`) so consumer projects get a ready machine in one line.
+**Context:** `wintage machines` lists such runs. `throwaway()` in `src/wintage/throwaway.py` could write its own pid and start time to `run.json`; `prune` would delete the runs of dead owners and leave the ones started by `wintage up`, which have none. Found by two reviewers of PR #3.
 
-**Effort:** M
-**Priority:** P1
-**Depends on:** None (testable on `bios-only`)
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### `ready` on a run that is still starting
+
+**What:** Let `wintage ready name@run` wait until `up` of the same run has returned.
+
+**Why:** `up` holds the shared lock and waits for QEMU's one monitor connection; `ready` in that moment holds the connection and waits for the lock. After a timeout `up` fails and the run is deleted, so nothing is lost but the start.
+
+**Context:** `cmd_ready` in `src/wintage/cli_runs.py` connects before `save_ready` takes the lock. The connection should be opened under the lock. It needs two commands on one run within the 1-3 s of its start. Found by the Codex review of PR #3.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
+### Keys typed on a loaded host
+
+**What:** Measure how often `type` loses or changes characters on a loaded host, and lengthen the hold if it does.
+
+**Why:** `press` held keys for 40 ms, and Windows 98 missed 3 of 14 ctrl-esc on a loaded host. It holds them for 100 ms now; `type` still uses 40 ms, and a shifted character could suffer the same way.
+
+**Context:** `TYPE_HOLD_MS` and `TYPE_PAUSE_S` in `src/wintage/vm.py`. Type a long line with capitals into Notepad or a DOS box in several throwaway runs at once and compare the result.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
 
 ### Absolute mouse in Windows 98 and DOS
 
@@ -221,6 +245,20 @@ P4 someday.
 **Depends on:** None
 
 ## Completed
+
+### Throwaway runs
+
+**What:** Start a machine from its base on a temporary qcow2 overlay plus a saved memory state, and throw both away afterwards.
+
+**Why:** Tests must never change a base machine, and booting Windows 98 for every test is slow.
+
+**Context:** `qemu-img create -b base.qcow2 -F qcow2 overlay.qcow2`; memory state through QMP `migrate` to `exec:cat > state` and `-incoming`. `savevm` stores states inside the disk, which an overlay cannot share. Add a pytest fixture (`wintage.pytest_plugin`) so consumer projects get a ready machine in one line.
+
+**Effort:** M
+**Priority:** P1
+**Depends on:** None (testable on `bios-only`)
+
+**Completed:** 2026-12-22 (`throwaway.py`, `name@run`, `wintage ready`, the `wintage_run` fixture)
 
 ### First push to GitHub
 

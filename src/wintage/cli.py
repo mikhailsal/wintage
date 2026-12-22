@@ -14,6 +14,11 @@ wintage health win98se               # running? hung? (BIOS timer, CPU mode, scr
 wintage save win98se installed       # whole machine state, inside its disk
 wintage load win98se installed
 wintage down win98se
+
+wintage up win98se@try1              # a throwaway run: a layer over the disk, which stays as is
+wintage ready win98se@try1 desktop   # freeze the run: a point to start other runs from
+wintage up win98se@try2 --ready desktop                    # goes on from there, no boot
+wintage down win98se@try2            # stop the run and delete what it wrote
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from wintage.cli_runs import add_ready_command, print_runs, resolve, up_run
 from wintage.cli_wait import (
     EXIT_MACHINE,
     EXIT_TIMEOUT,
@@ -37,6 +43,7 @@ from wintage.cli_wait import (
 from wintage.machine import DefinitionError, machine_names
 from wintage.qemu import LaunchError, running_pid, start, stop
 from wintage.qmp import QmpError
+from wintage.throwaway import discard
 from wintage.vm import Vm, connect
 from wintage.waiting import MachineStateError, WaitTimeoutError
 from wintage.workspace import Workspace, default_root
@@ -45,8 +52,7 @@ Handler = Callable[[Workspace, argparse.Namespace], int]
 
 
 def _with_vm(workspace: Workspace, name: str, action: Callable[[Vm], int]) -> int:
-    machine = workspace.machine(name)
-    paths = workspace.paths(machine)
+    machine, paths, _run = resolve(workspace, name)
     if running_pid(paths) is None:
         print(f"{name} is not running (wintage up {name})", file=sys.stderr)
         return 1
@@ -55,19 +61,24 @@ def _with_vm(workspace: Workspace, name: str, action: Callable[[Vm], int]) -> in
 
 
 def cmd_machines(workspace: Workspace, _args: argparse.Namespace) -> int:
-    """List the machine definitions and whether each runs."""
+    """List the machine definitions, whether each runs, its runs and ready points."""
     for name in machine_names(workspace.machines_dir):
         machine = workspace.machine(name)
         state = "running" if running_pid(workspace.paths(machine)) else "stopped"
         print(f"{name:16} {state:8} {machine.description}")
+        print_runs(name, workspace.paths(machine))
     return 0
 
 
 def cmd_up(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Start a machine."""
-    machine = workspace.machine(args.machine)
+    """Start a machine, or a throwaway run of it (``name@run``)."""
+    machine, paths, run = resolve(workspace, args.machine)
+    if run is not None:
+        return up_run(workspace, machine, run, args)
+    if args.ready is not None or args.vnc is not None:
+        raise UsageError(f"--ready and --vnc are for throwaway runs: {machine.name}@some-name")
     cdrom = Path(args.cdrom) if args.cdrom else workspace.cdrom(machine)
-    pid = start(machine, workspace.paths(machine), cdrom=cdrom, boot_once=args.boot_once)
+    pid = start(machine, paths, cdrom=cdrom, boot_once=args.boot_once)
     vnc = machine.vnc_display
     where = f", VNC on 127.0.0.1:{5900 + vnc}" if vnc is not None else ""
     print(f"{machine.name} runs (pid {pid}{where})")
@@ -75,9 +86,13 @@ def cmd_up(workspace: Workspace, args: argparse.Namespace) -> int:
 
 
 def cmd_down(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Power a machine off."""
-    machine = workspace.machine(args.machine)
-    print("stopped" if stop(workspace.paths(machine)) else "was not running")
+    """Power a machine off; a throwaway run is deleted as well."""
+    machine, paths, run = resolve(workspace, args.machine)
+    if run is not None:
+        deleted = discard(workspace.paths(machine), run)
+        print("stopped and deleted" if deleted else "no such run")
+    else:
+        print("stopped" if stop(paths) else "was not running")
     return 0
 
 
@@ -198,6 +213,8 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("machine")
     up.add_argument("--cdrom", help="ISO to insert instead of the definition's media")
     up.add_argument("--boot-once", help="boot this drive letter once (d = CD)")
+    up.add_argument("--ready", metavar="TAG", help="go on from a ready point (name@run only)")
+    up.add_argument("--vnc", type=int, metavar="N", help="VNC display of the run (default: none)")
     up.set_defaults(handler=cmd_up)
     shot = sub.add_parser("shot", help="save a PNG screenshot")
     shot.add_argument("machine")
@@ -209,6 +226,7 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--seconds", type=float, default=2.0, help="how long to watch")
     check.set_defaults(handler=cmd_health)
     _add_input_commands(sub)
+    add_ready_command(sub)
     return parser
 
 
