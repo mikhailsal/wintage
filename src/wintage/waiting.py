@@ -42,11 +42,11 @@ BLINK_PERSIST_S = 1.0  # a cursor-sized change must last this long to count (a b
 class WaitTimeoutError(TimeoutError):
     """The screen did not do what we waited for in time."""
 
-    def __init__(self, message: str, frame: RgbImage | None, screen: AnyScreen | None) -> None:
-        """Keep the last frame and text screen for the caller to show."""
-        super().__init__(message)
+    def __init__(self, reason: str, seen: str, frame: RgbImage | None) -> None:
+        """Say what did not come and what the screen shows; keep the last frame."""
+        super().__init__(f"{reason}; {seen}")
+        self.reason = reason
         self.frame = frame
-        self.screen = screen
 
 
 class MachineStateError(RuntimeError):
@@ -188,11 +188,11 @@ class _Run:
 
     def pause_or_fail(self) -> None:
         """Sleep one interval, or raise the timeout if the time is up."""
-        if self.now() >= self.deadline:
-            wanted = self.spec.describe()
-            message = f"{wanted}: not seen in {self.spec.timeout:g} s; {self.seen()}"
-            raise WaitTimeoutError(message, self.frame, self.screen)
-        self.sleep(self.spec.interval)
+        left = self.deadline - self.now()
+        if left <= 0:
+            reason = f"{self.spec.describe()}: not seen in {self.spec.timeout:g} s"
+            raise WaitTimeoutError(reason, self.seen(), self.frame)
+        self.sleep(min(self.spec.interval, left))
 
 
 def _condition_met(run: _Run, reference: RgbImage | None) -> tuple[bool, tuple[int, int] | None]:

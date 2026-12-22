@@ -7,7 +7,7 @@ import re
 import shlex
 import tempfile
 import time
-from functools import cached_property
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,7 +15,7 @@ from wintage.fontfiles import FontsMissingError
 from wintage.fonts import load_fonts
 from wintage.health import BIOS_TICKS, Probe, parse_registers
 from wintage.image import Region, crop
-from wintage.keys import keys_for_char, parse_combo, send_key_arguments
+from wintage.keys import BIOS_SHIFT_FLAGS, key_events, keys_for_char, parse_combo, seen_down
 from wintage.png import RgbImage, encode_png, parse_ppm
 from wintage.qmp import QmpClient, QmpClosedError, QmpError
 from wintage.reading import Reader
@@ -29,20 +29,42 @@ from wintage.textscreen import (
 from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError, wait
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from wintage.machine import Machine
     from wintage.qemu import MachinePaths
     from wintage.screentext import ScreenText
     from wintage.waiting import AnyScreen, WaitResult
 
-# On a loaded host Windows 98 missed 3 of 14 ctrl-esc held for 40 ms, and none held for 100 ms.
-PRESS_HOLD_MS = 100
-TYPE_HOLD_MS = 40
-TYPE_PAUSE_S = 0.03
+    Sleep = Callable[[float], None]
+
+PRESS_HOLD_S = 0.1
+PRESS_PAUSE_S = 0.04
+# Windows 98 looks whether ctrl is still down when it gets round to esc, and on a busy host that
+# is late: right after a ready point, 7 of 8 ctrl-esc were lost when released as soon as the guest
+# had seen ctrl, 1 of 8 when 0.25 s later, 0 of 17 when 0.5 s later. A single key is not lost.
+COMBO_HOLD_S = 0.6
+COMBO_SEEN_S = 2.0  # wait no longer than this for the guest to see the keys
+TYPE_HOLD_S = 0.04
 SAVE_MEMORY_TIMEOUT = 120.0
 WRITER_TIMEOUT = 10.0  # s for the last piece of the memory to reach the disk
+_STATE_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")  # it goes into a command line
 _HMP_ERROR = re.compile(r"^(Error|error):|Could not|does not", re.MULTILINE)
+
+
+@contextlib.contextmanager
+def telling_loss() -> Iterator[None]:
+    """Turn a connection that broke or went silent into a MachineStateError."""
+    try:
+        yield
+    except (QmpClosedError, ConnectionError) as error:
+        message = f"the machine stopped: QEMU exited ({error})"
+        raise MachineStateError(message) from error
+    except WaitTimeoutError:
+        raise  # the wait's own timeout: the screen never showed what it waited for
+    except TimeoutError as error:  # a QMP read timed out
+        message = f"the machine is hung: QEMU does not answer ({error})"
+        raise MachineStateError(message) from error
 
 
 class Vm:
@@ -100,12 +122,14 @@ class Vm:
 
     @cached_property
     def _reader(self) -> Reader:
-        fonts = load_fonts(self.paths.fonts, self.machine.codepage)
-        if not fonts:
+        folder = self.paths.fonts
+        stamp = folder.stat().st_mtime_ns if folder.is_dir() else 0
+        reader = _reader_for(folder, self.machine.codepage, stamp)
+        if not reader.fonts:
             name = self.machine.name
             message = f"a graphics mode, and no fonts to read it with: run `wintage fonts {name}`"
             raise FontsMissingError(message)
-        return Reader(fonts)
+        return reader
 
     def frame(self) -> RgbImage:
         """Return the screen's pixels, as QEMU's display shows them."""
@@ -127,28 +151,76 @@ class Vm:
         registers = parse_registers(self.qmp.hmp("info registers"))
         return Probe(time.monotonic(), status, ticks, registers)
 
-    def wait(self, spec: WaitSpec, reference: RgbImage | None = None) -> WaitResult:
-        """Wait as the spec says (see :mod:`wintage.waiting`)."""
-        try:
-            return wait(self, spec, reference)
-        except (QmpClosedError, ConnectionError) as error:
-            message = f"the machine stopped: QEMU exited ({error})"
-            raise MachineStateError(message) from error
-        except WaitTimeoutError:
-            raise  # the wait's own timeout: the screen never showed what it waited for
-        except TimeoutError as error:  # a QMP read timed out
-            message = f"the machine is hung: QEMU does not answer ({error})"
-            raise MachineStateError(message) from error
+    def wait(
+        self,
+        spec: WaitSpec,
+        reference: RgbImage | None = None,
+        sleep: Sleep = time.sleep,
+    ) -> WaitResult:
+        """Wait as the spec says (see :mod:`wintage.waiting`); ``sleep`` may raise to end it."""
+        with telling_loss():
+            return wait(self, spec, reference, sleep=sleep)
 
-    def press(self, combo: str) -> None:
-        """Press a key combination such as ``ret`` or ``ctrl-alt-delete``."""
-        self.qmp.execute("send-key", send_key_arguments(parse_combo(combo), PRESS_HOLD_MS))
+    def press(self, combo: str, sleep: Sleep | None = None) -> None:
+        """Press a key combination such as ``ret`` or ``ctrl-alt-delete`` and release it.
 
-    def type_text(self, text: str) -> None:
+        ``sleep`` may raise to end it, here and in :meth:`type_text`: the keys go up first. It is
+        called before a key goes down too, with 0.
+        """
+        sleep = sleep or time.sleep
+        keys = parse_combo(combo)
+        sleep(0)
+        with self._held(keys):
+            if len(keys) > 1:
+                self._wait_seen(keys, sleep)
+            sleep(PRESS_HOLD_S if len(keys) == 1 else COMBO_HOLD_S)
+        sleep(PRESS_PAUSE_S)
+
+    def type_text(self, text: str, sleep: Sleep | None = None) -> None:
         """Type text on the guest's US keyboard, one character at a time."""
-        for char in text:
-            self.qmp.execute("send-key", send_key_arguments(keys_for_char(char), TYPE_HOLD_MS))
-            time.sleep(TYPE_PAUSE_S)
+        sleep = sleep or time.sleep
+        strokes = [keys_for_char(char) for char in text]  # all of it, or nothing
+        for keys in strokes:
+            sleep(0)
+            with self._held(keys):
+                sleep(TYPE_HOLD_S)
+            # The keyboard's buffer holds 16 bytes: a shifted character gets twice the time.
+            sleep(TYPE_HOLD_S * (2 * len(keys) - 1))
+
+    @contextlib.contextmanager
+    def _held(self, keys: tuple[str, ...]) -> Iterator[None]:
+        """Keep keys down together.
+
+        Not QMP's ``send-key``: it waits after every key of a combination, going down and up.
+        """
+        up = key_events(keys[::-1], down=False)
+        try:
+            self.qmp.execute("input-send-event", key_events(keys, down=True))
+            yield
+            self.qmp.execute("input-send-event", up)
+        except BaseException:  # a key left down would spoil everything typed later
+            self._release(up)
+            raise
+
+    def _release(self, up: dict[str, object]) -> None:
+        """Let keys go after a failure, as well as it can be done."""
+        if not self.qmp.unanswered:
+            with contextlib.suppress(OSError, QmpError):
+                self.qmp.execute("input-send-event", up)
+                return
+        # The connection is lost, or an answer may still be on its way: begin anew.
+        with contextlib.suppress(OSError, QmpError):
+            self.qmp.close()
+            self.qmp.connect()
+            self.qmp.execute("input-send-event", up)
+
+    def _wait_seen(self, keys: tuple[str, ...], sleep: Sleep) -> None:
+        """Wait until the guest knows that shift, ctrl and alt are down, if it ever tells."""
+        deadline = time.monotonic() + COMBO_SEEN_S
+        while time.monotonic() < deadline:
+            if seen_down(keys, self.read_memory(BIOS_SHIFT_FLAGS, 1)[0]):
+                return
+            sleep(0.02)
 
     def wait_for_text(
         self, pattern: str, timeout: float = 60.0, interval: float = 0.5
@@ -166,11 +238,11 @@ class Vm:
 
     def save_state(self, tag: str) -> None:
         """Save the whole machine (memory and disk) inside its qcow2 disk under a name."""
-        self._hmp_checked(f"savevm {tag}")
+        self._hmp_checked(f"savevm {_checked_tag(tag)}")
 
     def load_state(self, tag: str) -> None:
         """Return to a saved state."""
-        self._hmp_checked(f"loadvm {tag}")
+        self._hmp_checked(f"loadvm {_checked_tag(tag)}")
 
     def save_memory(self, out: Path) -> None:
         """Pause the machine and write its memory and devices, without the disk, to a file.
@@ -219,6 +291,18 @@ class Vm:
     def _migration_status(self) -> str:
         result = self.qmp.execute("query-migrate")
         return str(result.get("status")) if isinstance(result, dict) else "unknown"
+
+
+@lru_cache(maxsize=4)
+def _reader_for(folder: Path, codepage: str, _stamp: int) -> Reader:
+    """Keep the readers: one takes a second to make. The stamp tells new fonts from old ones."""
+    return Reader(load_fonts(folder, codepage))
+
+
+def _checked_tag(tag: str) -> str:
+    if not _STATE_TAG.match(tag):
+        raise ValueError(f"bad name of a saved state {tag!r}: letters, digits, dashes, dots")
+    return tag
 
 
 def save_png(image: RgbImage, out: Path) -> tuple[int, int]:

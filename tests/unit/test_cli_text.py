@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -12,7 +13,6 @@ from letters import Canvas, fnt, fon, make_font
 
 from wintage import cli
 from wintage.cli_text import print_places, print_text
-from wintage.cli_wait import UsageError
 from wintage.fontfiles import (
     FontsMissingError,
     _partition_offset,
@@ -24,9 +24,10 @@ from wintage.health import Probe, parse_registers
 from wintage.machine import Disk, load_machine
 from wintage.png import RgbImage
 from wintage.qemu import LaunchError, MachinePaths, machine_paths
+from wintage.targets import UsageError
 from wintage.textscreen import TextScreen, VideoState
 from wintage.throwaway import run_paths
-from wintage.vm import Vm
+from wintage.vm import Vm, _reader_for
 from wintage.waiting import WaitSpec, WaitTimeoutError
 
 if TYPE_CHECKING:
@@ -87,6 +88,26 @@ def test_a_picture_is_read_again_only_when_it_changes(paths: MachinePaths) -> No
     assert vm.read_screen() is first
     vm.canvas.write((5, 20), "ЖАРКО", FONT)
     assert vm.read_screen().text() == "ДОСКА\nЖАРКО"
+
+
+# Value: protects=a long-lived server reads with new fonts once `wintage fonts` replaced them
+# Value: fails_when=the stamp is dropped from the cache's key, or every connection reads the
+#   fonts anew (a second each)
+# Value: why_new=the other tests use one connection; seam=none; no_claim=a real font folder
+def test_fonts_are_kept_between_connections_until_they_change(paths: MachinePaths) -> None:
+    def places() -> int:
+        vm = DesktopVm(paths)
+        vm.canvas.write((5, 3), "ДОСКА", FONT)
+        return len(vm.read_screen().text())
+
+    before = _reader_for.cache_info()
+    assert (places(), places()) == (5, 5)
+    after = _reader_for.cache_info()
+    assert (after.misses - before.misses, after.hits - before.hits) == (1, 1)
+    (paths.fonts / "test.fon").unlink()
+    os.utime(paths.fonts, ns=(1, 1))
+    with pytest.raises(FontsMissingError):
+        places()
 
 
 def test_a_text_mode_needs_no_fonts_and_has_no_places(tmp_path: Path) -> None:

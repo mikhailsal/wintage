@@ -6,8 +6,9 @@ import re
 import sys
 from typing import TYPE_CHECKING
 
-from wintage.cli_wait import UsageError, print_screen
+from wintage.cli_wait import print_screen
 from wintage.fontfiles import fetch_fonts
+from wintage.targets import UsageError
 from wintage.textscreen import TextScreen
 
 if TYPE_CHECKING:

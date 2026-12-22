@@ -1,0 +1,205 @@
+"""Pressing and typing: what QEMU is told, and how long the keys stay down."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+import pytest
+
+from wintage.machine import parse_machine
+from wintage.qemu import machine_paths
+from wintage.vm import COMBO_HOLD_S, COMBO_SEEN_S, PRESS_HOLD_S, TYPE_HOLD_S, Vm
+
+if TYPE_CHECKING:
+    from wintage.qmp import QmpClient
+
+
+class Keyboard:
+    """Records key events and the time between them; refuses unknown keys, as QEMU does."""
+
+    def __init__(self) -> None:
+        self.log: list[str | float] = []
+        self.interrupt = False
+        self.breaks: BaseException | None = None  # instead of the answer to the first event
+        self.connections = 1
+        self.unanswered = False
+        self.blind = False
+        self.closed = 0
+        self.looks = 0
+        self.now = 0.0
+
+    def execute(self, command: str, arguments: dict[str, list[dict[str, object]]]) -> object:
+        if command == "pmemsave":
+            return self.save_flags(cast("dict[str, object]", arguments))
+        assert command == "input-send-event"
+        for event in arguments["events"]:
+            data = cast("dict[str, dict[str, str]]", event["data"])
+            self.log.append(("+" if data["down"] else "-") + data["key"]["data"])
+        if self.breaks is not None:
+            error, self.breaks = self.breaks, None
+            self.unanswered = True
+            raise error
+        return {}
+
+    def close(self) -> None:
+        self.connections -= 1
+        self.closed += 1
+
+    def connect(self) -> None:
+        self.connections += 1
+
+    def save_flags(self, arguments: dict[str, object]) -> object:
+        """The guest sees the keys at the third look, or never."""
+        assert (arguments["val"], arguments["size"]) == (0x417, 1)
+        self.looks += 1
+        seen = self.looks >= 3 and not self.blind
+        Path(str(arguments["filename"])).write_bytes(bytes([0b1100 if seen else 0]))
+        return {}
+
+    def sleep(self, seconds: float) -> None:
+        if seconds == 0:  # only asks whether to go on
+            return
+        self.log.append(round(seconds, 3))
+        self.now += seconds
+        if self.interrupt:
+            raise KeyboardInterrupt
+
+
+@pytest.fixture
+def keyboard(monkeypatch: pytest.MonkeyPatch) -> Keyboard:
+    keyboard = Keyboard()
+    monkeypatch.setattr("wintage.vm.time.sleep", keyboard.sleep)
+    monkeypatch.setattr("wintage.vm.time.monotonic", lambda: keyboard.now)
+    return keyboard
+
+
+@pytest.fixture
+def vm(keyboard: Keyboard, tmp_path: Path) -> Vm:
+    machine = parse_machine("m", {"qemu": {"memory_mb": 16}})
+    return Vm(machine, machine_paths(tmp_path, "m"), cast("QmpClient", keyboard))
+
+
+def test_a_combination_is_held_until_the_guest_has_seen_it(vm: Vm, keyboard: Keyboard) -> None:
+    vm.press("ctrl-esc")
+    looks = [0.02, 0.02]
+    assert keyboard.log[:-1] == ["+ctrl", "+esc", *looks, COMBO_HOLD_S, "-esc", "-ctrl"]
+
+
+def test_a_guest_that_keeps_no_flags_gets_the_keys_too(vm: Vm, keyboard: Keyboard) -> None:
+    keyboard.blind = True
+    vm.press("ctrl-esc")
+    assert keyboard.log[-4:-1] == [COMBO_HOLD_S, "-esc", "-ctrl"]
+    assert COMBO_SEEN_S <= keyboard.now < COMBO_SEEN_S + 1
+
+
+def test_a_single_key_is_short(vm: Vm, keyboard: Keyboard) -> None:
+    vm.press("ret")
+    assert keyboard.log[:-1] == ["+ret", PRESS_HOLD_S, "-ret"]
+
+
+def test_typing_gives_a_shifted_character_twice_the_time(vm: Vm, keyboard: Keyboard) -> None:
+    vm.type_text("aB")
+    hold = TYPE_HOLD_S
+    plain = ["+a", hold, "-a", hold]
+    assert keyboard.log == [*plain, "+shift", "+b", hold, "-b", "-shift", 3 * hold]
+
+
+def test_nothing_is_typed_if_a_character_has_no_key(vm: Vm, keyboard: Keyboard) -> None:
+    with pytest.raises(ValueError, match="no key"):
+        vm.type_text("abж")
+    assert keyboard.log == []
+
+
+def test_an_unknown_key_leaves_nothing_down(vm: Vm, keyboard: Keyboard) -> None:
+    with pytest.raises(ValueError, match="no key 'nokey' in 'ctrl-nokey'"):
+        vm.press("ctrl-nokey")
+    assert keyboard.log == []
+
+
+def test_an_interrupted_press_releases_the_keys(vm: Vm, keyboard: Keyboard) -> None:
+    keyboard.interrupt = True
+    with pytest.raises(KeyboardInterrupt):
+        vm.press("alt-f4")
+    assert keyboard.log == ["+alt", "+f4", 0.02, "-f4", "-alt"]
+    assert keyboard.closed == 0  # a connection given up may go to somebody else
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt(), TimeoutError("silent")])
+def test_keys_whose_answer_did_not_come_go_up_on_a_new_connection(
+    vm: Vm, keyboard: Keyboard, error: BaseException
+) -> None:
+    keyboard.breaks = error
+    with pytest.raises(type(error)):
+        vm.press("alt-f4")
+    assert keyboard.log == ["+alt", "+f4", "-f4", "-alt"]
+    assert keyboard.connections == 1
+
+
+def test_keys_that_could_not_be_released_are_released_again(vm: Vm, keyboard: Keyboard) -> None:
+    def sleep(seconds: float) -> None:
+        if seconds == PRESS_HOLD_S:
+            keyboard.breaks = TimeoutError("silent")
+
+    with pytest.raises(TimeoutError):
+        vm.press("ret", sleep)
+    assert keyboard.log == ["+ret", "-ret", "-ret"]
+    assert (keyboard.closed, keyboard.connections) == (1, 1)
+
+
+def test_keys_go_up_though_the_connection_was_lost_while_they_were_held(
+    vm: Vm, keyboard: Keyboard
+) -> None:
+    def sleep(seconds: float) -> None:
+        if seconds == PRESS_HOLD_S:
+            keyboard.breaks = BrokenPipeError()
+            raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        vm.press("ret", sleep)
+    assert keyboard.log == ["+ret", "-ret", "-ret"]  # the first one was lost
+    assert (keyboard.closed, keyboard.connections) == (1, 1)
+
+
+def test_typing_can_be_given_up_between_two_characters(vm: Vm, keyboard: Keyboard) -> None:
+    pauses: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        pauses.append(seconds)
+        if len(pauses) == 5:  # the second character is down
+            raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        vm.type_text("abc", sleep)
+    assert keyboard.log == ["+a", "-a", "+b", "-b"]
+
+
+@pytest.mark.parametrize("tag", ["", "-x", "a b", "a\nquit", "a;b"])
+def test_a_state_has_a_plain_name(vm: Vm, tag: str) -> None:
+    for do in (vm.save_state, vm.load_state):
+        with pytest.raises(ValueError, match="bad name of a saved state"):
+            do(tag)
+
+
+def test_input_given_up_before_it_begins_presses_nothing(vm: Vm, keyboard: Keyboard) -> None:
+    def sleep(_seconds: float) -> None:
+        raise InterruptedError
+
+    for do in (vm.press, vm.type_text):
+        with pytest.raises(InterruptedError):
+            do("a", sleep)
+    assert keyboard.log == []
+
+
+def test_a_machine_silent_after_the_keys_went_down_is_told_as_that(
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def silent(_arguments: object) -> object:
+        keyboard.unanswered = True
+        raise TimeoutError("silent")
+
+    monkeypatch.setattr(keyboard, "save_flags", silent)
+    monkeypatch.setattr(keyboard, "connect", lambda: silent(None))
+    with pytest.raises(TimeoutError, match="silent"):
+        vm.press("alt-f4")
+    assert keyboard.connections == 0

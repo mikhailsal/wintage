@@ -63,9 +63,11 @@ their own tests.
   of a boot of about a minute. Several runs work side by side. For pytest there is a
   `wintage_run` fixture (`wintage.pytest_plugin`).
 - A QMP client, a text-screen decoder, PPM-to-PNG and PNG reading, standard library only.
-- A vnc-controller MCP server for Claude Code: copy `.mcp.example.json` to `.mcp.json`
-  (gitignored) and set the paths. It looks at 127.0.0.1:5900, which is where the `win98se`
-  machine shows its screen.
+- An MCP server for AI agents, `wintage mcp`: copy `.mcp.example.json` to `.mcp.json`
+  (gitignored) and set the paths. Its tool `act` types, presses keys, waits for a text, a picture,
+  a change or stillness, and returns the screen as text or as an image, all in one call.
+  `look`, `health`, `machines`, `up`, `down`, `ready`, `save` and `load` do the rest. It reaches
+  every machine and run; the vnc-controller in the same file is for VMware machines.
 - Quality gates: ruff (all rules), mypy --strict, shellcheck, size limits, a leak check
   (installation media, binaries and product keys never reach git), unit tests. The pre-push
   hook and CI run the same script; a pre-commit hook runs the leak check. Emulator tests on

@@ -64,13 +64,43 @@ _SHIFTED = {
     "?": "slash",
 }
 
+# QEMU's names (QKeyCode) for the keys of a PC keyboard.
+KEYS = frozenset(
+    [
+        *"abcdefghijklmnopqrstuvwxyz0123456789",
+        *(f"f{number}" for number in range(1, 13)),
+        *(f"kp_{digit}" for digit in range(10)),
+        *_PLAIN.values(),
+        *("kp_add", "kp_subtract", "kp_multiply", "kp_divide", "kp_decimal", "kp_enter"),
+        *("shift", "shift_r", "ctrl", "ctrl_r", "alt", "alt_r", "meta_l", "meta_r", "menu"),
+        *("esc", "backspace", "insert", "delete", "home", "end", "pgup", "pgdn"),
+        *("up", "down", "left", "right", "caps_lock", "num_lock", "scroll_lock"),
+        *("print", "sysrq", "pause", "less"),
+    ]
+)
+
+BIOS_SHIFT_FLAGS = 0x417  # a byte the BIOS, DOS and Windows 9x keep: which of these keys are down
+_SHIFT_FLAGS = {
+    "shift": 0b0011,  # the right one, the left one
+    "shift_r": 0b0011,
+    "ctrl": 0b0100,
+    "ctrl_r": 0b0100,
+    "alt": 0b1000,
+    "alt_r": 0b1000,
+}
+
 
 def parse_combo(combo: str) -> tuple[str, ...]:
     """Split ``ctrl-alt-delete`` into qcodes held together, applying the aliases."""
     names = [part.strip().lower() for part in combo.split("-")]
     if not combo or any(not name for name in names):
         raise ValueError(f"bad key combination: {combo!r}")
-    return tuple(ALIASES.get(name, name) for name in names)
+    keys = tuple(ALIASES.get(name, name) for name in names)
+    if unknown := [key for key in keys if key not in KEYS]:
+        raise ValueError(
+            f"no key {unknown[0]!r} in {combo!r}; there are: {', '.join(sorted(KEYS))}"
+        )
+    return keys
 
 
 def keys_for_char(char: str) -> tuple[str, ...]:
@@ -88,9 +118,16 @@ def keys_for_char(char: str) -> tuple[str, ...]:
     raise ValueError(f"no key on a US keyboard types {char!r}")
 
 
-def send_key_arguments(keys: tuple[str, ...], hold_ms: int) -> dict[str, object]:
-    """Arguments of QMP ``send-key`` for keys pressed together."""
+def key_events(keys: tuple[str, ...], *, down: bool) -> dict[str, object]:
+    """Arguments of QMP ``input-send-event`` that press or release keys, in this order."""
     return {
-        "keys": [{"type": "qcode", "data": key} for key in keys],
-        "hold-time": hold_ms,
+        "events": [
+            {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": key}}}
+            for key in keys
+        ]
     }
+
+
+def seen_down(keys: tuple[str, ...], flags: int) -> bool:
+    """Tell from the BIOS shift flags whether the guest knows that shift, ctrl, alt are down."""
+    return all(_SHIFT_FLAGS[key] & flags for key in keys if key in _SHIFT_FLAGS)

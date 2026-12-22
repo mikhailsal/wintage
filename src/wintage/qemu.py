@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 UNIX_SOCKET_PATH_MAX = 107  # sun_path is 108 bytes with the final zero
 VNC_BASE_PORT = 5900
+VNC_DISPLAYS = range(1, 100)  # for runs; display 0 belongs to a machine's definition
 INCOMING_TIMEOUT = 60.0
 
 

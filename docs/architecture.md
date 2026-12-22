@@ -36,7 +36,9 @@
     `wintage fonts` from the machine's own disk to `var/<name>/fonts/`; runs use them too. The
     disk is only read: `qemu-img convert` to a temporary raw file, then mtools. It refuses while the
     machine runs, and when `var/<name>/fonts` holds anything but plain `.fon` files;
-  - keyboard: QMP `send-key` with QEMU qcodes; text typed with the US layout;
+  - keyboard: QMP `input-send-event` with QEMU qcodes; text typed with the US layout. A
+    combination stays down until the BIOS shift flags at 0x417 show that the guest has seen it,
+    and 0.6 s more: Windows 98 loses one released too soon;
   - waiting (`waiting.py`): polls the text or the pixels (`screendump` read in memory)
     until text, a template picture (`image.py`, exact match), a change or stillness shows;
     a cursor-sized change counts only after it has lasted a second, so blinking cursors do not;
@@ -52,9 +54,22 @@
   old memory over a changed disk would corrupt the guest's file system without a word. A lock
   (`var/<name>/throwaway.lock`) keeps starts, `ready` and `down` of one machine from getting into
   each other's way. If `ready` fails before the machine is switched off, the run goes on.
-- **Interfaces**: the `wintage` command (`cli.py`, `cli_text.py`, `cli_wait.py`,
-  `cli_runs.py`) and a pytest
-  plugin (`pytest_plugin.py`: the `wintage_run` fixture). Next comes the MCP server.
+- **Interfaces**: the `wintage` command (`cli.py`, `cli_text.py`, `cli_wait.py`), a pytest
+  plugin (`pytest_plugin.py`: the `wintage_run` fixture) and an MCP server for AI agents. What
+  `name@run` means, and how machines start, stop and freeze, is shared (`targets.py`).
+- **MCP server** (`wintage mcp`):
+  - `acting.py`: one step, "type, press, wait, look", for the tool `act` and for scripts. With
+    input and no wait it waits until the screen reacts and comes to rest. Timeouts and dead
+    machines are outcomes with the last screen, not errors: an agent needs the screen most then;
+  - `mcp_tools.py`: the tools, and how a screen is returned: text by default, a picture when
+    asked for or when there is no text. `up`, `save` and `load` touch a base machine with a disk
+    only with `write_base`. Only `act` writes files (`save_to`), and never over an existing one;
+  - `mcp_server.py`: the protocol on stdio, for clients of 2026-07-28 (no session) and for older
+    ones (`initialize`). The calls of one machine wait for each other in a line (`Lines`), which
+    has a thread only while it has work. A cancelled call ends at its next pause, between two
+    characters too, with the keys released; a start, a stop or a save, once begun, is done to its
+    end. It connects to QMP for each call, so the `wintage` command can be
+    used on the same machine between calls. Programs it starts never see the protocol's streams.
 
 ## Decisions
 
@@ -70,7 +85,7 @@
   library. The price: it reads bitmap fonts only, so web pages in TrueType need another way
   (the retro proxy gives their text). The fonts are Microsoft's: they stay in `var/`, and the tests
   draw letters of their own (`tests/unit/letters.py`).
-- **Standard library only in the core.** No Pillow, no VNC library: the core is small and runs
+- **Standard library only in the core.** No Pillow, no VNC library, no MCP package: the core is small and runs
   wherever Python 3.11 runs. Dev tools are pinned in `pyproject.toml`, `uv.lock`.
 - **Software CPU (TCG).** Windows 9x often breaks under KVM, and the host may have no KVM. TCG
   is slower but behaves the same everywhere, including CI.
@@ -80,8 +95,6 @@
 
 ## Planned pieces (details in TODOS.md)
 
-- **MCP server** (`wintage mcp`): every tool takes a machine name; a screenshot comes back as an
-  image and a text screen as text, one call each. It replaces the vnc-controller for QEMU.
 - **Retro web proxy**: an HTTP proxy for old browsers. It maps public host names to local test
   servers, injects a `window.onerror` reporter into every page (script errors come back as
   text), logs requests and cookies, and can serve HTTPS-only sites to browsers that only speak

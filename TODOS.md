@@ -32,18 +32,6 @@ P4 someday.
 
 ## Control
 
-### wintage MCP server
-
-**What:** `wintage mcp` (stdio): tools `machines`, `up`, `down`, `screenshot` (image), `text_screen` (text), `key`, `type`, `click`, `wait_for_text`, `save`, `load`, each with a machine name.
-
-**Why:** The vnc-controller sees only 127.0.0.1:5900 (one machine at a time) and reads text through DOS Print Screen. Our own server reaches any machine and reads text from video memory with nothing from the guest.
-
-**Context:** All the parts exist in `vm.py`; `key`/`type`/`wait` take wait conditions (`waiting.WaitSpec`) and should return the final screen as an image, which makes "act, wait, look" one tool call. QMP serves one client at a time, so the server should hold one connection per machine and run its calls one after another. Use the MCP stdio protocol directly (JSON-RPC lines) or the `mcp` package as the only runtime dependency; decide when building. Keep the vnc-controller in `.mcp.json` for VMware machines.
-
-**Effort:** M
-**Priority:** P1
-**Depends on:** None
-
 ### Clean up runs left by a killed test session
 
 **What:** `wintage prune`: stop and delete the runs whose owner is gone (a test session killed by SIGKILL, an out-of-memory kill or a CI timeout).
@@ -72,9 +60,9 @@ P4 someday.
 
 **What:** Measure how often `type` loses or changes characters on a loaded host, and lengthen the hold if it does.
 
-**Why:** `press` held keys for 40 ms, and Windows 98 missed 3 of 14 ctrl-esc on a loaded host. It holds them for 100 ms now; `type` still uses 40 ms, and a shifted character could suffer the same way.
+**Why:** Windows 98 loses a combination released too soon on a loaded host, so `press` holds one until the guest has seen it. `type` holds every character for 40 ms, and a shifted one could suffer the same way.
 
-**Context:** `TYPE_HOLD_MS` and `TYPE_PAUSE_S` in `src/wintage/vm.py`. Type a long line with capitals into Notepad or a DOS box in several throwaway runs at once and compare the result.
+**Context:** `TYPE_HOLD_S` in `src/wintage/vm.py`. Type a long line with capitals into Notepad or a DOS box in several throwaway runs at once and compare the result.
 
 **Effort:** S
 **Priority:** P2
@@ -174,16 +162,16 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
-### The first key after a ready point can be lost
+### A key combination can still be lost on a very busy host
 
-**What:** Find out why Windows 98 sometimes does not see a key pressed right after `up --ready`, and make the start wait until it does.
+**What:** Make `press` certain that Windows 98 acted on a combination such as ctrl-esc, or say that it did not.
 
 **Why:** An agent or a test presses, and nothing happens: the wait after it runs into its timeout.
 
-**Context:** Measured on 2026-12-22 on a computer under heavy load (load average about 20 on 8 cores): `ctrl-esc` right after the start did nothing in 4 runs of 18, after a pause of 2 s in 0 of 9; a second press always worked. The commands are less exposed, as each takes a moment to start. `start` in `qemu.py` returns right after QMP's `cont`. The test in `tests/integration/test_screen_text.py` waits with `stable=2` first.
+**Context:** Windows looks whether ctrl is still down only when it gets round to the other key, which is late right after a ready point (cold emulator) or on a busy host. `press` therefore waits until the BIOS shift flags (0x417, Windows keeps them too) show the modifiers and holds the keys for 0.6 s more (`COMBO_HOLD_S` in `src/wintage/vm.py`). Measured on 2026-12-22, ctrl-esc at once after the start: with 0.5 s none of 17 lost at a load average of 25-30 on 8 cores; with the final code 1 of 4 showed no menu within 12 s while the host was so busy that other menus took 6-8 s. Next idea: hold the keys until the screen changes, with a limit; the price is a wait of that limit after every combination that shows nothing (ctrl-c). Single keys were never lost (0 of 14 held for 20 ms).
 
 **Effort:** S
-**Priority:** P2
+**Priority:** P3
 **Depends on:** None
 
 ### Which window is active, which control has the focus
@@ -204,10 +192,58 @@ P4 someday.
 
 **Why:** `--stable nan` never holds and `--timeout nan` never expires (`x >= nan` is false), so the wait sits until killed. `health --seconds 0` takes both probes inside one BIOS timer tick (about 55 ms), sees the timer standing still and says `hung` with exit 4 on a healthy machine.
 
-**Context:** Found by the independent review of PR #2 (972e09d). Validate in `WaitSpec.__post_init__` with `math.isfinite`, and give `health` a minimum watch time or an argparse type that refuses short ones. `test_health_exit_code_follows_the_verdict` passes `seconds=0` with fake probes 2 s apart; make it honest.
+**Context:** Found by the independent review of PR #2 (972e09d). Validate in `WaitSpec.__post_init__` with `math.isfinite`, and give `health` a minimum watch time or an argparse type that refuses short ones. `test_health_exit_code_follows_the_verdict` passes `seconds=0` with fake probes 2 s apart; make it honest. The MCP tools refuse such numbers already (`minimum` and `MAX_NUMBER` in `mcp_server.py`); the command line and the library do not.
 
 **Effort:** S
 **Priority:** P3
+**Depends on:** None
+
+### `wintage find` with a pattern that never ends
+
+**What:** Search the lines in `ScreenText.find` through `matching.py`, as `contains` does.
+
+**Why:** `wintage find win98se "(a+)+$"` can hang on an unlucky line and hold the machine's QMP connection until it is killed.
+
+**Context:** `matching.spans` starts a process for every text it searches, and `find` searches each line on its own (`^` and `$` mean the line): it needs a helper that takes many texts at once. Only the command line uses `find`, so Ctrl+C ends it. Reported by the outside review of PR #5.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### One helper process for all fonts of a screen
+
+**What:** Search the text of every font in one helper process, and let a cancelled call end it.
+
+**Why:** A pattern with a group or two repeats starts a Python process for each font on every look at a graphics screen, and a cancelled `act` waits for it, up to 5 s in the worst case.
+
+**Context:** `ScreenText.contains` calls `matching.spans` once for each font's letters and once more for all of them. Plain patterns ("OK|Cancel", "Done.*") are searched for without a process. The same helper would serve `find` (above). Reported by the review of PR #5; the cost was not measured.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### A failed picture could take another program's file with it
+
+**What:** Write the picture of `act`'s `save_to` under a temporary name and give it its own name only when it is whole.
+
+**Why:** When the write fails (a full disk), the unfinished file is deleted after a check that it is still the same file. Another program that replaces it between the check and the deletion, within microseconds, loses its file.
+
+**Context:** `_save` in `src/wintage/mcp_tools.py`. Found by the last review of PR #5; the owner decided on 2026-12-22 to ship with it written down. A hard link (`os.link`) gives the name without overwriting, but FAT disks have none.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
+### Letters that look the same but are not equally wide
+
+**What:** Check whether a search takes "l" for "I" (and other twins) in the middle of a word when their widths differ in that font.
+
+**Why:** `Reader._twins_in` compares the pictures without the empty columns on the right, which is right only for the last letter of a word; inside a word the next letter's place tells them apart, so `CIAO` may match a search for `ClAO`.
+
+**Context:** Reported by the outside review of PR #5 about the code of PR #4, reproduced there with the synthetic test font; not checked with the fonts of Windows.
+
+**Effort:** S
+**Priority:** P4
 **Depends on:** None
 
 ### A failed `--shot` hides the exit code
@@ -260,7 +296,7 @@ P4 someday.
 
 **Effort:** L
 **Priority:** P3
-**Depends on:** wintage MCP server
+**Depends on:** None
 
 ## Quality gates
 
@@ -281,6 +317,14 @@ P4 someday.
 **Depends on:** None
 
 ## Completed
+
+### wintage MCP server
+
+**What:** `wintage mcp` (stdio): tools for AI agents, each with a machine name; the main one, `act`, types, presses, waits and returns the screen.
+
+**Why:** The vnc-controller sees only 127.0.0.1:5900 (one machine at a time), and a step took three or four calls.
+
+**Completed:** 2026-12-22 (`mcp_server.py`, `mcp_tools.py`, `acting.py`), with the protocol written directly, no package. There is no `click` yet: the mouse does not work in Windows 98.
 
 ### OCR for graphics screens
 

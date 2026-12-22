@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from wintage import cli, cli_runs, throwaway
+from wintage import cli, targets, throwaway
 from wintage.machine import Machine, parse_machine
 from wintage.qemu import LaunchError, MachinePaths, machine_paths
 from wintage.qmp import QmpError
@@ -25,7 +25,6 @@ from wintage.throwaway import (
 )
 
 if TYPE_CHECKING:
-    import argparse
     from pathlib import Path
 
     from wintage.vm import Vm
@@ -284,7 +283,7 @@ def test_the_command_line_starts_and_freezes_runs(
         seen.append((name, options))
         return run_paths(base, name)
 
-    monkeypatch.setattr(cli_runs, "start_run", fake_start)
+    monkeypatch.setattr(targets, "start_run", fake_start)
     root = ["--root", str(tmp_path)]
     cd = tmp_path / "cd.iso"
     assert cli.main([*root, "up", "m@a", "--cdrom", str(cd), "--vnc", "7"]) == 0
@@ -298,17 +297,20 @@ def test_the_command_line_starts_and_freezes_runs(
     assert "m@a is not running" in capsys.readouterr().err
 
 
-def test_the_command_line_does_not_look_up_a_cd_for_a_ready_point(
+def test_starting_from_a_ready_point_does_not_look_up_a_cd(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, machine: Machine
 ) -> None:
     class NoCd:
+        def machine(self, _name: str) -> Machine:
+            return machine
+
         def cdrom(self, _machine: Machine) -> Path:
             raise AssertionError("the ready point brings its own")
 
         def paths(self, _machine: Machine) -> MachinePaths:
             return machine_paths(tmp_path, "m")
 
-    monkeypatch.setattr(cli_runs, "start_run", lambda *_args: machine_paths(tmp_path, "m"))
-    args = cast("argparse.Namespace", type("A", (), {"cdrom": None, "ready": "p", "vnc": None}))
-    args.boot_once = None
-    assert cli_runs.up_run(cast("Workspace", NoCd()), machine, "r", args) == 0
+    monkeypatch.setattr(targets, "start_run", lambda *_args: machine_paths(tmp_path, "m"))
+    workspace = cast("Workspace", NoCd())
+    said = targets.bring_up(workspace, "m@r", targets.StartOptions(ready="p"))
+    assert said.startswith("m@r runs")

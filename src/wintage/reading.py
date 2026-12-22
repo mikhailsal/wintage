@@ -173,9 +173,8 @@ class Reader:
                 for picture, chars in self._last[font].items():
                     pictures[picture] += chars
             same = [chars for chars in pictures.values() if len(set(chars)) > 1]
-            self._twins[fonts] = join_twins(
-                {char: chars.replace(char, "") for char in chars} for chars in same
-            )
+            twins = join_twins({char: chars.replace(char, "") for char in chars} for chars in same)
+            self._twins.setdefault(fonts, twins)  # threads may share a reader
         return self._twins[fonts]
 
     def _chains(self, columns: list[int], height: int) -> dict[tuple[int, int], list[_Chain]]:

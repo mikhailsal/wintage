@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -174,6 +175,31 @@ def test_stable_restarts_when_a_small_spot_moves() -> None:
 def test_change_then_stable() -> None:
     machine = Machine(screen=lambda t: frame((0, 0, 30, min(int(t), 4))) if t >= 1 else frame())
     assert 5 <= run(machine, WaitSpec(change=True, stable=1), frame()) < 5.6
+
+
+def test_stillness_after_the_deadline_is_too_late() -> None:
+    # The pause between two looks is longer than the timeout: it is cut short.
+    with pytest.raises(WaitTimeoutError, match=r"not seen in 0\.1 s"):
+        run(Machine(screen=lambda _t: frame()), WaitSpec(stable=0.2, timeout=0.1))
+
+
+@pytest.mark.parametrize("timeout", [20.5, 21.5, 22.5, 23.5, 24.5])  # one after every look
+def test_a_deadline_that_passes_between_two_looks_at_the_clock_is_a_timeout(
+    timeout: float,
+) -> None:
+    ticks = itertools.count()
+
+    def sleep(seconds: float) -> None:
+        assert seconds > 0
+
+    with pytest.raises(WaitTimeoutError):
+        wait(
+            Machine(screen=lambda _t: frame()),
+            WaitSpec(change=True, timeout=timeout, hang_after=0),
+            frame(),
+            now=lambda: float(next(ticks)),
+            sleep=sleep,
+        )
 
 
 def test_timeout_keeps_the_last_screen() -> None:

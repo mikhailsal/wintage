@@ -1,0 +1,129 @@
+"""What people and agents name: ``name`` is a base machine, ``name@run`` a throwaway run of it.
+
+The command line and the MCP server start, stop and freeze machines through here, so both keep
+the same rules and say the same words.
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from wintage.machine import machine_names
+from wintage.qemu import VNC_BASE_PORT, VNC_DISPLAYS, LaunchError, running_pid, start, stop
+from wintage.throwaway import (
+    RunOptions,
+    discard,
+    ready_names,
+    run_names,
+    run_paths,
+    save_ready,
+    start_run,
+)
+from wintage.vm import connect
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+    from wintage.machine import Machine
+    from wintage.qemu import MachinePaths
+    from wintage.vm import Vm
+    from wintage.workspace import Workspace
+
+
+class UsageError(ValueError):
+    """The request contradicts itself or is malformed (exit code 2 of the command line)."""
+
+
+@dataclass(frozen=True)
+class StartOptions:
+    """How to start a machine; ``ready`` and ``vnc`` are for throwaway runs."""
+
+    ready: str | None = None
+    vnc: int | None = None
+    cdrom: Path | None = None  # instead of the definition's CD
+    boot_once: str | None = None
+
+
+def resolve(workspace: Workspace, target: str) -> tuple[Machine, MachinePaths, str | None]:
+    """Split ``name`` or ``name@run``: the machine, its state folder and the run, if any."""
+    name, at, run = target.partition("@")
+    machine = workspace.machine(name)
+    base = workspace.paths(machine)
+    return (machine, run_paths(base, run), run) if at else (machine, base, None)
+
+
+@contextmanager
+def running(workspace: Workspace, target: str) -> Iterator[Vm]:
+    """Connect to a machine that runs; a LaunchError says how to start one that does not."""
+    machine, paths, _run = resolve(workspace, target)
+    if running_pid(paths) is None:
+        raise LaunchError(f"{target} is not running (wintage up {target})")
+    with connect(machine, paths) as vm:
+        yield vm
+
+
+def overview(workspace: Workspace) -> str:
+    """List the machines, whether each runs, its runs (a dead one takes space) and ready points."""
+    lines = []
+    for name in machine_names(workspace.machines_dir):
+        machine = workspace.machine(name)
+        base = workspace.paths(machine)
+        lines.append(f"{name:16} {_state(base):8} {machine.description}")
+        for run in run_names(base):
+            state = _state(run_paths(base, run))
+            hint = f"(throwaway; `wintage down {name}@{run}` deletes it)"
+            lines.append(f"  {name}@{run}  {state} {hint}")
+        if tags := ready_names(base):
+            lines.append(f"  ready points: {', '.join(tags)}")
+    return "\n".join(lines)
+
+
+def _state(paths: MachinePaths) -> str:
+    return "running" if running_pid(paths) else "stopped"
+
+
+def bring_up(workspace: Workspace, target: str, options: StartOptions) -> str:
+    """Start a machine or a throwaway run; return what to tell the user."""
+    machine, paths, run = resolve(workspace, target)
+    if run is None and (options.ready is not None or options.vnc is not None):
+        raise UsageError(f"--ready and --vnc are for throwaway runs: {machine.name}@some-name")
+    if options.vnc is not None and options.vnc not in VNC_DISPLAYS:
+        raise UsageError(f"a VNC display must be 1 to {VNC_DISPLAYS[-1]}, not {options.vnc}")
+    cdrom = options.cdrom
+    if cdrom is None and options.ready is None:
+        cdrom = workspace.cdrom(machine)
+    if run is None:
+        pid = start(machine, paths, cdrom=cdrom, boot_once=options.boot_once)
+        return f"{target} runs (pid {pid}{_vnc(machine.vnc_display)})"
+    try:
+        run_options = RunOptions(options.ready, cdrom, options.boot_once, options.vnc)
+    except ValueError as error:
+        raise UsageError(str(error)) from error
+    started = running_pid(start_run(machine, workspace.paths(machine), run, run_options))
+    return f"{target} runs (pid {started}{_vnc(options.vnc)}); `wintage down` deletes it"
+
+
+def _vnc(display: int | None) -> str:
+    return "" if display is None else f", VNC on 127.0.0.1:{VNC_BASE_PORT + display}"
+
+
+def take_down(workspace: Workspace, target: str) -> str:
+    """Power a machine off; a throwaway run is deleted as well. Return what happened."""
+    machine, paths, run = resolve(workspace, target)
+    if run is not None:
+        deleted = discard(workspace.paths(machine), run)
+        return "stopped and deleted" if deleted else "no such run"
+    return "stopped" if stop(paths) else "was not running"
+
+
+def freeze(workspace: Workspace, target: str, tag: str, *, replace: bool) -> str:
+    """Turn a throwaway run into a ready point; the run ends. Return how to use the point."""
+    machine, _paths, run = resolve(workspace, target)
+    if run is None:
+        raise UsageError(f"a ready point is made from a throwaway run: {machine.name}@some-name")
+    with running(workspace, target) as vm:
+        save_ready(vm, workspace.paths(machine), tag, replace=replace)
+    return f"ready point {tag}: wintage up {machine.name}@some-name --ready {tag}"

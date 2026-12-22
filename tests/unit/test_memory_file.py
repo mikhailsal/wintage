@@ -13,7 +13,7 @@ from wintage import qemu
 from wintage.machine import parse_machine
 from wintage.qemu import LaunchError, build_argv, machine_paths
 from wintage.qmp import QmpClient, QmpClosedError, QmpError
-from wintage.vm import PRESS_HOLD_MS, Vm
+from wintage.vm import Vm
 
 COMPLETED = {"status": "completed"}
 MEMORY = b"memory" * 1000
@@ -144,11 +144,3 @@ def test_the_memory_path_is_quoted_for_the_shell(tmp_path: Path) -> None:
     machine = parse_machine("m", {"qemu": {"memory_mb": 16}})
     argv = build_argv(machine, machine_paths(tmp_path, "m"), incoming=Path("/a b/it's"))
     assert argv[argv.index("-incoming") + 1] == "exec:cat '/a b/it'\"'\"'s'"
-
-
-def test_a_press_is_long_enough_for_a_loaded_host(tmp_path: Path) -> None:
-    qmp = FakeQmp()
-    vm_on(qmp, tmp_path).press("ctrl-esc")
-    arguments = qmp.arguments[0]
-    assert isinstance(arguments, dict)
-    assert arguments["hold-time"] == PRESS_HOLD_MS == 100

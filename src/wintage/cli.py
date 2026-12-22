@@ -21,6 +21,8 @@ wintage up win98se@try1              # a throwaway run: a layer over the disk, w
 wintage ready win98se@try1 desktop   # freeze the run: a point to start other runs from
 wintage up win98se@try2 --ready desktop                    # goes on from there, no boot
 wintage down win98se@try2            # stop the run and delete what it wrote
+
+wintage mcp                          # the same for AI agents: an MCP server on stdio
 """
 
 from __future__ import annotations
@@ -29,74 +31,76 @@ import argparse
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from wintage.cli_runs import add_ready_command, print_runs, resolve, up_run
 from wintage.cli_text import checked_pattern, cmd_fonts, print_places, print_text
 from wintage.cli_wait import (
     EXIT_MACHINE,
     EXIT_TIMEOUT,
     EXIT_USAGE,
-    UsageError,
     add_wait_options,
     health,
     region,
     run_wait,
     spec_from_args,
 )
-from wintage.machine import DefinitionError, machine_names
-from wintage.qemu import LaunchError, running_pid, start, stop
+from wintage.keys import parse_combo
+from wintage.machine import DefinitionError
+from wintage.mcp_tools import serve_stdio
+from wintage.qemu import LaunchError
 from wintage.qmp import QmpError
-from wintage.throwaway import discard
-from wintage.vm import Vm, connect
+from wintage.targets import (
+    StartOptions,
+    UsageError,
+    bring_up,
+    freeze,
+    overview,
+    running,
+    take_down,
+)
 from wintage.waiting import MachineStateError, WaitTimeoutError
 from wintage.workspace import Workspace, default_root
+
+if TYPE_CHECKING:
+    from wintage.vm import Vm
 
 Handler = Callable[[Workspace, argparse.Namespace], int]
 
 
 def _with_vm(workspace: Workspace, name: str, action: Callable[[Vm], int]) -> int:
-    machine, paths, _run = resolve(workspace, name)
-    if running_pid(paths) is None:
-        print(f"{name} is not running (wintage up {name})", file=sys.stderr)
-        return 1
-    with connect(machine, paths) as vm:
+    with running(workspace, name) as vm:
         return action(vm)
 
 
 def cmd_machines(workspace: Workspace, _args: argparse.Namespace) -> int:
     """List the machine definitions, whether each runs, its runs and ready points."""
-    for name in machine_names(workspace.machines_dir):
-        machine = workspace.machine(name)
-        state = "running" if running_pid(workspace.paths(machine)) else "stopped"
-        print(f"{name:16} {state:8} {machine.description}")
-        print_runs(name, workspace.paths(machine))
+    print(overview(workspace))
     return 0
 
 
 def cmd_up(workspace: Workspace, args: argparse.Namespace) -> int:
     """Start a machine, or a throwaway run of it (``name@run``)."""
-    machine, paths, run = resolve(workspace, args.machine)
-    if run is not None:
-        return up_run(workspace, machine, run, args)
-    if args.ready is not None or args.vnc is not None:
-        raise UsageError(f"--ready and --vnc are for throwaway runs: {machine.name}@some-name")
-    cdrom = Path(args.cdrom) if args.cdrom else workspace.cdrom(machine)
-    pid = start(machine, paths, cdrom=cdrom, boot_once=args.boot_once)
-    vnc = machine.vnc_display
-    where = f", VNC on 127.0.0.1:{5900 + vnc}" if vnc is not None else ""
-    print(f"{machine.name} runs (pid {pid}{where})")
+    cdrom = Path(args.cdrom) if args.cdrom else None
+    options = StartOptions(args.ready, args.vnc, cdrom, args.boot_once)
+    print(bring_up(workspace, args.machine, options))
     return 0
 
 
 def cmd_down(workspace: Workspace, args: argparse.Namespace) -> int:
     """Power a machine off; a throwaway run is deleted as well."""
-    machine, paths, run = resolve(workspace, args.machine)
-    if run is not None:
-        deleted = discard(workspace.paths(machine), run)
-        print("stopped and deleted" if deleted else "no such run")
-    else:
-        print("stopped" if stop(paths) else "was not running")
+    print(take_down(workspace, args.machine))
     return 0
+
+
+def cmd_ready(workspace: Workspace, args: argparse.Namespace) -> int:
+    """Freeze a throwaway run into a ready point; the run ends."""
+    print(freeze(workspace, args.machine, args.tag, replace=args.replace))
+    return 0
+
+
+def cmd_mcp(workspace: Workspace, _args: argparse.Namespace) -> int:
+    """Serve AI agents over standard input and output until the client closes them."""
+    return serve_stdio(workspace)
 
 
 def _print_status(vm: Vm) -> int:
@@ -147,6 +151,8 @@ def _act_then_wait(
 
 def cmd_key(workspace: Workspace, args: argparse.Namespace) -> int:
     """Press key combinations, one after another; then wait if asked."""
+    for combo in args.combos:
+        parse_combo(combo)  # a typo is found before the first key is pressed
 
     def press(vm: Vm) -> None:
         for combo in args.combos:
@@ -231,7 +237,12 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--seconds", type=float, default=2.0, help="how long to watch")
     check.set_defaults(handler=cmd_health)
     _add_input_commands(sub)
-    add_ready_command(sub)
+    ready = sub.add_parser("ready", help="freeze a throwaway run: others start from it")
+    ready.add_argument("machine", metavar="name@run")
+    ready.add_argument("tag")
+    ready.add_argument("--replace", action="store_true", help="replace the point of this name")
+    ready.set_defaults(handler=cmd_ready)
+    sub.add_parser("mcp", help="serve AI agents (MCP over stdio)").set_defaults(handler=cmd_mcp)
     return parser
 
 
