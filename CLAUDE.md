@@ -37,10 +37,12 @@ Limits (checker: `tools/quality/check_sizes.py`, folders in `CHECKED`):
   shrink, never grow; adding one needs the owner's agreement. Split by responsibility first.
 - ruff with every rule (`select = ["ALL"]`, ignores in `pyproject.toml`), mypy `--strict`,
   shellcheck for shell scripts and `hooks/`.
-- leaks (`tools/quality/check_leaks.py`): no media extension, no binary file and no file over
-  1 MB in git; no value from `[secrets]` in `local.toml` and nothing shaped like a product key,
-  in files or anywhere in the history (merges, commit and tag messages included). A git failure
-  or a shallow clone fails the check. A binary that belongs in git (never media) goes into
+- leaks (`tools/quality/check_leaks.py`): no media extension, no binary file (anything but UTF-8
+  text) and no file over 1 MB in git; no value from `[secrets]` in `local.toml` and nothing
+  shaped like a product key in files, paths, ref names, commit or tag messages. It reads the index
+  and every file version in the history, so `git add` a change before you check it. It also fails
+  when it cannot look: a git error, a shallow clone, a value in `[secrets]` that is not a string
+  with at least 8 letters and digits. A binary that belongs in git (never media) goes into
   `tools/quality/binary_allowlist.txt` with the owner's agreement. Test data that looks like a
   key is built at run time (see `tests/unit/test_check_leaks.py`).
 
