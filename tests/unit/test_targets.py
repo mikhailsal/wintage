@@ -1,0 +1,63 @@
+"""``name`` and ``name@run``: what the command line and the MCP tools tell about, and refuse."""
+
+# Value: protects=overview lists runs and ready points; take_down deletes a run, stops a base;
+#   --ready/--vnc and freeze are refused for the wrong kind of target
+# Value: fails_when=a run is missing from the list, down reports the wrong word, or a base
+#   machine is started with run-only options or frozen
+# Value: why_new=only bring_up of a run is tested (test_save_ready); overview, take_down and
+#   the refusals have no test; seam=none; no_claim=real QEMU (stubbed start/stop)
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+
+from wintage import targets
+from wintage.qemu import machine_paths
+from wintage.targets import StartOptions, UsageError
+from wintage.workspace import Workspace
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Workspace:
+    (tmp_path / "machines").mkdir()
+    (tmp_path / "machines" / "m.toml").write_text(
+        'description = "test machine"\n[qemu]\nmemory_mb = 16\n', encoding="utf-8"
+    )
+    return Workspace(tmp_path)
+
+
+def test_overview_lists_runs_and_ready_points(workspace: Workspace) -> None:
+    base = machine_paths(workspace.var_dir, "m")
+    (base.folder / "runs" / "try1").mkdir(parents=True)
+    (base.folder / "ready" / "desktop").mkdir(parents=True)
+    lines = targets.overview(workspace).splitlines()
+    assert lines[0].split()[:2] == ["m", "stopped"]
+    assert "m@try1  stopped" in lines[1]
+    assert "wintage down m@try1" in lines[1]
+    assert lines[2].strip() == "ready points: desktop"
+
+
+def test_down_deletes_a_run_and_stops_a_base(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = machine_paths(workspace.var_dir, "m")
+    (base.folder / "runs" / "r").mkdir(parents=True)
+    assert targets.take_down(workspace, "m@r") == "stopped and deleted"
+    assert targets.take_down(workspace, "m@r") == "no such run"
+    monkeypatch.setattr(targets, "stop", lambda _paths: False)
+    assert targets.take_down(workspace, "m") == "was not running"
+    monkeypatch.setattr(targets, "stop", lambda _paths: True)
+    assert targets.take_down(workspace, "m") == "stopped"
+
+
+@pytest.mark.parametrize("options", [StartOptions(ready="p"), StartOptions(vnc=1)])
+def test_a_base_machine_takes_no_run_options(workspace: Workspace, options: StartOptions) -> None:
+    with pytest.raises(UsageError, match="throwaway runs"):
+        targets.bring_up(workspace, "m", options)
+    with pytest.raises(UsageError, match="made from a throwaway run"):
+        targets.freeze(workspace, "m", "tag", replace=False)

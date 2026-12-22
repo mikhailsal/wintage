@@ -194,6 +194,7 @@ def test_cancelled_calls_stop_and_are_not_answered() -> None:
     client.send("notifications/cancelled", {"requestId": 2}, None)  # still in the line
     client.send("notifications/cancelled", {"requestId": 1}, None)
     client.send("notifications/cancelled", {"requestId": 99}, None)
+    client.send("notifications/cancelled", {"requestId": [1]}, None)  # no id at all
     client.answer(3)
     assert ran == [1, 3]
     assert [answer["id"] for answer in client.answers] == [3]

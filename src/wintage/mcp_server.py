@@ -200,7 +200,8 @@ class Server:
     def _notified(self, message: JsonObject) -> None:
         params = message.get("params")
         if message["method"] == "notifications/cancelled" and isinstance(params, dict):
-            cancel = self._calls.get(params.get("requestId", ""))
+            key = params.get("requestId")
+            cancel = self._calls.get(key) if isinstance(key, (str, int)) else None
             if cancel is not None:
                 cancel.set()
 

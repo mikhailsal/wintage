@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import re
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -11,6 +12,7 @@ import pytest
 from wintage import mcp_tools
 from wintage.acting import Outcome
 from wintage.fontfiles import FontsMissingError
+from wintage.health import Probe, Registers
 from wintage.image import Region
 from wintage.mcp_server import Cancel, JsonObject
 from wintage.mcp_tools import Toolbox, View, wait_spec
@@ -21,6 +23,7 @@ from wintage.targets import UsageError
 from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from wintage.targets import StartOptions
@@ -146,6 +149,98 @@ def test_a_machine_that_does_not_run_is_said_so(toolbox: Toolbox) -> None:
     for tool in (toolbox.act, toolbox.health):
         with pytest.raises(LaunchError, match="win98se@a is not running"):
             tool({"machine": "win98se@a"}, Cancel())
+
+
+class Pauses(Cancel):
+    """Keeps the pauses instead of making them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.made: list[float] = []
+
+    def sleep(self, seconds: float) -> None:
+        self.made.append(seconds)
+
+
+# Value: protects=health, save, load, ready and down pass their arguments on and say what happened
+# Value: fails_when=a tool acts on another machine or tag, drops replace, or health compares a
+#   probe with itself
+# Value: why_new=only the not-running refusal was tested; seam=none; no_claim=real QEMU
+def test_health_compares_two_probes_two_seconds_apart(
+    monkeypatch: pytest.MonkeyPatch, toolbox: Toolbox
+) -> None:
+    bios = Registers(real_mode=True, v86=False, halted=False, cs=0xF000, eip=0x10)
+
+    def health(*ticks: int) -> str:
+        probes = iter([Probe(2.0 * i, "running", tick, bios) for i, tick in enumerate(ticks)])
+
+        class Alive:
+            def probe(self) -> Probe:
+                return next(probes)
+
+        @contextmanager
+        def running(_workspace: Workspace, _target: str) -> Iterator[Alive]:
+            yield Alive()
+
+        monkeypatch.setattr(mcp_tools, "running", running)
+        pauses = Pauses()
+        (only,) = toolbox.health({"machine": "win98se@a"}, pauses)
+        assert pauses.made == [2.0]
+        return str(only["text"])
+
+    assert health(5, 41) == "ok\ncpu: real mode at f000:00000010"
+    assert health(5, 5).startswith("hung: the BIOS timer stood still for 2.0 s")
+
+
+def test_the_managing_tools_pass_their_arguments_on(
+    monkeypatch: pytest.MonkeyPatch, toolbox: Toolbox
+) -> None:
+    done: list[tuple[object, ...]] = []
+
+    class States:
+        def save_state(self, tag: str) -> None:
+            done.append(("save", tag))
+
+        def load_state(self, tag: str) -> None:
+            done.append(("load", tag))
+
+    @contextmanager
+    def running(_workspace: Workspace, target: str) -> Iterator[States]:
+        done.append(("on", target))
+        yield States()
+
+    def freeze(_workspace: Workspace, target: str, tag: str, *, replace: bool) -> str:
+        done.append(("ready", target, tag, replace))
+        return "frozen"
+
+    def take_down(_workspace: Workspace, target: str) -> str:
+        done.append(("down", target))
+        return "gone"
+
+    monkeypatch.setattr(mcp_tools, "running", running)
+    monkeypatch.setattr(mcp_tools, "freeze", freeze)
+    monkeypatch.setattr(mcp_tools, "take_down", take_down)
+    call: JsonObject = {"machine": "m@a", "tag": "t"}
+    said = [
+        tool(arguments, Cancel())[0]["text"]
+        for tool, arguments in (
+            (toolbox.save, call),
+            (toolbox.load, call),
+            (toolbox.ready, call),
+            (toolbox.ready, {**call, "replace": True}),
+            (toolbox.down, call),
+        )
+    ]
+    assert said == ["saved t", "back at t", "frozen", "frozen", "gone"]
+    assert done == [
+        ("on", "m@a"),
+        ("save", "t"),
+        ("on", "m@a"),
+        ("load", "t"),
+        ("ready", "m@a", "t", False),
+        ("ready", "m@a", "t", True),
+        ("down", "m@a"),
+    ]
 
 
 def test_every_tool_describes_its_parameters(toolbox: Toolbox) -> None:
