@@ -12,7 +12,6 @@ from letters import Canvas, fnt, fon, make_font
 
 from wintage import cli
 from wintage.cli_text import print_places, print_text
-from wintage.cli_wait import UsageError
 from wintage.fontfiles import (
     FontsMissingError,
     _partition_offset,
@@ -24,6 +23,7 @@ from wintage.health import Probe, parse_registers
 from wintage.machine import Disk, load_machine
 from wintage.png import RgbImage
 from wintage.qemu import LaunchError, MachinePaths, machine_paths
+from wintage.targets import UsageError
 from wintage.textscreen import TextScreen, VideoState
 from wintage.throwaway import run_paths
 from wintage.vm import Vm

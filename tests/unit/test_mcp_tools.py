@@ -1,0 +1,156 @@
+"""The tools of ``wintage mcp``: refusals before a machine is touched, and what is returned."""
+
+from __future__ import annotations
+
+import base64
+import re
+from typing import TYPE_CHECKING, Any, cast
+
+import pytest
+
+from wintage import mcp_tools
+from wintage.acting import Outcome
+from wintage.fontfiles import FontsMissingError
+from wintage.image import Region
+from wintage.mcp_server import Cancel, JsonObject
+from wintage.mcp_tools import Toolbox, View, wait_spec
+from wintage.png import RgbImage, decode_png, encode_png
+from wintage.qemu import LaunchError
+from wintage.screentext import ScreenText
+from wintage.targets import UsageError
+from wintage.workspace import Workspace, default_root
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from wintage.targets import StartOptions
+    from wintage.vm import Vm
+
+FRAME = RgbImage(4, 2, bytes(range(24)))
+CHANGED = Region(1, 0, 2, 1)
+OUTCOME = Outcome(ok=True, message="done", frame=FRAME, changed=CHANGED)
+
+
+class Screen:
+    """A Vm that only reads its screen."""
+
+    def __init__(self, words: str | Exception) -> None:
+        self.words = words
+
+    def read_screen(self, _frame: RgbImage) -> ScreenText:
+        if isinstance(self.words, Exception):
+            raise self.words
+        words = self.words
+
+        class Listing(ScreenText):
+            def listing(self) -> str:
+                return words
+
+        return Listing(())
+
+
+def render(words: str | Exception, outcome: Outcome = OUTCOME, **arguments: object) -> list[Any]:
+    return View.of(arguments).render(cast("Vm", Screen(words)), outcome)
+
+
+def pictures(content: list[Any]) -> list[RgbImage]:
+    return [decode_png(base64.b64decode(item["data"])) for item in content[1:]]
+
+
+def test_text_is_returned_unless_there_is_none() -> None:
+    (only,) = render("0,0,9,9\tПуск")
+    assert only["text"].splitlines()[0] == "done"
+    assert "changed since the call began: 1,0,2,1" in only["text"]
+    assert only["text"].endswith("\n0,0,9,9\tПуск")
+    blank = render("")
+    assert "no text on the screen" in blank[0]["text"]
+    assert pictures(blank) == [FRAME]
+    no_fonts = render(FontsMissingError("run `wintage fonts m`"))
+    assert "run `wintage fonts m`" in no_fonts[0]["text"]
+    assert pictures(no_fonts) == [FRAME]
+
+
+def test_only_what_was_asked_for_is_returned(tmp_path: Path) -> None:
+    unread = AssertionError("the text was not asked for")
+    assert pictures(render(unread, show=[])) == []
+    shot = tmp_path / "s.png"
+    whole = render(unread, show=["image"], crop="0,0,2,2", save_to=str(shot))
+    assert [(p.width, p.height) for p in pictures(whole)] == [(2, 2)]
+    assert decode_png(shot.read_bytes()) == pictures(whole)[0]
+    part = render("x", show=["text", "changes"])
+    assert part[0]["text"].endswith("x")
+    assert [(p.width, p.height) for p in pictures(part)] == [(2, 1)]
+
+
+def test_a_dead_machine_has_only_a_message() -> None:
+    gone = Outcome(ok=False, message="MACHINE STOPPED", frame=None)
+    assert render("x", gone, show=["image"]) == [{"type": "text", "text": "MACHINE STOPPED"}]
+
+
+def test_a_wait_is_built_from_the_arguments(tmp_path: Path) -> None:
+    template = tmp_path / "ok.png"
+    template.write_bytes(encode_png(FRAME))
+    assert wait_spec({"machine": "m"}) is None
+    spec = wait_spec({"until_image": str(template), "stable": 2, "region": "0,0,4,2", "timeout": 5})
+    assert spec is not None
+    assert (spec.image, spec.stable, spec.region, spec.timeout) == (FRAME, 2, Region(0, 0, 4, 2), 5)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "words"),
+    [
+        ({"timeout": 5}, "need until_text"),
+        ({"region": "0,0,1,1"}, "need until_text"),
+        ({"until_text": "("}, "bad regular expression"),
+        ({"until_image": "ok.png"}, "absolute path"),
+        ({"save_to": "/x/s.jpg"}, "absolute path of a .png"),
+        ({"crop": "1,2"}, "1,2"),
+        ({"keys": ["nokey"]}, "no key 'nokey'"),
+    ],
+)
+def test_act_refuses_before_it_looks_for_the_machine(
+    tmp_path: Path, arguments: JsonObject, words: str
+) -> None:
+    toolbox = Toolbox(Workspace(tmp_path))  # no machine definitions: a lookup fails differently
+    with pytest.raises(ValueError, match=re.escape(words)):
+        toolbox.act({"machine": "m", **arguments}, Cancel())
+
+
+@pytest.fixture
+def toolbox(tmp_path: Path) -> Toolbox:
+    (tmp_path / "machines").symlink_to(Workspace(default_root()).machines_dir)
+    return Toolbox(Workspace(tmp_path))
+
+
+def test_a_base_machine_is_started_only_on_purpose(
+    monkeypatch: pytest.MonkeyPatch, toolbox: Toolbox
+) -> None:
+    started: list[tuple[str, StartOptions]] = []
+
+    def bring_up(_workspace: Workspace, target: str, options: StartOptions) -> str:
+        started.append((target, options))
+        return "runs"
+
+    monkeypatch.setattr(mcp_tools, "bring_up", bring_up)
+    with pytest.raises(UsageError, match="write_base=true"):
+        toolbox.up({"machine": "win98se"}, Cancel())
+    assert started == []
+    toolbox.up({"machine": "win98se", "write_base": True}, Cancel())
+    toolbox.up({"machine": "win98se@a", "ready": "desktop", "vnc": 7}, Cancel())
+    toolbox.up({"machine": "bios-only"}, Cancel())  # no disk, nothing to spoil
+    assert [target for target, _options in started] == ["win98se", "win98se@a", "bios-only"]
+    assert (started[1][1].ready, started[1][1].vnc) == ("desktop", 7)
+
+
+def test_a_machine_that_does_not_run_is_said_so(toolbox: Toolbox) -> None:
+    for tool in (toolbox.act, toolbox.health):
+        with pytest.raises(LaunchError, match="win98se@a is not running"):
+            tool({"machine": "win98se@a"}, Cancel())
+
+
+def test_every_tool_describes_its_parameters(toolbox: Toolbox) -> None:
+    tools = toolbox.tools()
+    assert len({tool.name for tool in tools}) == len(tools)
+    for tool in tools:
+        tool.check(dict.fromkeys(tool.required, "x"))
+        assert all(schema.get("description") for schema in tool.properties.values()), tool.name

@@ -1,5 +1,9 @@
 {
   "mcpServers": {
+    "wintage": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/wintage", "wintage", "mcp"]
+    },
     "vnc-controller": {
       "command": "node",
       "args": ["/path/to/mcp-vnc/dist/index.js"],

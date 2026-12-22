@@ -7,7 +7,7 @@ import re
 import shlex
 import tempfile
 import time
-from functools import cached_property
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -29,7 +29,7 @@ from wintage.textscreen import (
 from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError, wait
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from wintage.machine import Machine
     from wintage.qemu import MachinePaths
@@ -104,12 +104,14 @@ class Vm:
 
     @cached_property
     def _reader(self) -> Reader:
-        fonts = load_fonts(self.paths.fonts, self.machine.codepage)
-        if not fonts:
+        folder = self.paths.fonts
+        stamp = folder.stat().st_mtime_ns if folder.is_dir() else 0
+        reader = _reader_for(folder, self.machine.codepage, stamp)
+        if not reader.fonts:
             name = self.machine.name
             message = f"a graphics mode, and no fonts to read it with: run `wintage fonts {name}`"
             raise FontsMissingError(message)
-        return Reader(fonts)
+        return reader
 
     def frame(self) -> RgbImage:
         """Return the screen's pixels, as QEMU's display shows them."""
@@ -131,10 +133,15 @@ class Vm:
         registers = parse_registers(self.qmp.hmp("info registers"))
         return Probe(time.monotonic(), status, ticks, registers)
 
-    def wait(self, spec: WaitSpec, reference: RgbImage | None = None) -> WaitResult:
-        """Wait as the spec says (see :mod:`wintage.waiting`)."""
+    def wait(
+        self,
+        spec: WaitSpec,
+        reference: RgbImage | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> WaitResult:
+        """Wait as the spec says (see :mod:`wintage.waiting`); ``sleep`` may raise to end it."""
         try:
-            return wait(self, spec, reference)
+            return wait(self, spec, reference, sleep=sleep)
         except (QmpClosedError, ConnectionError) as error:
             message = f"the machine stopped: QEMU exited ({error})"
             raise MachineStateError(message) from error
@@ -251,6 +258,12 @@ class Vm:
     def _migration_status(self) -> str:
         result = self.qmp.execute("query-migrate")
         return str(result.get("status")) if isinstance(result, dict) else "unknown"
+
+
+@lru_cache(maxsize=4)
+def _reader_for(folder: Path, codepage: str, _stamp: int) -> Reader:
+    """Keep the readers: one takes a second to make. The stamp tells new fonts from old ones."""
+    return Reader(load_fonts(folder, codepage))
 
 
 def save_png(image: RgbImage, out: Path) -> tuple[int, int]:

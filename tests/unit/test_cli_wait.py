@@ -60,7 +60,11 @@ def as_vm(fake: FakeVm) -> Vm:
 @pytest.mark.parametrize(
     ("error", "code", "words"),
     [
-        (WaitTimeoutError("not seen in 1 s", None, None), 3, "timeout: not seen in 1 s"),
+        (
+            WaitTimeoutError("not seen in 1 s", "a logo", None),
+            3,
+            "timeout: not seen in 1 s; a logo",
+        ),
         (MachineStateError("the machine is paused"), 4, "the machine is paused"),
         (QmpError("no QMP greeting"), 1, "no QMP greeting"),
         (ValueError("region 9,9,1,1 is outside the 4x2 screen"), 1, "outside"),
@@ -124,7 +128,7 @@ def test_run_wait_saves_the_screen_and_reports(
     assert "found at 3,1 after 1.5 s" in capsys.readouterr().out
     assert decode_png((tmp_path / "s.png").read_bytes()) == WHITE
 
-    late = FakeVm(WaitTimeoutError("late", WHITE, None), frames=[BLACK])
+    late = FakeVm(WaitTimeoutError("late", "", WHITE), frames=[BLACK])
     args.shot = tmp_path / "late.png"
     with pytest.raises(WaitTimeoutError):
         run_wait(as_vm(late), spec, args)
@@ -195,7 +199,7 @@ def test_qemu_exiting_during_a_wait_is_a_stopped_machine(error: Exception, words
 # Value: why_new=the real-QEMU suite caught this once; units run before every push.
 # Value: seam=none; no_claim=the timeout message.
 def test_the_waits_own_timeout_stays_a_timeout() -> None:
-    error = WaitTimeoutError("text 'x': not seen in 1 s", None, None)
+    error = WaitTimeoutError("text 'x': not seen in 1 s", "", None)
     vm = Vm(cast("Machine", None), cast("MachinePaths", None), cast("QmpClient", ClosedQmp(error)))
     with pytest.raises(WaitTimeoutError):
         vm.wait(WaitSpec(stable=1))

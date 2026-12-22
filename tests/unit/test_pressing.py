@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
 from wintage.machine import parse_machine
 from wintage.qemu import machine_paths
-from wintage.qmp import QmpClient, QmpError
 from wintage.vm import COMBO_HOLD_S, COMBO_SEEN_S, PRESS_HOLD_S, TYPE_HOLD_S, Vm
+
+if TYPE_CHECKING:
+    from wintage.qmp import QmpClient
 
 
 class Keyboard:
@@ -29,8 +31,6 @@ class Keyboard:
         assert command == "input-send-event"
         for event in arguments["events"]:
             data = cast("dict[str, dict[str, str]]", event["data"])
-            if data["key"]["data"] == "nokey":
-                raise QmpError("invalid parameter")
             self.log.append(("+" if data["down"] else "-") + data["key"]["data"])
         return {}
 
@@ -95,8 +95,8 @@ def test_nothing_is_typed_if_a_character_has_no_key(vm: Vm, keyboard: Keyboard) 
 
 
 def test_an_unknown_key_leaves_nothing_down(vm: Vm, keyboard: Keyboard) -> None:
-    with pytest.raises(QmpError):
-        vm.press("nokey")
+    with pytest.raises(ValueError, match="no key 'nokey' in 'ctrl-nokey'"):
+        vm.press("ctrl-nokey")
     assert keyboard.log == []
 
 

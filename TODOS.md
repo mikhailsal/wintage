@@ -32,18 +32,6 @@ P4 someday.
 
 ## Control
 
-### wintage MCP server
-
-**What:** `wintage mcp` (stdio): tools `machines`, `up`, `down`, `screenshot` (image), `text_screen` (text), `key`, `type`, `click`, `wait_for_text`, `save`, `load`, each with a machine name.
-
-**Why:** The vnc-controller sees only 127.0.0.1:5900 (one machine at a time) and reads text through DOS Print Screen. Our own server reaches any machine and reads text from video memory with nothing from the guest.
-
-**Context:** All the parts exist in `vm.py`; `key`/`type`/`wait` take wait conditions (`waiting.WaitSpec`) and should return the final screen as an image, which makes "act, wait, look" one tool call. QMP serves one client at a time, so the server should hold one connection per machine and run its calls one after another. Use the MCP stdio protocol directly (JSON-RPC lines) or the `mcp` package as the only runtime dependency; decide when building. Keep the vnc-controller in `.mcp.json` for VMware machines.
-
-**Effort:** M
-**Priority:** P1
-**Depends on:** None
-
 ### Clean up runs left by a killed test session
 
 **What:** `wintage prune`: stop and delete the runs whose owner is gone (a test session killed by SIGKILL, an out-of-memory kill or a CI timeout).
@@ -260,7 +248,7 @@ P4 someday.
 
 **Effort:** L
 **Priority:** P3
-**Depends on:** wintage MCP server
+**Depends on:** None
 
 ## Quality gates
 
@@ -281,6 +269,14 @@ P4 someday.
 **Depends on:** None
 
 ## Completed
+
+### wintage MCP server
+
+**What:** `wintage mcp` (stdio): tools for AI agents, each with a machine name; the main one, `act`, types, presses, waits and returns the screen.
+
+**Why:** The vnc-controller sees only 127.0.0.1:5900 (one machine at a time), and a step took three or four calls.
+
+**Completed:** 2026-12-22 (`mcp_server.py`, `mcp_tools.py`, `acting.py`), with the protocol written directly, no package. There is no `click` yet: the mouse does not work in Windows 98.
 
 ### OCR for graphics screens
 

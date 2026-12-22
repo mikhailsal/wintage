@@ -12,7 +12,8 @@ interface.
   `throwaway.py` (runs, ready points), `pytest_plugin.py`, `textscreen.py`, `keys.py`, `png.py`,
   `reading.py` (text off a graphics screen), `screentext.py` (its lines, search), `fonts.py`,
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
-  `cli.py`, `cli_*.py`.
+  `targets.py` (`name@run`, start, stop), `acting.py` (type, press, wait, look), `mcp_server.py`
+  (protocol), `mcp_tools.py` (tools), `cli.py`, `cli_*.py`.
 - `machines/*.toml`: machine definitions, in git. Every field is validated; unknown ones fail.
   `[disk] file` must be a plain name ending in `.qcow2`; `[screen] codepage` a one-byte codec.
 - `local.toml` (gitignored, from `local.example.toml`): paths to installation media, product keys.
@@ -119,11 +120,15 @@ Text in graphics modes (`text`, `find`, `wait`):
 - `fonts` refuses while the machine runs, with no disk, without `mcopy` (mtools), or when
   `var/<name>/fonts` holds anything but plain `.fon` files; the old fonts stay then.
 - Left idle for a while, Windows 98 blanks the screen and `text` prints nothing: press `ctrl`.
-MCP: `.mcp.json` (gitignored, from `.mcp.example.json`) starts a vnc-controller on 127.0.0.1:5900
-with no password. `vnc_screenshot` returns QEMU's screen as an image in one call (checked
-2026-12-21 against the BIOS menu). `vnc_text_screenshot` reads new lines of
-`var/win98se/lpt1.txt`, which DOS Print Screen fills. Prefer `wintage text`: it needs nothing
-from the guest.
+MCP: `.mcp.json` (gitignored, from `.mcp.example.json`) starts `wintage mcp`. If you have its tools,
+prefer them to the commands above: `act` types, presses, waits and returns the screen in one call.
+- Give `act` an `until_text` when you know what comes. Without a wait it returns once the screen
+  has changed and stood still for a second: a slow machine may pause longer half-way.
+- Results that begin with TIMEOUT, NOTHING CHANGED or MACHINE STOPPED OR HUNG are not marked as
+  errors: read the first line.
+- A tool or parameter added to `mcp_tools.py` is seen by a client only after it restarts the server.
+- The vnc-controller in the same file looks at 127.0.0.1:5900 with no password. It is for VMware
+  machines; for `win98se` the wintage tools do all it does except the mouse.
 
 ## Follow-ups (TODOS.md)
 Anything noticed but not done goes into `TODOS.md` in gstack's format

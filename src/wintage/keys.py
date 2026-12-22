@@ -64,6 +64,21 @@ _SHIFTED = {
     "?": "slash",
 }
 
+# QEMU's names (QKeyCode) for the keys of a PC keyboard.
+KEYS = frozenset(
+    [
+        *"abcdefghijklmnopqrstuvwxyz0123456789",
+        *(f"f{number}" for number in range(1, 13)),
+        *(f"kp_{digit}" for digit in range(10)),
+        *_PLAIN.values(),
+        *("kp_add", "kp_subtract", "kp_multiply", "kp_divide", "kp_decimal", "kp_enter"),
+        *("shift", "shift_r", "ctrl", "ctrl_r", "alt", "alt_r", "meta_l", "meta_r", "menu"),
+        *("esc", "backspace", "insert", "delete", "home", "end", "pgup", "pgdn"),
+        *("up", "down", "left", "right", "caps_lock", "num_lock", "scroll_lock"),
+        *("print", "sysrq", "pause", "less"),
+    ]
+)
+
 BIOS_SHIFT_FLAGS = 0x417  # a byte the BIOS, DOS and Windows 9x keep: which of these keys are down
 _SHIFT_FLAGS = {
     "shift": 0b0011,  # the right one, the left one
@@ -80,7 +95,12 @@ def parse_combo(combo: str) -> tuple[str, ...]:
     names = [part.strip().lower() for part in combo.split("-")]
     if not combo or any(not name for name in names):
         raise ValueError(f"bad key combination: {combo!r}")
-    return tuple(ALIASES.get(name, name) for name in names)
+    keys = tuple(ALIASES.get(name, name) for name in names)
+    if unknown := [key for key in keys if key not in KEYS]:
+        raise ValueError(
+            f"no key {unknown[0]!r} in {combo!r}; there are: {', '.join(sorted(KEYS))}"
+        )
+    return keys
 
 
 def keys_for_char(char: str) -> tuple[str, ...]:

@@ -16,6 +16,7 @@ from wintage.image import Region, diff_box
 from wintage.png import decode_png
 from wintage.qmp import QmpError
 from wintage.screentext import ScreenText
+from wintage.targets import UsageError
 from wintage.vm import save_png
 from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError
 
@@ -29,10 +30,6 @@ if TYPE_CHECKING:
 EXIT_USAGE = 2
 EXIT_TIMEOUT = 3
 EXIT_MACHINE = 4
-
-
-class UsageError(ValueError):
-    """The wait options contradict each other or are malformed (exit code 2)."""
 
 
 def region(text: str) -> Region:
