@@ -41,7 +41,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D", "INP001", "PLR2004", "S101", "SLF001"]
 "tools/**" = ["INP001", "T201"]
-"src/wintage/cli.py" = ["T201"]
+"src/wintage/cli*.py" = ["T201"]  # the command line prints
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10

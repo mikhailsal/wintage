@@ -25,6 +25,11 @@
     or 0xB0000), decoded in the machine's DOS code page with the PC glyphs for control bytes;
   - pixels: QMP `screendump` (PPM) converted to PNG with zlib;
   - keyboard: QMP `send-key` with QEMU qcodes; text typed with the US layout;
+  - waiting (`waiting.py`): polls the text screen or the pixels (`screendump` read in memory)
+    until text, a template picture (`image.py`, exact match), a change or stillness shows;
+    a cursor-sized change counts only after it has lasted a second, so blinking cursors do not;
+  - health (`health.py`): run state, CPU mode from `info registers`, the BIOS tick count at
+    0x46C; a count standing still in real mode means interrupts no longer arrive (a hang);
   - saved states: HMP `savevm`/`loadvm` inside the qcow2 disk.
 - **Interfaces**: the `wintage` command (`cli.py`) now. Next come the MCP server and pytest
   fixtures for consumers.

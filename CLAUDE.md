@@ -56,13 +56,30 @@ Commands:
 ```sh
 uv run wintage up win98se [--boot-once d]   # d = boot from the CD once
 uv run wintage text win98se                 # text modes only (DOS, setup, BIOS)
-uv run wintage shot win98se /tmp/s.png      # any mode
+uv run wintage shot win98se /tmp/s.png [--region x,y,w,h]    # any mode
 uv run wintage key win98se alt-f4 ret
 uv run wintage type win98se "dir c:"        # US layout only, for now
-uv run wintage wait win98se "regex" --timeout 120
+uv run wintage wait win98se "regex" --timeout 100            # text screens
+uv run wintage wait win98se --image ok.png  # or --change, or --stable 2: any screen
+uv run wintage key win98se ret --change --stable 1 --shot /tmp/s.png   # act, wait, look
+uv run wintage health win98se               # running, hung or stopped?
 uv run wintage save win98se tag; uv run wintage load win98se tag
 uv run wintage down win98se
 ```
+Waiting (`wait`, and `key`/`type` with the same options):
+- Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys),
+  `--stable S` (nothing moves for S seconds: a dialog has finished drawing), `--image PNG`
+  (exact match; cut templates with `shot --region`, in the same video mode and colour depth),
+  a text regex (text modes only), `--region` to look at one part of the picture (not text).
+  `--shot` saves the screen at the end, also on a timeout or a hang. Blinking cursors are
+  ignored.
+- Keep `--timeout` (default 60 s) under the tool's own limit (Bash: 120 s) and call `wait`
+  again if needed. Exit codes: 0 done, 1 error, 2 bad or contradictory options, 3 timeout (the
+  message says what the screen shows), 4 the machine stopped or hung. A hang here means the BIOS
+  timer stood still in real mode for `--hang-after` seconds (10 by default; `health` checks the
+  same), or QEMU did not answer QMP for 30 s.
+- QMP serves one client at a time: while a `wait` runs, another `wintage` command on that
+  machine waits for it (and gives up after 30 s).
 MCP: `.mcp.json` (gitignored, from `.mcp.example.json`) starts a vnc-controller on 127.0.0.1:5900
 with no password. `vnc_screenshot` returns QEMU's screen as an image in one call (checked
 2026-12-21 against the BIOS menu). `vnc_text_screenshot` reads new lines of

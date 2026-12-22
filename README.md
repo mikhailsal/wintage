@@ -44,9 +44,13 @@ their own tests.
 - QEMU started daemonized per machine, with its state in `var/<machine>/`: disk, QMP socket,
   pid file, LPT1 file.
 - The `wintage` command: `machines`, `up`, `down`, `status`, `text` (the text screen from video
-  memory, in the machine's DOS code page), `shot` (PNG), `key`, `type`, `wait` (for a regular
-  expression on the screen), `save`/`load` (the whole machine state).
-- A QMP client, a text-screen decoder and a PPM-to-PNG converter, standard library only.
+  memory, in the machine's DOS code page), `shot` (PNG, whole or a region), `key`, `type`,
+  `wait`, `health`, `save`/`load` (the whole machine state).
+- Waiting on the screen instead of sleeping: for text (text modes), a picture, a change or
+  stillness; `key` and `type` wait the same way after acting and can save a screenshot, so
+  "act, wait, look" is one command. Blinking cursors are ignored. A wait fails fast when the
+  machine stops or hangs (the BIOS timer stands still in real mode); `health` reports the same.
+- A QMP client, a text-screen decoder, PPM-to-PNG and PNG reading, standard library only.
 - A vnc-controller MCP server for Claude Code: copy `.mcp.example.json` to `.mcp.json`
   (gitignored) and set the paths. It looks at 127.0.0.1:5900, which is where the `win98se`
   machine shows its screen.
@@ -69,7 +73,8 @@ make test-integration          # boots the bios-only machine in QEMU
 uv run wintage machines
 uv run wintage up bios-only
 uv run wintage wait bios-only "Press ESC"
-uv run wintage key bios-only esc
+uv run wintage key bios-only esc --change --stable 1 --shot /tmp/menu.png
+uv run wintage health bios-only
 uv run wintage text bios-only
 uv run wintage shot bios-only /tmp/menu.png
 uv run wintage down bios-only

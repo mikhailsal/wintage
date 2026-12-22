@@ -1,0 +1,219 @@
+"""The wait loop against a scripted machine and a fake clock: no emulator, no real sleeping."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from wintage.health import Probe, parse_registers
+from wintage.image import Region
+from wintage.png import RgbImage
+from wintage.textscreen import TextScreen, VideoState
+from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError, wait
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+REAL_MODE = "EIP=0000b5a8 EFL=00000246 HLT=1\nCS =f000 000f0000\nCR0=00000010\n"
+PROTECTED = "EIP=c0001234 EFL=00000202 HLT=0\nCS =0028 00000000\nCR0=80000011\n"
+WIDTH, HEIGHT = 40, 30
+
+
+def frame(*spots: tuple[int, int, int, int]) -> RgbImage:
+    """A black frame with white rectangles (x, y, width, height)."""
+    pixels = bytearray(WIDTH * HEIGHT * 3)
+    for x0, y0, w, h in spots:
+        for y in range(y0, y0 + h):
+            pixels[(y * WIDTH + x0) * 3 : (y * WIDTH + x0 + w) * 3] = b"\xff" * (w * 3)
+    return RgbImage(WIDTH, HEIGHT, bytes(pixels))
+
+
+def blinking(t: float) -> tuple[tuple[int, int, int, int], ...]:
+    """A 9x2 cursor at (2, 20), on for 0.27 s, off for 0.27 s, as QEMU draws it."""
+    return ((2, 20, 9, 2),) if int(t / 0.27) % 2 else ()
+
+
+@dataclass
+class Machine:
+    """A scripted machine: every reading is a function of the fake time."""
+
+    screen: Callable[[float], RgbImage] = lambda _t: frame()
+    text: Callable[[float], str | None] = lambda _t: None
+    status: str = "running"
+    ticks: Callable[[float], int] = lambda t: int(t * 18.2)
+    dump: str = REAL_MODE
+    t: float = 0.0
+    frames_taken: list[float] = field(default_factory=list)
+
+    def now(self) -> float:
+        return self.t
+
+    def sleep(self, seconds: float) -> None:
+        self.t += seconds
+
+    def frame(self) -> RgbImage:
+        self.frames_taken.append(self.t)
+        return self.screen(self.t)
+
+    def text_screen(self) -> TextScreen | None:
+        text = self.text(self.t)
+        if text is None:
+            return None
+        state = VideoState(3, 80, 25, 0, 0, 0)
+        return TextScreen(state, tuple(text.splitlines()), ())
+
+    def probe(self) -> Probe:
+        return Probe(self.t, self.status, self.ticks(self.t), parse_registers(self.dump))
+
+
+def run(machine: Machine, spec: WaitSpec, reference: RgbImage | None = None) -> float:
+    """Wait and return the fake time it ended at."""
+    wait(machine, spec, reference, now=machine.now, sleep=machine.sleep)
+    return machine.t
+
+
+def test_text_wait_reads_no_pictures() -> None:
+    machine = Machine(text=lambda t: "Setup is ready" if t >= 1.5 else "Loading...")
+    assert 1.5 <= run(machine, WaitSpec(text="ready")) < 1.8
+    assert machine.frames_taken == []
+
+
+def test_image_wait_reports_where() -> None:
+    template = frame((0, 0, 3, 2))
+    template = RgbImage(5, 4, b"".join(template.pixels[y * WIDTH * 3 :][:15] for y in range(4)))
+    machine = Machine(screen=lambda t: frame((10, 10, 3, 2)) if t >= 2 else frame())
+    result = wait(machine, WaitSpec(image=template), now=machine.now, sleep=machine.sleep)
+    assert result.found_at == (10, 10)
+    # gstack-timing-ok: machine.now is a fake clock, so elapsed is deterministic
+    assert 2 <= result.elapsed < 2.3
+
+
+def test_change_ignores_a_blinking_cursor() -> None:
+    machine = Machine(screen=lambda t: frame(*blinking(t), *([(0, 0, 30, 5)] if t >= 3 else [])))
+    assert 3 <= run(machine, WaitSpec(change=True), frame()) < 3.3
+
+
+def test_change_counts_a_small_change_once_it_lasts() -> None:
+    machine = Machine(screen=lambda t: frame((5, 5, 2, 13)) if t >= 1 else frame())
+    assert 2 <= run(machine, WaitSpec(change=True), frame()) < 2.3
+
+
+def test_change_measured_from_the_reference_taken_before_the_action() -> None:
+    # The screen changed before the wait began: a reference from before still sees it.
+    machine = Machine(screen=lambda _t: frame((0, 0, 30, 5)))
+    assert run(machine, WaitSpec(change=True), reference=frame()) == 0
+
+
+def test_stable_ignores_a_cursor_blinking_in_one_place() -> None:
+    def screen(t: float) -> RgbImage:
+        drawing = [(0, int(t * 10) % HEIGHT, 30, 1)] if t < 2 else []
+        return frame(*blinking(t), *drawing)
+
+    machine = Machine(screen=screen)
+    assert 3 <= run(machine, WaitSpec(stable=1)) < 3.6
+
+
+def shaded(shade: int) -> RgbImage:
+    """A black frame with an 8x16 cell (a digit) at (4, 4) in one shade of grey."""
+    pixels = bytearray(frame().pixels)
+    for y in range(4, 20):
+        pixels[(y * WIDTH + 4) * 3 : (y * WIDTH + 12) * 3] = bytes([shade]) * 24
+    return RgbImage(WIDTH, HEIGHT, bytes(pixels))
+
+
+def test_stable_waits_while_a_small_area_keeps_redrawing() -> None:
+    # A progress digit redrawn with a new value every 0.25 s until t = 3 is no blinking cursor.
+    machine = Machine(screen=lambda t: shaded(10 + 20 * min(int(t / 0.25), 12)))
+    assert run(machine, WaitSpec(stable=1)) >= 4
+
+
+def test_a_region_off_the_screen_waits_for_the_mode_that_shows_it() -> None:
+    # Text mode first, then a bigger graphics mode in which the region holds the picture.
+    big = bytearray(80 * 60 * 3)
+    for y in (40, 41):
+        big[(y * 80 + 50) * 3 : (y * 80 + 53) * 3] = b"\xff" * 9
+    machine = Machine(screen=lambda t: RgbImage(80, 60, bytes(big)) if t >= 2 else frame())
+    spec = WaitSpec(image=RgbImage(3, 2, b"\xff" * 18), region=Region(48, 38, 10, 10))
+    result = wait(machine, spec, now=machine.now, sleep=machine.sleep)
+    assert result.found_at == (50, 40)
+
+
+def test_stable_restarts_when_a_small_spot_moves() -> None:
+    # A caret moving one cell every 0.5 s (typing) is not stable; it stops at t = 3.
+    machine = Machine(screen=lambda t: frame((min(int(t / 0.5), 6) * 3, 5, 2, 13)))
+    assert run(machine, WaitSpec(stable=1)) >= 4
+
+
+def test_change_then_stable() -> None:
+    machine = Machine(screen=lambda t: frame((0, 0, 30, min(int(t), 4))) if t >= 1 else frame())
+    assert 5 <= run(machine, WaitSpec(change=True, stable=1), frame()) < 5.6
+
+
+def test_timeout_keeps_the_last_screen() -> None:
+    machine = Machine(screen=lambda t: frame(*blinking(t)))
+    with pytest.raises(WaitTimeoutError, match=r"a change: not seen in 2 s; .* 40x30") as caught:
+        run(machine, WaitSpec(change=True, timeout=2), frame())
+    assert caught.value.frame is not None
+    assert caught.value.frame.width == WIDTH
+
+
+def test_text_timeout_shows_the_text() -> None:
+    machine = Machine(text=lambda _t: "C:\\>")
+    with pytest.raises(WaitTimeoutError, match=r"(?s)text 'Setup': not seen in 1 s; screen:\nC:"):
+        run(machine, WaitSpec(text="Setup", timeout=1))
+
+
+def test_a_still_timer_in_real_mode_is_a_hang() -> None:
+    machine = Machine(ticks=lambda _t: 1234)
+    with pytest.raises(MachineStateError, match="hung: the BIOS timer stood still for 4"):
+        run(machine, WaitSpec(change=True, timeout=60, hang_after=4))
+    assert machine.t < 7
+
+
+def test_a_still_timer_in_protected_mode_is_not_a_hang() -> None:
+    machine = Machine(ticks=lambda _t: 1234, dump=PROTECTED)
+    with pytest.raises(WaitTimeoutError):
+        run(machine, WaitSpec(change=True, timeout=20, hang_after=4))
+
+
+def test_hang_watch_can_be_turned_off() -> None:
+    machine = Machine(ticks=lambda _t: 1234)
+    with pytest.raises(WaitTimeoutError):
+        run(machine, WaitSpec(change=True, timeout=20, hang_after=0))
+
+
+def test_a_paused_machine_fails_at_once() -> None:
+    machine = Machine(status="paused")
+    with pytest.raises(MachineStateError, match=r"not running \(paused\)"):
+        run(machine, WaitSpec(stable=1))
+    assert machine.t == 0
+
+
+@pytest.mark.parametrize(
+    ("spec", "words"),
+    [
+        (WaitSpec(text="Setup"), "text 'Setup'"),
+        (WaitSpec(change=True, stable=2), "a change then 2 s without a change"),
+        (WaitSpec(image=frame(), stable=0.5), "the 40x30 image then 0.5 s without a change"),
+        (WaitSpec(stable=3, region=None), "3 s without a change"),
+    ],
+)
+def test_describe(spec: WaitSpec, words: str) -> None:
+    assert spec.describe() == words
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({}, "nothing to wait for"),
+        ({"text": "a", "change": True}, "one of"),
+        ({"image": frame(), "text": "a"}, "one of"),
+        ({"text": "Setup ("}, "bad regular expression 'Setup \\(': missing \\)"),
+        ({"text": "a", "region": Region(0, 0, 5, 5)}, "region looks at pictures"),
+    ],
+)
+def test_spec_refuses(arguments: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        WaitSpec(**arguments)
