@@ -15,7 +15,9 @@
 ```
 
 - **Machines** (`src/wintage/machine.py`, `machines/`): definitions validated field by field.
-  An unknown field is an error, so a typo never silently falls back to a default.
+  An unknown field is an error, so a typo never silently falls back to a default. `[disk] file`
+  must be a plain name ending in `.qcow2` (the state folder holds other files too), and
+  `[screen] codepage` a codec with one byte per character.
 - **Backend: QEMU** (`src/wintage/qemu.py`): builds the command line, starts QEMU daemonized
   (`-daemonize`, `-pidfile`), stops it through QMP `quit` (then SIGTERM, then SIGKILL). State
   lives in `var/<name>/`. Daemonizing means QEMU is never a child of a long test process, so it
@@ -24,8 +26,18 @@
   - text screen: QMP `pmemsave` of the BIOS data area (0x400) and of the text buffer (0xB8000
     or 0xB0000), decoded in the machine's DOS code page with the PC glyphs for control bytes;
   - pixels: QMP `screendump` (PPM) converted to PNG with zlib;
+  - text in graphics modes (`reading.py`, `screentext.py`): Windows 9x draws a letter as the same
+    pixels every time, so the screen is compared with the glyphs of its bitmap fonts, exactly.
+    Per colour, every pixel column becomes one integer, and the letters are looked up in a tree
+    of columns. The bold face, a hot key's underline and the focus frame are drawn by Windows and
+    imitated or erased here. Latin and Cyrillic "a" are one picture: the word around decides
+    which is printed, and a search matches either. What fits no letter shows as U+FFFD;
+  - fonts (`fonts.py`, `fontfiles.py`): `.fon` files (FNT 2.0 and 3.0) copied by
+    `wintage fonts` from the machine's own disk to `var/<name>/fonts/`; runs use them too. The
+    disk is only read: `qemu-img convert` to a temporary raw file, then mtools. It refuses while the
+    machine runs, and when `var/<name>/fonts` holds anything but plain `.fon` files;
   - keyboard: QMP `send-key` with QEMU qcodes; text typed with the US layout;
-  - waiting (`waiting.py`): polls the text screen or the pixels (`screendump` read in memory)
+  - waiting (`waiting.py`): polls the text or the pixels (`screendump` read in memory)
     until text, a template picture (`image.py`, exact match), a change or stillness shows;
     a cursor-sized change counts only after it has lasted a second, so blinking cursors do not;
   - health (`health.py`): run state, CPU mode from `info registers`, the BIOS tick count at
@@ -40,7 +52,8 @@
   old memory over a changed disk would corrupt the guest's file system without a word. A lock
   (`var/<name>/throwaway.lock`) keeps starts, `ready` and `down` of one machine from getting into
   each other's way. If `ready` fails before the machine is switched off, the run goes on.
-- **Interfaces**: the `wintage` command (`cli.py`, `cli_wait.py`, `cli_runs.py`) and a pytest
+- **Interfaces**: the `wintage` command (`cli.py`, `cli_text.py`, `cli_wait.py`,
+  `cli_runs.py`) and a pytest
   plugin (`pytest_plugin.py`: the `wintage_run` fixture). Next comes the MCP server.
 
 ## Decisions
@@ -52,6 +65,11 @@
   goes through the guest's keyboard handler, and fails in programs that take that key. Memory
   needs nothing from the guest. The LPT1 file is still there (`parallel_file = true`) for the
   vnc-controller's `vnc_text_screenshot`, which works this way with VMware today.
+- **The guest's own fonts, not OCR, for graphics modes.** General OCR guesses, and is weak at
+  letters 7 pixels high. Exact comparison never takes one letter for another and needs no
+  library. The price: it reads bitmap fonts only, so web pages in TrueType need another way
+  (the retro proxy gives their text). The fonts are Microsoft's: they stay in `var/`, and the tests
+  draw letters of their own (`tests/unit/letters.py`).
 - **Standard library only in the core.** No Pillow, no VNC library: the core is small and runs
   wherever Python 3.11 runs. Dev tools are pinned in `pyproject.toml`, `uv.lock`.
 - **Software CPU (TCG).** Windows 9x often breaks under KVM, and the host may have no KVM. TCG

@@ -12,11 +12,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0  # the leak check reads the whole history
-      - name: Install uv, shellcheck and QEMU
+      - name: Install uv, shellcheck, QEMU and mtools
         run: |
           pipx install uv==0.10.11
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends shellcheck qemu-system-x86 qemu-utils
+          sudo apt-get install -y --no-install-recommends shellcheck qemu-system-x86 qemu-utils mtools
       - name: Quality gates
         run: sh tools/quality/check.sh
       - name: Emulator tests

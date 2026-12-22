@@ -2,12 +2,14 @@
 
 wintage machines
 wintage up win98se --boot-once d     # first boot from the CD, later boots from the disk
-wintage text win98se                 # the text screen, read from video memory
+wintage text win98se                 # the text on the screen (video memory, or by the fonts)
+wintage find win98se "OK"            # where to click: x,y and the line
+wintage fonts win98se                # once: copy the fonts that graphics modes are read with
 wintage shot win98se screen.png [--region x,y,w,h]
 wintage key win98se ret              # or ctrl-alt-delete, alt-f4, ...
 wintage key win98se ret --change --stable 1 --shot s.png   # act, wait, look: one call
 wintage type win98se "fdisk"
-wintage wait win98se "Setup" --timeout 100                 # text screens
+wintage wait win98se "Setup" --timeout 100                 # any screen
 wintage wait win98se --image ok-button.png                 # any screen
 wintage wait win98se --stable 3                            # nothing moves for 3 s
 wintage health win98se               # running? hung? (BIOS timer, CPU mode, screen)
@@ -29,6 +31,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from wintage.cli_runs import add_ready_command, print_runs, resolve, up_run
+from wintage.cli_text import checked_pattern, cmd_fonts, print_places, print_text
 from wintage.cli_wait import (
     EXIT_MACHINE,
     EXIT_TIMEOUT,
@@ -106,18 +109,15 @@ def cmd_status(workspace: Workspace, args: argparse.Namespace) -> int:
     return _with_vm(workspace, args.machine, _print_status)
 
 
-def _print_text(vm: Vm) -> int:
-    screen = vm.text_screen()
-    if screen is None:
-        print("(graphics mode: use `wintage shot`)")
-        return 0
-    print(screen.text())
-    return 0
-
-
 def cmd_text(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Print the text screen."""
-    return _with_vm(workspace, args.machine, _print_text)
+    """Print the text on the screen."""
+    return _with_vm(workspace, args.machine, print_text)
+
+
+def cmd_find(workspace: Workspace, args: argparse.Namespace) -> int:
+    """Say where a text is on a graphics screen."""
+    pattern = checked_pattern(args.pattern)
+    return _with_vm(workspace, args.machine, lambda vm: print_places(vm, pattern))
 
 
 def cmd_shot(workspace: Workspace, args: argparse.Namespace) -> int:
@@ -203,7 +203,8 @@ def build_parser() -> argparse.ArgumentParser:
     simple: list[tuple[str, Handler, str]] = [
         ("down", cmd_down, "power off"),
         ("status", cmd_status, "run state"),
-        ("text", cmd_text, "print the text screen"),
+        ("text", cmd_text, "print the text on the screen"),
+        ("fonts", cmd_fonts, "copy the screen fonts from the disk, to read graphics modes"),
     ]
     for name, handler, text in simple:
         command = sub.add_parser(name, help=text)
@@ -221,6 +222,10 @@ def build_parser() -> argparse.ArgumentParser:
     shot.add_argument("out")
     shot.add_argument("--region", type=region, metavar="X,Y,W,H", help="only this part")
     shot.set_defaults(handler=cmd_shot)
+    find = sub.add_parser("find", help="where is this text? (graphics modes)")
+    find.add_argument("machine")
+    find.add_argument("pattern", help="regular expression")
+    find.set_defaults(handler=cmd_find)
     check = sub.add_parser("health", help="running, hung or stopped?")
     check.add_argument("machine")
     check.add_argument("--seconds", type=float, default=2.0, help="how long to watch")

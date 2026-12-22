@@ -39,7 +39,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["D", "INP001", "PLR2004", "S101", "SLF001"]
+"tests/**" = ["D", "INP001", "PLR2004", "RUF001", "S101", "SLF001"]  # RUF001: lookalike letters
 "tools/**" = ["INP001", "T201"]
 "src/wintage/cli*.py" = ["T201"]  # the command line prints
 

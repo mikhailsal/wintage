@@ -50,7 +50,7 @@ P4 someday.
 
 **Why:** QEMU is a daemon, so it outlives a killed pytest, and nothing deletes the `runs/t<hex>/` folder. Each one holds memory and disk space until someone runs `wintage down` on it.
 
-**Context:** `wintage machines` lists such runs. `throwaway()` in `src/wintage/throwaway.py` could write its own pid and start time to `run.json`; `prune` would delete the runs of dead owners and leave the ones started by `wintage up`, which have none. Found by two reviewers of PR #3.
+**Context:** `wintage machines` lists such runs. `throwaway()` in `src/wintage/throwaway.py` could write its own pid and start time to `run.json`; `prune` would delete the runs of dead owners and leave the ones started by `wintage up`, which have none. Found by two reviewers of PR #3. The same command could delete `var/<machine>/tmp/fonts-*`: a `wintage fonts` killed by SIGKILL leaves a raw copy of the whole disk there (found in the review of PR #4).
 
 **Effort:** S
 **Priority:** P3
@@ -150,16 +150,52 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
-### OCR for graphics screens
+### Text in TrueType fonts
 
-**What:** Text out of a screenshot when the machine is in a graphics mode (Windows desktop).
+**What:** Read text that Windows 9x draws with TrueType fonts: web pages in Internet Explorer, WordPad, Word.
 
-**Why:** `wait` reads words only in text modes. In graphics modes it can wait for a picture (`--image`), a change or stillness, but not for "Далее" or a window title.
+**Why:** `text`, `find` and `wait` read bitmap fonts only (menus, dialogs, Notepad), so an agent still needs a screenshot to read a page.
 
-**Context:** Bitmap fonts of Windows 9x are fixed; template matching against MS Sans Serif may beat general OCR. Or tesseract, if installed.
+**Context:** At a fixed size without smoothing the letters are fixed pictures too, but the rasterizer with its hinting makes them. Ways: draw each needed face and size once in the guest and cut the glyphs from the screen (kept in `var/`, like the fonts), or take the page's text from the planned retro proxy. `Reader` takes any `Font`, so only the glyphs are missing.
 
 **Effort:** M
 **Priority:** P3
+**Depends on:** None
+
+### Rare misses when reading text off a graphics screen
+
+**What:** Known gaps: a one-stroke word before a space ("I" in "I DO", a leading "- ") is left out of the line; stale text is read when Windows itself runs at 640x400; a scoped `(?i:...)` does not count lookalikes of the other case (`(?i)` at the start does); a pattern that spans lines of several fonts takes the lookalikes of every font on the screen, even of a line it does not touch, and a match over several fonts can hide a shorter one inside it (`EX[^l]T\nOK|OK`); two fonts that explain the same pixels are joined, so their lookalikes chain (one says A or C, the other A or B: B then matches C); a word whose last dot lines up with "..." can be taken for a dotted frame (seen with the tests' font, and with MS Serif 13 for a word that ends in "k"; MS Sans Serif and System are fine).
+
+**Why:** Each can make `find` or `wait` miss a text, or a `wait` see one that is not there.
+
+**Context:** Found by the reviews of PR #4; the owner decided on 2026-12-22 to ship with them. Lookalikes: `ScreenText.contains`, `Reader._twins_in` and `_without_shadows`; the real fix is to keep, for every letter read, what its own picture may be, and to match against that. The machine's real fonts have hardly any chains outside tiny sizes. The stroke: `_with_weak` in `reading.py` stops at a space, since a line of the picture beside a label would otherwise read as "I". 640x400 is also a true size of an 80x25 text mode with 8-dot letters (`VideoState.draws`), and QMP does not say which mode is on; comparing blank cells of the text buffer with the picture would. Also noted there: `_best` keeps a copy of the rest of the line at every letter (26 MB for 1200 letters in a row, more than fit on a screen), and `fonts.py` reads 16 of the 32 bits of the NE header's offset.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### The first key after a ready point can be lost
+
+**What:** Find out why Windows 98 sometimes does not see a key pressed right after `up --ready`, and make the start wait until it does.
+
+**Why:** An agent or a test presses, and nothing happens: the wait after it runs into its timeout.
+
+**Context:** Measured on 2026-12-22 on a computer under heavy load (load average about 20 on 8 cores): `ctrl-esc` right after the start did nothing in 4 runs of 18, after a pause of 2 s in 0 of 9; a second press always worked. The commands are less exposed, as each takes a moment to start. `start` in `qemu.py` returns right after QMP's `cont`. The test in `tests/integration/test_screen_text.py` waits with `stable=2` first.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
+### Which window is active, which control has the focus
+
+**What:** Tell the active window, and read only its text (`text --active`, `find --active`).
+
+**Why:** Text comes from all windows together, so "OK" of a window behind may be found first.
+
+**Context:** The colour of the title bar gives the active window and its frame gives the edges; the dotted frame that `reading.py` erases marks the focused button.
+
+**Effort:** M
+**Priority:** P2
 **Depends on:** None
 
 ### Refuse nonsense durations in `wait` and `health`
@@ -245,6 +281,14 @@ P4 someday.
 **Depends on:** None
 
 ## Completed
+
+### OCR for graphics screens
+
+**What:** Text out of the screen when the machine is in a graphics mode (Windows desktop).
+
+**Why:** `wait` read words only in text modes: it could not wait for "Далее" or a window title.
+
+**Completed:** 2026-12-22, by exact comparison with the bitmap fonts from the machine's own disk instead of OCR (`reading.py`, `wintage fonts`, `wintage find`, `text` and `wait` in any mode).
 
 ### Throwaway runs
 

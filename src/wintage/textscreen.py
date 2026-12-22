@@ -7,11 +7,12 @@ from the guest: it works in any text-mode program, also one that took the Print 
 
 Caveat: a graphical driver (Windows) switches modes without updating the BIOS data area,
 which may then still claim a text mode. The screenshot's size tells the truth in that case
-(QEMU draws the 80x25 text mode as 720x400 pixels).
+(QEMU draws the 80x25 text mode as 720x400 pixels): see :meth:`VideoState.draws`.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 BIOS_DATA_AREA = 0x400
@@ -34,6 +35,7 @@ _TEXT_MODES = {
     3: COLOR_TEXT_BUFFER,  # 80x25, the usual one
     7: MONO_TEXT_BUFFER,  # 80x25, monochrome adapter
 }
+NARROW_COLUMNS = 40  # so few are drawn twice as wide
 
 # The PC shows pictures for bytes 0x00-0x1F and 0x7F; codecs return control characters there.
 _LOW_GLYPHS = " ☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕‼¶§▬↨↑↓→←∟↔▲▼"
@@ -62,6 +64,15 @@ class VideoState:
         """Bytes in one page: two per cell."""
         return self.columns * self.rows * 2
 
+    def draws(self, width: int, height: int) -> bool:
+        """Tell whether QEMU draws this text mode in so many pixels.
+
+        A cell is 8 or 9 pixels wide, or twice that with 40 columns, and up to 32 high.
+        """
+        cell = width / self.columns, height / self.rows
+        widths = (8, 9, 16, 18) if self.columns <= NARROW_COLUMNS else (8, 9)
+        return cell[0] in widths and cell[1] in range(1, 33)
+
 
 @dataclass(frozen=True)
 class TextScreen:
@@ -74,6 +85,10 @@ class TextScreen:
     def text(self) -> str:
         """Return the screen as plain text, without trailing spaces and empty rows."""
         return "\n".join(line.rstrip() for line in self.lines).rstrip("\n")
+
+    def contains(self, pattern: str) -> bool:
+        """Tell whether a regular expression matches somewhere on the screen."""
+        return re.search(pattern, self.text()) is not None
 
 
 def _word(data: bytes, offset: int) -> int:

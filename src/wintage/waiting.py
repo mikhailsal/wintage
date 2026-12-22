@@ -1,7 +1,7 @@
 """Waiting on what the screen does instead of sleeping a guessed time.
 
 A wait has up to two phases:
-1. a condition: text on the text screen (a regular expression), a template image somewhere
+1. a condition: text on the screen (a regular expression), a template image somewhere
    on the screen, or any change against a reference frame (taken before an action);
 2. then, if asked, stability: the screen (or a region of it) stays the same for N seconds,
    which is how a dialog that has finished drawing looks.
@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from wintage.fontfiles import FontsMissingError
 from wintage.health import Probe, timer_stopped, verdict
 from wintage.image import Region, crop, diff_box, find
 
@@ -29,7 +30,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from wintage.png import RgbImage
+    from wintage.screentext import ScreenText
     from wintage.textscreen import TextScreen
+
+    AnyScreen = TextScreen | ScreenText
 
 PROBE_EVERY_S = 2.0
 BLINK_PERSIST_S = 1.0  # a cursor-sized change must last this long to count (a blink does not)
@@ -38,7 +42,7 @@ BLINK_PERSIST_S = 1.0  # a cursor-sized change must last this long to count (a b
 class WaitTimeoutError(TimeoutError):
     """The screen did not do what we waited for in time."""
 
-    def __init__(self, message: str, frame: RgbImage | None, screen: TextScreen | None) -> None:
+    def __init__(self, message: str, frame: RgbImage | None, screen: AnyScreen | None) -> None:
         """Keep the last frame and text screen for the caller to show."""
         super().__init__(message)
         self.frame = frame
@@ -56,8 +60,8 @@ class Screen(Protocol):
         """Return the screen's pixels."""
         ...
 
-    def text_screen(self) -> TextScreen | None:
-        """Return the text screen, or None in a graphics mode."""
+    def read_screen(self, frame: RgbImage | None = None) -> AnyScreen:
+        """Return the text on the screen (this frame of it); FontsMissingError if unreadable."""
         ...
 
     def probe(self) -> Probe:
@@ -113,7 +117,7 @@ class WaitResult:
     """What the screen showed when the wait ended."""
 
     frame: RgbImage | None  # None after a text-only wait: no picture was needed
-    screen: TextScreen | None
+    screen: AnyScreen | None
     found_at: tuple[int, int] | None  # where the image was found
     elapsed: float
 
@@ -128,7 +132,9 @@ class _Run:
     sleep: Callable[[float], None]
     start: float = 0.0
     frame: RgbImage | None = None
-    screen: TextScreen | None = None
+    frame_at: float = 0.0  # when it was taken: reading its text may take seconds
+    screen: AnyScreen | None = None
+    unread: FontsMissingError | None = None  # why the last screen has no text
     small_since: float | None = None  # when a cursor-sized change against the reference began
     _first: Probe | None = None
     _last_probe: float = float("-inf")
@@ -148,9 +154,15 @@ class _Run:
         """Take the screen (text, and the picture if needed) and watch the machine."""
         self._watch()
         if need_frame:
-            self.frame = self.source.frame()
+            self.frame, self.frame_at = self.source.frame(), self.now()
         if self.spec.text is not None:
-            self.screen = self.source.text_screen()
+            try:
+                self.screen, self.unread = (
+                    self.source.read_screen(self.frame if need_frame else None),
+                    None,
+                )
+            except FontsMissingError as error:  # may pass: a logo before a text screen
+                self.screen, self.unread = None, error
 
     def _watch(self) -> None:
         if self.now() - self._last_probe < PROBE_EVERY_S:
@@ -167,12 +179,12 @@ class _Run:
             raise MachineStateError(f"the machine is {verdict(self._first, probe)}")
 
     def seen(self) -> str:
-        """Describe the last screen: its text, or its size in a graphics mode."""
+        """Describe the last screen: its text, or its size if nobody read it."""
         if self.screen is not None:
             return f"screen:\n{self.screen.text()}"
         if self.frame is not None:
             return f"the screen is {self.frame.width}x{self.frame.height} pixels"
-        return "the screen is in a graphics mode"
+        return f"the screen is in {self.unread}"
 
     def pause_or_fail(self) -> None:
         """Sleep one interval, or raise the timeout if the time is up."""
@@ -186,7 +198,7 @@ class _Run:
 def _condition_met(run: _Run, reference: RgbImage | None) -> tuple[bool, tuple[int, int] | None]:
     spec = run.spec
     if spec.text is not None:
-        return run.screen is not None and re.search(spec.text, run.screen.text()) is not None, None
+        return run.screen is not None and run.screen.contains(spec.text), None
     if run.frame is None:
         return False, None
     if spec.image is not None:
@@ -211,8 +223,7 @@ def _changed(run: _Run, reference: RgbImage) -> bool:
 
 def _until_stable(run: _Run) -> None:
     run.look(need_frame=True)
-    held = run.picture()
-    since = run.now()
+    held, since = run.picture(), run.frame_at
     blink: Region | None = None  # where a cursor may blink; its toggling is not a change
     looks: tuple[RgbImage, ...] = ()  # the blink box before and after: cursor on and off
     while True:
@@ -229,10 +240,10 @@ def _until_stable(run: _Run) -> None:
             and crop(held, blink) in looks
         )
         if box is not None and not blinked:
-            since = run.now()
+            since = run.frame_at
             blink = box if box.cursor_sized else None
             looks = (crop(before, box), crop(held, box)) if blink else ()
-        if run.now() - since >= run.spec.stable:
+        if run.frame_at - since >= run.spec.stable:
             return
 
 

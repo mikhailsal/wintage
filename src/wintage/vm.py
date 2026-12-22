@@ -7,14 +7,18 @@ import re
 import shlex
 import tempfile
 import time
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.fontfiles import FontsMissingError
+from wintage.fonts import load_fonts
 from wintage.health import BIOS_TICKS, Probe, parse_registers
 from wintage.image import Region, crop
 from wintage.keys import keys_for_char, parse_combo, send_key_arguments
 from wintage.png import RgbImage, encode_png, parse_ppm
 from wintage.qmp import QmpClient, QmpClosedError, QmpError
+from wintage.reading import Reader
 from wintage.textscreen import (
     BIOS_DATA_AREA,
     BIOS_DATA_AREA_SIZE,
@@ -29,7 +33,8 @@ if TYPE_CHECKING:
 
     from wintage.machine import Machine
     from wintage.qemu import MachinePaths
-    from wintage.waiting import WaitResult
+    from wintage.screentext import ScreenText
+    from wintage.waiting import AnyScreen, WaitResult
 
 # On a loaded host Windows 98 missed 3 of 14 ctrl-esc held for 40 ms, and none held for 100 ms.
 PRESS_HOLD_MS = 100
@@ -48,6 +53,7 @@ class Vm:
         self.machine = machine
         self.paths = paths
         self.qmp = qmp
+        self._last_read: tuple[RgbImage, ScreenText] | None = None  # reading takes about 1 s
 
     def status(self) -> str:
         """Return the run state: ``running``, ``paused``, ``shutdown`` and so on."""
@@ -77,6 +83,29 @@ class Vm:
             return None
         buffer = self.read_memory(address, state.buffer_size)
         return decode_text_buffer(buffer, state, self.machine.codepage)
+
+    def read_screen(self, frame: RgbImage | None = None) -> AnyScreen:
+        """Return the text on the screen in any mode; of this frame of it, if one is given.
+
+        A graphics mode is read with the bitmap fonts of the machine's own Windows; without
+        them this is a FontsMissingError.
+        """
+        screen = self.text_screen()
+        frame = frame or self.frame()
+        if screen is not None and screen.state.draws(frame.width, frame.height):
+            return screen
+        if self._last_read is None or self._last_read[0] != frame:
+            self._last_read = frame, self._reader.read(frame)
+        return self._last_read[1]
+
+    @cached_property
+    def _reader(self) -> Reader:
+        fonts = load_fonts(self.paths.fonts, self.machine.codepage)
+        if not fonts:
+            name = self.machine.name
+            message = f"a graphics mode, and no fonts to read it with: run `wintage fonts {name}`"
+            raise FontsMissingError(message)
+        return Reader(fonts)
 
     def frame(self) -> RgbImage:
         """Return the screen's pixels, as QEMU's display shows them."""
@@ -123,11 +152,11 @@ class Vm:
 
     def wait_for_text(
         self, pattern: str, timeout: float = 60.0, interval: float = 0.5
-    ) -> TextScreen:
-        """Poll the text screen until a regular expression matches it."""
+    ) -> AnyScreen:
+        """Poll the screen's text until a regular expression matches it."""
         result = self.wait(WaitSpec(text=pattern, timeout=timeout, interval=interval))
-        if result.screen is None:  # the condition holds only on a text screen
-            raise AssertionError("text wait ended without a text screen")
+        if result.screen is None:  # the condition holds only on a screen that was read
+            raise AssertionError("text wait ended without a screen")
         return result.screen
 
     def _hmp_checked(self, command_line: str) -> None:

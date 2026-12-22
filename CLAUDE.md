@@ -10,13 +10,16 @@ interface.
 - `src/wintage/`: the library and the `wintage` command (Python 3.11+, standard library only).
   `qmp.py` (QMP client), `qemu.py` (command line, start/stop), `vm.py` (screen, keys, states),
   `throwaway.py` (runs, ready points), `pytest_plugin.py`, `textscreen.py`, `keys.py`, `png.py`,
-  `machine.py` (definitions), `workspace.py`, `cli.py`.
+  `reading.py` (text off a graphics screen), `screentext.py` (its lines, search), `fonts.py`,
+  `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
+  `cli.py`, `cli_*.py`.
 - `machines/*.toml`: machine definitions, in git. Every field is validated; unknown ones fail.
+  `[disk] file` must be a plain name ending in `.qcow2`; `[screen] codepage` a one-byte codec.
 - `local.toml` (gitignored, from `local.example.toml`): paths to installation media, product keys.
 - `.mcp.json` (gitignored, from `.mcp.example.json`): MCP servers with paths on this computer.
 - `media/` (gitignored): the owner's installation media (ISO and the like) on this computer.
 - `var/<machine>/` (gitignored): disk, `qmp.sock`, `qemu.pid`, `lpt1.txt`, `tmp/`, `runs/<run>/`,
-  `ready/<tag>/`.
+  `ready/<tag>/`, `fonts/` (Microsoft's bitmap fonts: they never go into git either).
 - `tests/unit/` (no emulator), `tests/integration/` (real QEMU, marker `integration`).
 
 ## Rules
@@ -61,18 +64,20 @@ Commands:
 ## Driving a machine
 ```sh
 uv run wintage up win98se [--boot-once d]   # d = boot from the CD once
-uv run wintage text win98se                 # text modes only (DOS, setup, BIOS)
+uv run wintage text win98se                 # any mode; a graphics one as x,y,w,h <tab> line
+uv run wintage find win98se "OK|Отмена"     # graphics modes: x,y to click <tab> line; 1 = none
+uv run wintage fonts win98se                # once, machine off: fonts to read graphics modes with
 uv run wintage shot win98se /tmp/s.png [--region x,y,w,h]    # any mode
 uv run wintage key win98se alt-f4 ret
 uv run wintage type win98se "dir c:"        # US layout only, for now
-uv run wintage wait win98se "regex" --timeout 100            # text screens
+uv run wintage wait win98se "regex" --timeout 100            # any screen
 uv run wintage wait win98se --image ok.png  # or --change, or --stable 2: any screen
 uv run wintage key win98se ret --change --stable 1 --shot /tmp/s.png   # act, wait, look
 uv run wintage health win98se               # running, hung or stopped?
 uv run wintage save win98se tag; uv run wintage load win98se tag
 uv run wintage down win98se
 ```
-Throwaway runs: use these for tests and experiments. Every command above takes `name@run`.
+Throwaway runs: use these for tests and experiments. Every command above but `fonts` takes `name@run`.
 ```sh
 uv run wintage up win98se@try1 --ready desktop [--vnc 7]   # goes on from a ready point
 uv run wintage up win98se@prep              # or boot on a throwaway layer
@@ -92,7 +97,7 @@ Waiting (`wait`, and `key`/`type` with the same options):
 - Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys),
   `--stable S` (nothing moves for S seconds: a dialog has finished drawing), `--image PNG`
   (exact match; cut templates with `shot --region`, in the same video mode and colour depth),
-  a text regex (text modes only), `--region` to look at one part of the picture (not text).
+  a text regex (any mode), `--region` to look at one part of the picture (not text).
   `--shot` saves the screen at the end, also on a timeout or a hang. Blinking cursors are
   ignored.
 - Keep `--timeout` (default 60 s) under the tool's own limit (Bash: 120 s) and call `wait`
@@ -102,6 +107,18 @@ Waiting (`wait`, and `key`/`type` with the same options):
   same), or QEMU did not answer QMP for 30 s.
 - QMP serves one client at a time: while a `wait` runs, another `wintage` command on that
   machine waits for it (and gives up after 30 s).
+Text in graphics modes (`text`, `find`, `wait`):
+- Lines come top to bottom across all windows, the ones behind too: there is no "active window".
+- One or two letters count as text only with nothing drawn next to them, unless their font also
+  writes a longer word on the screen: icons are full of letter-like dots.
+- Exact letters or "�": a mouse pointer over a word hides a letter, and a pattern with that letter
+  does not match. Letters that look the same (Latin and Cyrillic "C", "I" and "l") match each other.
+- Case matters: "Display", not "display" (or `(?i)`). Reading a changed screen takes 1-2 s.
+- Not read: TrueType text (web pages, WordPad, often a DOS window: `alt-ret` makes it full screen,
+  a text mode that is read).
+- `fonts` refuses while the machine runs, with no disk, without `mcopy` (mtools), or when
+  `var/<name>/fonts` holds anything but plain `.fon` files; the old fonts stay then.
+- Left idle for a while, Windows 98 blanks the screen and `text` prints nothing: press `ctrl`.
 MCP: `.mcp.json` (gitignored, from `.mcp.example.json`) starts a vnc-controller on 127.0.0.1:5900
 with no password. `vnc_screenshot` returns QEMU's screen as an image in one call (checked
 2026-12-21 against the BIOS menu). `vnc_text_screenshot` reads new lines of

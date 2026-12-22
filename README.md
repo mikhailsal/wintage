@@ -28,7 +28,8 @@ their own tests.
    licensed copies. The repository holds definitions, scripts and notes only.
 3. **Text first.** A text screen is read straight from video memory (no guest cooperation,
    exact characters, cursor and colours). Browsers report script errors as text through a
-   proxy. Pixels are for what has no text.
+   proxy. In a graphics mode the letters are compared with the system's own bitmap fonts, dot by
+   dot: no guessing. Pixels are for what has no text.
 4. **Tests never change a base machine.** A test starts from a saved state on a throwaway
    layer and is gone afterwards. An installed system is built once and reused.
 5. **One observation per call.** For an agent, a screenshot or a text screen is one tool call,
@@ -43,10 +44,16 @@ their own tests.
 - Machine definitions with strict validation (`machines/bios-only.toml`, `machines/win98se.toml`).
 - QEMU started daemonized per machine, with its state in `var/<machine>/`: disk, QMP socket,
   pid file, LPT1 file.
-- The `wintage` command: `machines`, `up`, `down`, `status`, `text` (the text screen from video
-  memory, in the machine's DOS code page), `shot` (PNG, whole or a region), `key`, `type`,
+- The `wintage` command: `machines`, `up`, `down`, `status`, `text` (the text on the
+  screen), `find` (where a text is, to click on it), `shot` (PNG, whole or a region), `key`, `type`,
   `wait`, `health`, `save`/`load` (the whole machine state).
-- Waiting on the screen instead of sleeping: for text (text modes), a picture, a change or
+- Text in every mode. A text screen comes from video memory. A Windows 9x desktop is read by the
+  bitmap fonts that `wintage fonts win98se` copies once from the machine's own disk into `var/`
+  (never into git): every line with its place, menus, bold titles and disabled buttons too, in
+  1-2 s. Before the fonts are copied, `text` and `find` in a graphics mode end with an error that
+  names that command. What cannot be read, such as a letter under the mouse pointer, shows as "�". TrueType
+  text (web pages, WordPad, often a DOS window) is not read yet.
+- Waiting on the screen instead of sleeping: for text, a picture, a change or
   stillness; `key` and `type` wait the same way after acting and can save a screenshot, so
   "act, wait, look" is one command. Blinking cursors are ignored. A wait fails fast when the
   machine stops or hangs (the BIOS timer stands still in real mode); `health` reports the same.
@@ -91,5 +98,5 @@ uv run wintage down bios-only@try1
 Windows 98 SE: copy `local.example.toml` to `local.toml`, set the path to the CD image, then
 follow [docs/win98se-install.md](docs/win98se-install.md).
 
-Needs: Linux, `qemu-system-i386` and `qemu-img` (QEMU 6.2 or later), uv, shellcheck.
-Without `/dev/kvm` QEMU emulates the CPU in software, and Windows 9x prefers that anyway.
+Needs: Linux, `qemu-system-i386` and `qemu-img` (QEMU 6.2 or later), uv, shellcheck; mtools for
+`wintage fonts`. Without `/dev/kvm` QEMU emulates the CPU in software, and Windows 9x prefers that anyway.

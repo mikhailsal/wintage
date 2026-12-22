@@ -139,8 +139,9 @@ def _read_qemu(table: _Table) -> QemuHardware:
 def _read_disk(table: _Table) -> Disk:
     disk = Disk(file=table.text("file", "disk.qcow2"), size=table.text("size", "2G"))
     table.finish()
-    if "/" in disk.file or disk.file.startswith("."):
-        raise DefinitionError("[disk] file is a plain file name inside the state folder")
+    if "/" in disk.file or disk.file.startswith(".") or not disk.file.endswith(".qcow2"):
+        # The ending also keeps it apart from what else is there: "fonts", "tmp", "qemu.pid".
+        raise DefinitionError("[disk] file is a plain name like disk.qcow2, in the state folder")
     return disk
 
 
@@ -166,13 +167,26 @@ def parse_machine(name: str, data: Mapping[str, object]) -> Machine:
         cdrom_media=cdrom.optional_text("media"),
         boot_order=boot.text("order", "c"),
         boot_menu_ms=boot.integer("menu_timeout_ms", 0),
-        codepage=screen.text("codepage", "cp437"),
+        codepage=_codepage(screen.text("codepage", "cp437"), name),
         vnc_display=screen.optional_integer("vnc_display"),
         parallel_file=ports.boolean("parallel_file", default=False),
     )
     for table in (cdrom, boot, screen, ports):
         table.finish()
     return machine
+
+
+def _codepage(codec: str, name: str) -> str:
+    """Check that a codec turns every byte into one character, as a text screen needs."""
+    pairs = bytes(byte for first in range(256) for second in range(256) for byte in (first, second))
+    try:
+        table = [bytes([byte]).decode(codec, errors="replace") for byte in range(256)]
+        single = pairs.decode(codec, errors="replace") == "".join(table[byte] for byte in pairs)
+    except (LookupError, UnicodeError) as error:
+        raise DefinitionError(f"{name}: unknown codepage {codec!r}") from error
+    if not single:
+        raise DefinitionError(f"{name}: codepage {codec!r} is not one byte per character")
+    return codec
 
 
 def machine_names(machines_dir: Path) -> list[str]:
