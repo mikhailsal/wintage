@@ -22,6 +22,9 @@ wintage ready win98se@try1 desktop   # freeze the run: a point to start other ru
 wintage up win98se@try2 --ready desktop                    # goes on from there, no boot
 wintage down win98se@try2            # stop the run and delete what it wrote
 
+wintage play win98se@try2 open-page.toml url=http://10.0.2.2:8000/ title=Home
+wintage draft win98se@try2           # a recipe made of what was done with the run by hand
+
 wintage mcp                          # the same for AI agents: an MCP server on stdio
 """
 
@@ -33,8 +36,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.acting import Step, knowing_old_failure
+from wintage.cli_recipe import add_recipe_commands
 from wintage.cli_text import checked_pattern, cmd_fonts, print_places, print_text
 from wintage.cli_wait import (
+    EXIT_FAILED,
     EXIT_MACHINE,
     EXIT_TIMEOUT,
     EXIT_USAGE,
@@ -44,11 +50,11 @@ from wintage.cli_wait import (
     run_wait,
     spec_from_args,
 )
-from wintage.keys import parse_combo
-from wintage.machine import DefinitionError
+from wintage.journal import recording, step_fields
 from wintage.mcp_tools import serve_stdio
 from wintage.qemu import LaunchError
 from wintage.qmp import QmpError
+from wintage.tables import DefinitionError
 from wintage.targets import (
     StartOptions,
     UsageError,
@@ -58,7 +64,7 @@ from wintage.targets import (
     running,
     take_down,
 )
-from wintage.waiting import MachineStateError, WaitTimeoutError
+from wintage.waiting import FailureSeenError, MachineStateError, WaitTimeoutError
 from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
@@ -135,35 +141,34 @@ def cmd_shot(workspace: Workspace, args: argparse.Namespace) -> int:
     return _with_vm(workspace, args.machine, shoot)
 
 
-def _act_then_wait(
-    workspace: Workspace, args: argparse.Namespace, act: Callable[[Vm], None]
-) -> int:
-    """Do something, then wait as the options say; a change counts from before the action."""
-    spec = spec_from_args(args)
+def _do(workspace: Workspace, args: argparse.Namespace, step: Step) -> int:
+    """Type, press, then wait; a change counts from before the input."""
 
     def run(vm: Vm) -> int:
-        reference = vm.frame() if spec is not None and spec.change else None
-        act(vm)
-        return run_wait(vm, spec, args, reference)
+        spec, reference = step.wait, None
+        with recording(vm, step_fields(step)) as result:
+            if spec is not None and (step.text or step.keys):
+                reference = vm.frame()
+                spec = knowing_old_failure(vm, spec, reference)
+            if step.text:
+                vm.type_text(step.text)
+            for combo in step.keys:
+                vm.press(combo)
+            code = run_wait(vm, spec, args, reference)
+            result.ok, result.message = True, "done"
+        return code
 
     return _with_vm(workspace, args.machine, run)
 
 
 def cmd_key(workspace: Workspace, args: argparse.Namespace) -> int:
     """Press key combinations, one after another; then wait if asked."""
-    for combo in args.combos:
-        parse_combo(combo)  # a typo is found before the first key is pressed
-
-    def press(vm: Vm) -> None:
-        for combo in args.combos:
-            vm.press(combo)
-
-    return _act_then_wait(workspace, args, press)
+    return _do(workspace, args, Step(keys=tuple(args.combos), wait=spec_from_args(args)))
 
 
 def cmd_type(workspace: Workspace, args: argparse.Namespace) -> int:
     """Type text (US layout); then wait if asked."""
-    return _act_then_wait(workspace, args, lambda vm: vm.type_text(args.text))
+    return _do(workspace, args, Step(args.text, wait=spec_from_args(args)))
 
 
 def cmd_wait(workspace: Workspace, args: argparse.Namespace) -> int:
@@ -172,7 +177,7 @@ def cmd_wait(workspace: Workspace, args: argparse.Namespace) -> int:
     if spec is None:
         print("wintage wait: give a pattern, --image, --change or --stable", file=sys.stderr)
         return 2
-    return _with_vm(workspace, args.machine, lambda vm: run_wait(vm, spec, args))
+    return _do(workspace, args, Step(wait=spec))
 
 
 def cmd_health(workspace: Workspace, args: argparse.Namespace) -> int:
@@ -237,6 +242,7 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--seconds", type=float, default=2.0, help="how long to watch")
     check.set_defaults(handler=cmd_health)
     _add_input_commands(sub)
+    add_recipe_commands(sub)
     ready = sub.add_parser("ready", help="freeze a throwaway run: others start from it")
     ready.add_argument("machine", metavar="name@run")
     ready.add_argument("tag")
@@ -278,6 +284,9 @@ def main(argv: list[str] | None = None) -> int:
     except WaitTimeoutError as error:
         print(f"wintage: timeout: {error}", file=sys.stderr)
         return EXIT_TIMEOUT
+    except FailureSeenError as error:
+        print(f"wintage: {error}", file=sys.stderr)
+        return EXIT_FAILED
     except MachineStateError as error:
         print(f"wintage: {error}", file=sys.stderr)
         return EXIT_MACHINE

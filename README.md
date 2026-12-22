@@ -62,11 +62,17 @@ their own tests.
   and `up name@run --ready TAG` goes on from there: a Windows 98 desktop in about 1-3 s instead
   of a boot of about a minute. Several runs work side by side. For pytest there is a
   `wintage_run` fixture (`wintage.pytest_plugin`).
+- Recipes: steps with a machine in a TOML file, each with what it waits for. `wintage play`, a
+  test (`vm.play`) and an AI agent play the same file, and a failure tells the step, the text on
+  the screen and leaves a picture. `wintage draft` makes a recipe out of what was done by hand
+  with a throwaway run. Two for Windows 98 are here: the first start of Internet Explorer, and
+  opening a page in it. See [docs/recipes.md](docs/recipes.md).
 - A QMP client, a text-screen decoder, PPM-to-PNG and PNG reading, standard library only.
 - An MCP server for AI agents, `wintage mcp`: copy `.mcp.example.json` to `.mcp.json`
   (gitignored) and set the paths. Its tool `act` types, presses keys, waits for a text, a picture,
   a change or stillness, and returns the screen as text or as an image, all in one call.
-  `look`, `health`, `machines`, `up`, `down`, `ready`, `save` and `load` do the rest. It reaches
+  `play` and `draft` are for recipes; `look`, `health`, `machines`, `up`, `down`, `ready`, `save`
+  and `load` do the rest. It reaches
   every machine and run; the vnc-controller in the same file is for VMware machines.
 - Quality gates: ruff (all rules), mypy --strict, shellcheck, size limits, a leak check
   (installation media, binaries and product keys never reach git), unit tests. The pre-push
@@ -95,6 +101,14 @@ uv run wintage down bios-only
 
 uv run wintage up bios-only@try1       # a throwaway run; `down bios-only@try1` deletes it
 uv run wintage down bios-only@try1
+```
+
+With Windows 98 installed and its ready point `browser` made (see the install notes):
+
+```sh
+uv run wintage up win98se@try1 --ready browser
+uv run wintage play win98se@try1 ie-open url=http://10.0.2.2:8000/ title="Your page's title"
+uv run wintage down win98se@try1
 ```
 
 Windows 98 SE: copy `local.example.toml` to `local.toml`, set the path to the CD image, then

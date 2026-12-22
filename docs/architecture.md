@@ -54,15 +54,27 @@
   old memory over a changed disk would corrupt the guest's file system without a word. A lock
   (`var/<name>/throwaway.lock`) keeps starts, `ready` and `down` of one machine from getting into
   each other's way. If `ready` fails before the machine is switched off, the run goes on.
-- **Interfaces**: the `wintage` command (`cli.py`, `cli_text.py`, `cli_wait.py`), a pytest
+- **Recipes** ([recipes.md](recipes.md)):
+  - `recipe.py` reads the TOML into the same `Step` that `acting.py` performs, checks every field
+    (`tables.py`, shared with the machine definitions) and fills in parameters: as they are in what
+    is typed, escaped in patterns;
+  - `playing.py` performs the steps in turn and stops at the first that fails. `Vm.play`,
+    `wintage play` and the MCP tool `play` are thin layers over it;
+  - `journal.py` keeps what was done with a throwaway run in its folder (`journal/steps.jsonl`,
+    screens as PNG or text), whichever interface did it. If it cannot be written, the step still
+    counts and a warning is logged. A base machine has none: nobody would delete it;
+  - `draft.py` turns a journal into a recipe. It joins a look into the input before it and
+    suggests texts that were new on the screen. Screens are read only here, so the journal costs a
+    run no more than two pictures for each step.
+- **Interfaces**: the `wintage` command (`cli.py`, `cli_text.py`, `cli_wait.py`, `cli_recipe.py`), a pytest
   plugin (`pytest_plugin.py`: the `wintage_run` fixture) and an MCP server for AI agents. What
   `name@run` means, and how machines start, stop and freeze, is shared (`targets.py`).
 - **MCP server** (`wintage mcp`):
   - `acting.py`: one step, "type, press, wait, look", for the tool `act` and for scripts. With
     input and no wait it waits until the screen reacts and comes to rest. Timeouts and dead
     machines are outcomes with the last screen, not errors: an agent needs the screen most then;
-  - `mcp_tools.py`: the tools, and how a screen is returned: text by default, a picture when
-    asked for or when there is no text. `up`, `save` and `load` touch a base machine with a disk
+  - `mcp_tools.py`: the tools; `mcp_view.py`: how a screen is returned: text by default, a picture
+    when asked for or when there is no text. `up`, `save` and `load` touch a base machine with a disk
     only with `write_base`. Only `act` writes files (`save_to`), and never over an existing one;
   - `mcp_server.py`: the protocol on stdio, for clients of 2026-07-28 (no session) and for older
     ones (`initialize`). The calls of one machine wait for each other in a line (`Lines`), which
@@ -90,6 +102,8 @@
 - **Software CPU (TCG).** Windows 9x often breaks under KVM, and the host may have no KVM. TCG
   is slower but behaves the same everywhere, including CI.
 
+- **Recipes without conditions or loops.** A recipe is data that three interfaces play and a
+  draft can write. What needs a decision is Python that calls `vm.play`.
 - **Memory in a file, not `savevm`, for ready points.** `savevm` keeps the state inside the
   qcow2 disk that made it, and an overlay cannot load it from the disk underneath.
 

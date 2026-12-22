@@ -10,18 +10,26 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, diff_box
 from wintage.keys import keys_for_char, parse_combo
 from wintage.matching import SlowPatternError
 from wintage.qmp import QmpError
-from wintage.vm import telling_loss
-from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError
+from wintage.waiting import (
+    FailureSeenError,
+    MachineStateError,
+    UnwatchedError,
+    WaitSpec,
+    WaitTimeoutError,
+    telling_loss,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from wintage.png import RgbImage
     from wintage.vm import Vm
+    from wintage.waiting import AnyScreen, WaitResult
 
     Sleep = Callable[[float], None]
 
@@ -50,6 +58,11 @@ class Step:
         for combo in self.keys:
             parse_combo(combo)
 
+    def describe(self) -> str:
+        """Return the input in words, for messages."""
+        typed = [f"type {self.text!r}"] if self.text else []
+        return ", ".join([*typed, *self.keys]) or "look"
+
 
 @dataclass(frozen=True)
 class Outcome:
@@ -59,20 +72,28 @@ class Outcome:
     message: str
     frame: RgbImage | None  # the last screen; None when QEMU is gone
     changed: Region | None = None  # what differs from the screen before the step
+    screen: AnyScreen | None = None  # the text of the frame, if it was read and may be gone now
 
 
 def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
     """Do a step. ``sleep`` is called while typing, pressing and waiting; it may raise to end it."""
-    before = vm.frame()
     try:
         with telling_loss():
-            if step.text:
-                vm.type_text(step.text, sleep)
-            for combo in step.keys:
-                vm.press(combo, sleep)
+            before = vm.frame()
+    except MachineStateError as error:
+        return Outcome(ok=False, message=f"MACHINE STOPPED OR HUNG: {error}", frame=None)
+    screen = None
+    try:
+        with telling_loss():
+            step = _give_input(vm, step, before, sleep)
         ok, message, frame = _wait(vm, step, before, sleep)
     except WaitTimeoutError as error:
         ok, message, frame = False, f"TIMEOUT: {error.reason}", error.frame
+    except FailureSeenError as error:
+        ok, message, frame = False, f"FAILURE SEEN: {error.reason}", error.frame
+        screen = error.screen
+    except UnwatchedError as error:
+        ok, message, frame = False, f"SCREEN NOT READ: {error}", error.frame
     except SlowPatternError as error:
         ok, message, frame = False, f"BAD PATTERN: {error}", None
     except MachineStateError as error:
@@ -82,21 +103,48 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
             frame = frame or vm.frame()
     except MachineStateError as error:  # it may be meant: the last words of a shutdown were seen
         return Outcome(ok, f"{message}; then MACHINE STOPPED OR HUNG: {error}", None)
-    return Outcome(ok, message, frame, diff_box(before, frame))
+    return Outcome(ok, message, frame, diff_box(before, frame), screen)
+
+
+def _give_input(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> Step:
+    """Type and press; return the step with the failures its wait must know as old ones."""
+    if step.wait and (step.text or step.keys):
+        step = replace(step, wait=knowing_old_failure(vm, step.wait, before))
+    if step.text:
+        vm.type_text(step.text, sleep)
+    for combo in step.keys:
+        vm.press(combo, sleep)
+    return step
+
+
+def knowing_old_failure(vm: Vm, spec: WaitSpec, before: RgbImage) -> WaitSpec:
+    """Look, before an input, which texts that mean failure are there from an earlier one."""
+    if spec.fail_text is None:
+        return spec
+    try:
+        old = frozenset(vm.read_screen(before).matching(spec.fail_text))
+    except FontsMissingError:
+        return spec
+    return replace(spec, old_failures=old)
 
 
 def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str, RgbImage | None]:
     """Wait as the step says: whether it has come, how it went, and the last frame if taken."""
     spec = step.wait
     if (step.text or step.keys) and _only_stable(spec):
-        limit = REACT_S if spec is None else spec.timeout
-        reaction = _reaction(vm, before, spec.region if spec else None, limit, sleep)
+        change = (
+            WaitSpec(change=True, timeout=REACT_S)
+            if spec is None
+            else replace(spec, change=True, stable=0.0)  # its fail_text counts from the start
+        )
+        reaction = _reaction(vm, before, change, sleep)
         if reaction is None:
-            message = f"NOTHING CHANGED on the screen in {limit:g} s after the input"
+            message = f"NOTHING CHANGED on the screen in {change.timeout:g} s after the input"
             return spec is None, message, None
         if spec is None:
             return True, _settle(vm, sleep), None
-        spec = replace(spec, timeout=max(0.0, spec.timeout - reaction))
+        left = max(0.0, spec.timeout - reaction.elapsed)
+        spec = replace(spec, timeout=left, old_failures=reaction.old_failures)
     if spec is None:
         return True, "looked", None
     result = vm.wait(spec, before if spec.change else None, sleep)
@@ -109,12 +157,12 @@ def _only_stable(spec: WaitSpec | None) -> bool:
     return spec is None or (spec.text is None and spec.image is None and not spec.change)
 
 
-def _reaction(
-    vm: Vm, before: RgbImage, region: Region | None, limit: float, sleep: Sleep
-) -> float | None:
-    """Wait for a first change after an input: the seconds it took, or None if there is none."""
+def _reaction(vm: Vm, before: RgbImage, change: WaitSpec, sleep: Sleep) -> WaitResult | None:
+    """Wait for a first change after an input; None if there is none."""
     try:
-        return vm.wait(WaitSpec(change=True, region=region, timeout=limit), before, sleep).elapsed
+        return vm.wait(change, before, sleep)
+    except UnwatchedError as error:  # a logo on the way, perhaps: the next wait will tell
+        return error.result
     except WaitTimeoutError:
         return None
 

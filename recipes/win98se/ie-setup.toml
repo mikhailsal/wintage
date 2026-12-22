@@ -1,0 +1,61 @@
+# From a Windows that has never been on the network to an open Internet Explorer 5: the
+# "Мастер подключения к Интернету" comes up at the first start and has to be told once that the
+# network is a LAN without a proxy. Play it from the ready point `desktop`. Only an address on
+# the network brings the wizard up, so this one is asked for: a port of this computer that nobody
+# listens on.
+about = "Start Internet Explorer for the first time: connect by LAN, no proxy, no mail; ends at about:blank, full screen wide"
+params = []
+
+[[step]]  # a key pressed right after a ready point can get lost
+stable = 2
+
+[[step]]
+keys = ["ctrl-esc"]
+until_text = "Выполнить"
+
+[[step]]
+keys = ["up", "up", "up", "ret"]
+until_text = "Открыть:"
+
+[[step]]
+type = "iexplore http://10.0.2.2:9/\n"
+until_text = "Получить новую учетную запись"
+fail_text = "Сервер не найден - Microsoft Internet Explorer"  # the wizard was passed before
+
+[[step]]  # the third choice: by hand, or over a local network
+keys = ["down", "down", "ret"]
+until_text = "Как вы подключаетесь к Интернету"
+
+[[step]]  # the second choice: over a local network
+keys = ["down", "ret"]
+until_text = "Параметры Интернета для локальной сети"
+
+[[step]]  # the space clears "find a proxy automatically"
+type = " "
+keys = ["ret"]
+until_text = "Создать учетную запись почты Интернета"
+
+[[step]]  # no
+keys = ["down", "ret"]
+until_text = "Для завершения нажмите кнопку"
+
+[[step]]
+keys = ["ret"]
+until_text = "Сервер не найден - Microsoft Internet Explorer"
+
+[[step]]  # a small window cuts long page titles off, and `ie-open` waits for a title
+keys = ["alt-spc"]
+until_text = "Развернуть"
+
+[[step]]  # from below: close, maximize
+keys = ["up", "up", "ret"]
+until_text = "Печать"
+
+[[step]]
+keys = ["ctrl-o"]
+until_text = "Открыть:"
+
+[[step]]
+type = "about:blank\n"
+until_text = "about:blank - Microsoft Internet Explorer"
+stable = 2

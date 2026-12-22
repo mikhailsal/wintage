@@ -14,7 +14,13 @@ from wintage.health import Probe, parse_registers
 from wintage.png import RgbImage, decode_png
 from wintage.qmp import QmpClosedError, QmpError
 from wintage.vm import Vm, save_png
-from wintage.waiting import MachineStateError, WaitResult, WaitSpec, WaitTimeoutError
+from wintage.waiting import (
+    FailureSeenError,
+    MachineStateError,
+    WaitResult,
+    WaitSpec,
+    WaitTimeoutError,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -66,6 +72,7 @@ def as_vm(fake: FakeVm) -> Vm:
             "timeout: not seen in 1 s; a logo",
         ),
         (MachineStateError("the machine is paused"), 4, "the machine is paused"),
+        (FailureSeenError("the screen shows 'E'", "E 5", None), 5, "the screen shows 'E'; E 5"),
         (QmpError("no QMP greeting"), 1, "no QMP greeting"),
         (ValueError("region 9,9,1,1 is outside the 4x2 screen"), 1, "outside"),
     ],
@@ -96,6 +103,8 @@ def test_main_maps_failures_to_exit_codes(
         (["wait", "m", "("], 2, "bad regular expression"),
         (["key", "m", "ret", "--text", "("], 2, "bad regular expression"),
         (["wait", "m", "Setup", "--region", "0,0,8,8"], 2, "region looks at pictures"),
+        (["wait", "m", "x", "--fail-text", "("], 2, "bad regular expression"),
+        (["key", "m", "ret", "--fail-text", "x"], 2, "goes with a wait"),
         (["wait", "m", "--change", "--image", "{tmp}/ok.png"], 2, "one of"),
         (["type", "m", "x", "--image", "{tmp}/not.png"], 1, "not a PNG"),
     ],

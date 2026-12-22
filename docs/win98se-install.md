@@ -142,6 +142,21 @@ Below, `hmp` means an HMP command sent through QMP (`Vm.qmp.hmp(...)`); TODOS.md
     in the same QEMU process; the desktop came back. Shut Windows down from the Start menu
     ("Выключить компьютер"): APM powers the machine off and QEMU exits by itself.
 
+## Ready points
+
+Both are made on throwaway runs; the base disk stays as the install left it.
+
+1. `desktop`: `wintage up win98se@prep`, wait for an idle desktop, `wintage ready win98se@prep desktop`.
+2. `browser` (Internet Explorer set up, open at about:blank), made 2026-12-22:
+   ```sh
+   uv run wintage up win98se@prep --ready desktop
+   uv run wintage play win98se@prep ie-setup        # the connection wizard, about a minute
+   uv run wintage wait win98se@prep --stable 5 --region 0,0,800,570   # without the clock
+   uv run wintage ready win98se@prep browser
+   ```
+
+A new `desktop` point needs a new `browser` point after it.
+
 ## Notes
 - Software CPU (TCG): setup takes a while. Don't use KVM for Windows 9x.
 - Keyboard only. The PS/2 mouse could not be driven: `vnc_click` did not move the cursor,

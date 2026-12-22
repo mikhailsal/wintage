@@ -16,9 +16,11 @@ from wintage.fonts import load_fonts
 from wintage.health import BIOS_TICKS, Probe, parse_registers
 from wintage.image import Region, crop
 from wintage.keys import BIOS_SHIFT_FLAGS, key_events, keys_for_char, parse_combo, seen_down
+from wintage.playing import RecipeFailedError, play, words_on_screen
 from wintage.png import RgbImage, encode_png, parse_ppm
 from wintage.qmp import QmpClient, QmpClosedError, QmpError
 from wintage.reading import Reader
+from wintage.recipe import find_recipe
 from wintage.textscreen import (
     BIOS_DATA_AREA,
     BIOS_DATA_AREA_SIZE,
@@ -26,11 +28,13 @@ from wintage.textscreen import (
     decode_text_buffer,
     parse_bios_data_area,
 )
-from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError, wait
+from wintage.waiting import WaitSpec, telling_loss, wait
+from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from wintage.acting import Outcome
     from wintage.machine import Machine
     from wintage.qemu import MachinePaths
     from wintage.screentext import ScreenText
@@ -52,21 +56,6 @@ _STATE_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")  # it goes into a comm
 _HMP_ERROR = re.compile(r"^(Error|error):|Could not|does not", re.MULTILINE)
 
 
-@contextlib.contextmanager
-def telling_loss() -> Iterator[None]:
-    """Turn a connection that broke or went silent into a MachineStateError."""
-    try:
-        yield
-    except (QmpClosedError, ConnectionError) as error:
-        message = f"the machine stopped: QEMU exited ({error})"
-        raise MachineStateError(message) from error
-    except WaitTimeoutError:
-        raise  # the wait's own timeout: the screen never showed what it waited for
-    except TimeoutError as error:  # a QMP read timed out
-        message = f"the machine is hung: QEMU does not answer ({error})"
-        raise MachineStateError(message) from error
-
-
 class Vm:
     """A running machine, reached through its QMP socket."""
 
@@ -75,6 +64,8 @@ class Vm:
         self.machine = machine
         self.paths = paths
         self.qmp = qmp
+        self.recipes = Workspace(default_root()).recipes_dir
+        self.pictures: Path | None = None  # for pictures that should outlive a throwaway run
         self._last_read: tuple[RgbImage, ScreenText] | None = None  # reading takes about 1 s
 
     def status(self) -> str:
@@ -83,19 +74,25 @@ class Vm:
         status = result.get("status") if isinstance(result, dict) else None
         return str(status)
 
-    def _scratch_file(self, suffix: str) -> Path:
-        self.paths.scratch.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=self.paths.scratch, suffix=suffix, delete=False) as f:
-            return Path(f.name)
+    def _dump(self, suffix: str, command: str, **arguments: object) -> bytes:
+        """Return what a QMP command writes to a file."""
+        path: Path | None = None
+        scratch = self.paths.scratch
+        try:
+            scratch.mkdir(exist_ok=True)  # without parents: a deleted run must not come back
+            with tempfile.NamedTemporaryFile(dir=scratch, suffix=suffix, delete=False) as file:
+                path = Path(file.name)
+            self.qmp.execute(command, {**arguments, "filename": str(path)})
+            return path.read_bytes()
+        except FileNotFoundError as error:
+            raise QmpClosedError(f"its folder {self.paths.folder} is deleted") from error
+        finally:
+            if path is not None:
+                path.unlink(missing_ok=True)
 
     def read_memory(self, address: int, size: int) -> bytes:
         """Bytes of the guest's physical memory."""
-        path = self._scratch_file(".bin")
-        try:
-            self.qmp.execute("pmemsave", {"val": address, "size": size, "filename": str(path)})
-            return path.read_bytes()
-        finally:
-            path.unlink(missing_ok=True)
+        return self._dump(".bin", "pmemsave", val=address, size=size)
 
     def text_screen(self) -> TextScreen | None:
         """Return the text screen, or None when the BIOS says a graphics mode is on."""
@@ -112,7 +109,7 @@ class Vm:
         A graphics mode is read with the bitmap fonts of the machine's own Windows; without
         them this is a FontsMissingError.
         """
-        screen = self.text_screen()
+        screen = self.text_screen()  # first: a frame taken here is not older than the text
         frame = frame or self.frame()
         if screen is not None and screen.state.draws(frame.width, frame.height):
             return screen
@@ -122,23 +119,11 @@ class Vm:
 
     @cached_property
     def _reader(self) -> Reader:
-        folder = self.paths.fonts
-        stamp = folder.stat().st_mtime_ns if folder.is_dir() else 0
-        reader = _reader_for(folder, self.machine.codepage, stamp)
-        if not reader.fonts:
-            name = self.machine.name
-            message = f"a graphics mode, and no fonts to read it with: run `wintage fonts {name}`"
-            raise FontsMissingError(message)
-        return reader
+        return reader_of(self.machine, self.paths)
 
     def frame(self) -> RgbImage:
         """Return the screen's pixels, as QEMU's display shows them."""
-        path = self._scratch_file(".ppm")
-        try:
-            self.qmp.execute("screendump", {"filename": str(path)})
-            return parse_ppm(path.read_bytes())
-        finally:
-            path.unlink(missing_ok=True)
+        return parse_ppm(self._dump(".ppm", "screendump"))
 
     def screenshot(self, out: Path, region: Region | None = None) -> tuple[int, int]:
         """Save the screen (or a region of it) as PNG; returns (width, height)."""
@@ -231,6 +216,30 @@ class Vm:
             raise AssertionError("text wait ended without a screen")
         return result.screen
 
+    def play(self, recipe: str | Path, /, **values: str) -> Outcome:
+        """Play a recipe: a ``.toml`` file, or one of wintage's own by its name.
+
+        Return the outcome of the last step. If a step fails, a RecipeFailedError tells which one,
+        what it waited for and what the screen says, and names the file with its picture.
+        """
+        loaded = find_recipe(self.recipes / self.machine.name, recipe)
+        played = play(self, loaded, values)
+        if played.ok:
+            return played.outcome
+        frame, picture = played.outcome.frame, ""
+        if frame is not None:
+            file = self.failure_picture(loaded.name)
+            save_png(frame, file)
+            picture = f"\npicture: {file}"
+        words = words_on_screen(self, played.outcome)
+        raise RecipeFailedError(f"{played.end}{picture}\nscreen:\n{words}", played.outcome)
+
+    def failure_picture(self, recipe: str) -> Path:
+        """Return where to put the picture of a recipe that failed."""
+        folder = self.pictures or self.paths.scratch
+        folder.mkdir(parents=self.pictures is not None, exist_ok=True)  # see _dump
+        return folder / f"{recipe}-failed.png"
+
     def _hmp_checked(self, command_line: str) -> None:
         answer = self.qmp.hmp(command_line).strip()
         if answer and _HMP_ERROR.search(answer):
@@ -291,6 +300,17 @@ class Vm:
     def _migration_status(self) -> str:
         result = self.qmp.execute("query-migrate")
         return str(result.get("status")) if isinstance(result, dict) else "unknown"
+
+
+def reader_of(machine: Machine, paths: MachinePaths) -> Reader:
+    """Return what reads this machine's graphics screens; it need not run."""
+    folder = paths.fonts
+    stamp = folder.stat().st_mtime_ns if folder.is_dir() else 0
+    reader = _reader_for(folder, machine.codepage, stamp)
+    if not reader.fonts:
+        message = "a graphics mode, and no fonts to read it with: run `wintage fonts"
+        raise FontsMissingError(f"{message} {machine.name}`")
+    return reader
 
 
 @lru_cache(maxsize=4)

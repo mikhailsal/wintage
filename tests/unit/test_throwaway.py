@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import os
+import shutil
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -188,6 +190,25 @@ def test_a_run_that_does_not_start_leaves_nothing(
     with pytest.raises(LaunchError, match="qemu-img create"):
         start_run(machine, base, "r")
     assert run_names(base) == []
+
+
+def test_the_last_words_of_another_command_do_not_stop_the_delete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = MachinePaths(tmp_path)
+    journal = tmp_path / "runs" / "r" / "journal"
+    journal.mkdir(parents=True)
+    remove, tries = shutil.rmtree, []
+
+    def busy(folder: Path) -> None:
+        tries.append(folder)
+        if len(tries) == 1:
+            raise OSError(errno.ENOTEMPTY, "a file came meanwhile")
+        remove(folder)
+
+    monkeypatch.setattr("wintage.throwaway.shutil.rmtree", busy)
+    assert discard(base, "r")
+    assert not journal.parent.exists()
 
 
 def test_discard_deletes_a_run_and_never_a_base_machine(tmp_path: Path) -> None:

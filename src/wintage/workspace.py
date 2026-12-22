@@ -14,7 +14,7 @@ ROOT_ENV = "WINTAGE_ROOT"
 
 @dataclass(frozen=True)
 class Workspace:
-    """A wintage checkout: ``machines/`` (in git), ``local.toml`` and ``var/`` (not in git)."""
+    """A wintage checkout. In git: ``machines/``, ``recipes/``; not: ``local.toml``, ``var/``."""
 
     root: Path
 
@@ -32,6 +32,11 @@ class Workspace:
     def var_dir(self) -> Path:
         """Machine state: disks, sockets, saved states."""
         return self.root / "var"
+
+    @property
+    def recipes_dir(self) -> Path:
+        """Recipes, in a folder for each machine."""
+        return self.root / "recipes"
 
     def machine(self, name: str) -> Machine:
         """Load a machine definition by name."""

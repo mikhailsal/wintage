@@ -188,11 +188,11 @@ P4 someday.
 
 ### Refuse nonsense durations in `wait` and `health`
 
-**What:** Exit 2 for `--timeout`, `--stable` or `--hang-after` that are NaN, infinite or negative (and the same check for `WaitSpec.interval`), and for `health --seconds` below about half a second.
+**What:** Exit 2 for a `--hang-after` that is NaN, infinite or negative (and the same check for `WaitSpec.interval`), and for `health --seconds` below about half a second. `--timeout` and `--stable` are checked already, except that a negative `--stable` with no other wait counts as none (`spec_from_args`): `key m ret --stable -1` presses and does not wait.
 
-**Why:** `--stable nan` never holds and `--timeout nan` never expires (`x >= nan` is false), so the wait sits until killed. `health --seconds 0` takes both probes inside one BIOS timer tick (about 55 ms), sees the timer standing still and says `hung` with exit 4 on a healthy machine.
+**Why:** `--hang-after nan` turns the hang watch off without a word. `health --seconds 0` takes both probes inside one BIOS timer tick (about 55 ms), sees the timer standing still and says `hung` with exit 4 on a healthy machine.
 
-**Context:** Found by the independent review of PR #2 (972e09d). Validate in `WaitSpec.__post_init__` with `math.isfinite`, and give `health` a minimum watch time or an argparse type that refuses short ones. `test_health_exit_code_follows_the_verdict` passes `seconds=0` with fake probes 2 s apart; make it honest. The MCP tools refuse such numbers already (`minimum` and `MAX_NUMBER` in `mcp_server.py`); the command line and the library do not.
+**Context:** Found by the independent review of PR #2 (972e09d). Validate in `WaitSpec.__post_init__`, next to the check of `timeout`, and give `health` a minimum watch time or an argparse type that refuses short ones. `test_health_exit_code_follows_the_verdict` passes `seconds=0` with fake probes 2 s apart; make it honest. The MCP tools refuse such numbers already (`minimum` and `MAX_NUMBER` in `mcp_server.py`).
 
 **Effort:** S
 **Priority:** P3
@@ -248,11 +248,11 @@ P4 someday.
 
 ### A failed `--shot` hides the exit code
 
-**What:** When `--shot` cannot write its file after a timeout or a hang, print a warning and keep exit 3 or 4.
+**What:** When `--shot` cannot write its file after a timeout, a hang or a `--fail-text`, print a warning and keep exit 3, 4 or 5.
 
-**Why:** Today the `OSError` from writing the picture replaces the wait's own error, so a timeout or a hang exits 1 and the message about the screen is lost.
+**Why:** Today the `OSError` from writing the picture replaces the wait's own error, so a timeout, a hang or a failure text exits 1, the message about the screen is lost, and the journal of a run gets the file error without the last screen. A failed recipe does the same: `play` exits 1, not 5, and `Vm.play` raises `OSError`, not `RecipeFailedError`.
 
-**Context:** `run_wait` and `_save_last_screen` in `cli_wait.py`. Noted in the pre-landing review of PR #2.
+**Context:** `run_wait` and `_save_last_screen` in `cli_wait.py`, `_save` in `cli_recipe.py`, `Vm.play` in `vm.py`. Noted in the pre-landing review of PR #2 and by the Codex review of the `recipes` branch.
 
 **Effort:** S
 **Priority:** P3
@@ -265,6 +265,126 @@ P4 someday.
 **Why:** A real-mode program that masks IRQ0 on purpose for longer than `--hang-after` (10 s by default) is reported hung (exit 4), and the Python API cannot raise the limit. Any state other than `running` (paused, suspended, prelaunch) fails a wait at once; that is right for `paused` but may be wrong for a machine that is just starting.
 
 **Context:** `_watch` in `waiting.py`. Noted by the adversarial review of PR #2; no case seen yet on a real guest.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Secrets in a run's journal
+
+**What:** A way to type a secret that the journal, the pictures and a draft do not keep (`type --secret`, a recipe parameter marked as secret).
+
+**Why:** The journal of a throwaway run keeps everything typed as plain text until `wintage down`, so for now the docs only warn.
+
+**Context:** `step_fields` in `src/wintage/journal.py` writes the step, `did` of `play` the parameters. A failed recipe also names what it typed (`Step.describe`). Case C4 of the QA report adds masks for screenshots.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
+### Patterns read as letters
+
+**What:** Leave out lines such as "ШШШШШШ" and "юююююю" that `text` reads off dotted and striped patterns (seen in Internet Explorer's status bar and in its "Открыть" dialog).
+
+**Why:** They are noise in every answer to an agent, and a search for one such letter could match them.
+
+**Context:** Seen on 2026-12-22 at 800x600 with `win98se@…` from the ready point `browser`: `681,562,112,12` and `375,107,280,8`. A run of one letter with the same step and no other letter in the line is hardly ever a word. `draft.py` already leaves such lines out of its suggestions; the place for the rule is `reading.py`.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Keys sent after QEMU went silent
+
+**What:** When the journal's look at the screen times out, end the step instead of going on over the same connection.
+
+**Why:** `_look` in `src/wintage/journal.py` swallows the QMP timeout (30 s). The next command is still sent, but its answer cannot be read: the key reaches the guest and the command reports an error, so whoever repeats it presses the key twice.
+
+**Context:** Reproduced with a QMP server that never answers `screendump`: it got the `input-send-event`, and `press` raised "cannot read from timed out object". `QmpClient.unanswered` already knows about it. Found by the Codex review of the `recipes` branch.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Parameters that change the pattern around them
+
+**What:** Escape spaces and `#` in a parameter's value when the pattern has `(?x)`, and `-` inside `[...]`; keep a digit apart from a `\1` before it.
+
+**Why:** With `until_text = "(?x)^{title}$"` and the title "Order #42", a screen with only "Order" passes. A value that begins with a digit also changes a group number before it: `\1{id}` with "23" becomes `\123`, the letter S.
+
+**Context:** `as_pattern` in `src/wintage/recipe.py` leaves them alone to keep drafts readable; `re.escape` in `_filled` only would do. Found by the Codex review of the `recipes` branch. Another rare one: a lookbehind with a literal `{x}`, `(?<=abc|{x})`, is refused when a draft is read back, because `_read_step` compiles it with the braces doubled.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
+### `ie-open` takes a longer old title for the new one
+
+**What:** Make `ie-open` match the whole title, not its end.
+
+**Why:** With "My Home - Microsoft Internet Explorer" on the screen, opening a page titled "Home" succeeds at once, before the page has come.
+
+**Context:** `recipes/win98se/ie-open.toml`. `(?m)^` before `{title}` may do, if the title bar's line begins with the title on a real screen (its icon is not text); check on a run. The file's comment warns only about equal titles. Found by the Codex review of the `recipes` branch.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
+### `Vm.play` and the journal
+
+**What:** Decide whether steps done from Python go into the journal of a named run; then make the code or the docs say so.
+
+**Why:** `docs/architecture.md` promises a journal "whichever interface did it", but only the command line and the MCP server write one, so a draft leaves out what a script did.
+
+**Context:** `Vm.play` in `src/wintage/vm.py`; `recording` in `src/wintage/journal.py`, whose docstring says that the machines of tests have no journal. Found by the Codex review of the `recipes` branch.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Memory of a draft
+
+**What:** Keep the words of a screen by a hash of its picture, not by the picture itself.
+
+**Why:** `draft` holds every distinct screen until it is done: about 1.4 MB each at 800x600, so over 1 GB for a run of a thousand screens.
+
+**Context:** `read` in `draft()`, `src/wintage/draft.py`. Calculated, not measured. Found by the Codex review of the `recipes` branch.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
+### A text-mode failure may be missing from the picture
+
+**What:** In a text mode, take the picture of a failure so that it shows the text that was read.
+
+**Why:** The picture is taken a moment before the text. An error that appears in between is in the answer and in the journal, but the PNG shows the screen before it.
+
+**Context:** `_Run.look` in `src/wintage/waiting.py`. In graphics modes the text is read off the picture itself, so they always agree. Found by the last Codex review of the `recipes` branch, which reproduced it with a stub.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
+### Journals with pictures removed by hand
+
+**What:** Let `draft` go on without a picture that is missing or damaged, and never use a number again.
+
+**Why:** A removed `journal/00012.png` ends the whole draft with an error. If it had the highest number, the next picture takes its name, and the older entry points to a wrong screen.
+
+**Context:** `words` in `draft()`, `src/wintage/draft.py`; `_write` in `src/wintage/journal.py`. Nothing in wintage removes single pictures. Found by the last Codex review of the `recipes` branch, by reading.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
+### `Vm.play` looks for recipes in the default workspace
+
+**What:** Give the `Vm` of `targets.running` the recipes of its own workspace.
+
+**Why:** With another workspace, `vm.play("name")` plays the recipe of the same name from the default one, or finds none.
+
+**Context:** By reading: `Vm.__init__` in `src/wintage/vm.py` sets `recipes` from `default_root()`; only the pytest plugin sets it again. The command line and the MCP server do not go this way. Found by the second Codex review of the `recipes` branch.
 
 **Effort:** S
 **Priority:** P3
@@ -317,6 +437,14 @@ P4 someday.
 **Depends on:** None
 
 ## Completed
+
+### Recipes and the journal
+
+**What:** Steps with a machine written down once and played by the command line, tests and AI agents; a draft of them out of what was done by hand (cases E1, E2 of the QA report).
+
+**Why:** Every key and wait of the first install lived only in a transcript and in prose.
+
+**Completed:** 2026-12-22 (`recipe.py`, `playing.py`, `journal.py`, `draft.py`, `recipes/win98se/`), without conditions, loops and secrets.
 
 ### wintage MCP server
 

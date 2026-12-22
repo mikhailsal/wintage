@@ -18,7 +18,8 @@ from wintage.fontfiles import FontsMissingError
 from wintage.health import Probe, Registers
 from wintage.image import Region
 from wintage.mcp_server import Cancel, JsonObject
-from wintage.mcp_tools import Toolbox, View, wait_spec
+from wintage.mcp_tools import Toolbox
+from wintage.mcp_view import View, wait_spec
 from wintage.png import RgbImage, decode_png, encode_png
 from wintage.qemu import LaunchError
 from wintage.qmp import QmpClosedError
@@ -150,7 +151,7 @@ def test_a_file_that_took_the_place_of_a_failed_picture_stays(
             theirs.replace(shot)
         return look(number)
 
-    monkeypatch.setattr("wintage.mcp_tools.os.fstat", meanwhile)
+    monkeypatch.setattr("wintage.mcp_view.os.fstat", meanwhile)
     with full_disk():
         (told,) = render("x", save_to=str(shot))
     assert "NOT saved" in told["text"]

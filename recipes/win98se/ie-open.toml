@@ -1,0 +1,14 @@
+# Pages come over the network; from the guest, 10.0.2.2 is this computer's 127.0.0.1.
+# The title must differ from the one of the page before: the old one would pass for the new one.
+# Internet Explorer shows the first 95 characters or so of a title: give no more than it shows.
+about = "Open a page in the Internet Explorer that is in front; ends when its title shows"
+params = ["url", "title"]
+
+[[step]]
+keys = ["ctrl-o"]
+until_text = "Открыть:"
+
+[[step]]
+type = "{url}\n"
+until_text = "{title} - Microsoft Internet Explorer"
+fail_text = "(Сервер не найден|Невозможно отобразить страницу) - Microsoft Internet Explorer"

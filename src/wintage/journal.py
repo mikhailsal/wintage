@@ -1,0 +1,211 @@
+"""The journal of a throwaway run: what was typed, pressed and waited for, and the screens.
+
+``wintage draft`` makes a recipe of it. It lies in the run's folder and is deleted with the run.
+It holds everything typed, passwords too, so the folder is closed to other users. A base
+machine and the machines of tests have no journal.
+
+One line of ``steps.jsonl`` is one step, its fields named as in a recipe. A screen is kept as its
+text in a text mode, else as a picture: reading one takes a second, so that is left to the draft.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING
+
+from wintage.png import RgbImage, decode_png, encode_png
+from wintage.qmp import QmpError
+from wintage.textscreen import TextScreen
+from wintage.waiting import FailureSeenError, UnwatchedError, WaitSpec, WaitTimeoutError
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Mapping
+
+    from wintage.acting import Outcome, Step
+    from wintage.qemu import MachinePaths
+    from wintage.vm import Vm
+    from wintage.waiting import AnyScreen
+
+    Fields = dict[str, object]
+
+FOLDER = "journal"
+STEPS = "steps.jsonl"
+_LOG = logging.getLogger(__name__)
+DEFAULT_TIMEOUT = WaitSpec(change=True).timeout
+
+
+@dataclass(frozen=True)
+class Shown:
+    """A screen: its text in a text mode, else the name of its picture."""
+
+    text: str | None = None
+    picture: str | None = None
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One step as it went."""
+
+    did: Mapping[str, object]  # the fields of a recipe's step; or "play" and "params"
+    ok: bool
+    message: str
+    before: Shown | None
+    after: Shown | None
+
+
+@dataclass
+class Result:
+    """How the step that is being recorded ended; whoever does it fills this in."""
+
+    ok: bool = False
+    message: str = "interrupted"
+    frame: RgbImage | None = None  # the last screen, if it was taken anyway
+    screen: AnyScreen | None = None  # and its text, if it was read
+
+    def take(self, outcome: Outcome, message: str = "") -> None:
+        """Take over how a step ended, or a recipe with its own last words."""
+        self.ok, self.message = outcome.ok, message or outcome.message
+        self.frame, self.screen = outcome.frame, outcome.screen
+
+
+def step_fields(step: Step) -> Fields:
+    """Return a step as a recipe has it, without the fields that say nothing new."""
+    fields: Fields = {}
+    if step.text:
+        fields["type"] = step.text
+    if step.keys:
+        fields["keys"] = list(step.keys)
+    spec = step.wait
+    if spec is None:
+        return fields
+    said: Fields = {
+        "until_text": spec.text,
+        "until_image": str(spec.image_file.absolute()) if spec.image_file else None,
+        "until_change": spec.change or None,
+        "stable": spec.stable or None,
+        "region": str(spec.region) if spec.region else None,
+        "fail_text": spec.fail_text,
+        "timeout": spec.timeout if spec.timeout != DEFAULT_TIMEOUT else None,
+    }
+    return {**fields, **{name: value for name, value in said.items() if value is not None}}
+
+
+@contextmanager
+def recording(vm: Vm, did: Fields) -> Iterator[Result]:
+    """Write down what is done inside, also when it fails or is given up half-way."""
+    result = Result()
+    if vm.paths.base is None:  # not a throwaway run
+        yield result
+        return
+    try:  # open, so that no other folder can take its place unnoticed
+        run = os.open(vm.paths.folder, os.O_RDONLY | os.O_DIRECTORY)
+    except FileNotFoundError:
+        run = None
+    before = _look(vm)
+    alive = True
+    try:
+        yield result
+        alive = result.ok or result.frame is not None
+    except (WaitTimeoutError, FailureSeenError, UnwatchedError) as error:
+        result.message, result.frame = error.reason, error.frame
+        if isinstance(error, FailureSeenError):
+            result.screen = error.screen
+        raise
+    except BaseException as error:
+        alive = False  # or its answer to another question may be on its way
+        if isinstance(error, Exception):
+            result.message = str(error).partition("\n")[0] or result.message
+        raise
+    finally:
+        after = _look(vm, result.frame, result.screen) if alive else None
+        if run is not None:
+            try:
+                if _still_there(vm.paths, run):
+                    _write(vm.paths, did, result, (before, after))
+            finally:
+                os.close(run)
+
+
+def _still_there(paths: MachinePaths, run: int) -> bool:
+    """Tell whether it is the same run: it may be deleted, and another one have its name."""
+    try:
+        return os.path.samestat(paths.folder.stat(), os.fstat(run))
+    except FileNotFoundError:
+        return False
+
+
+def _look(
+    vm: Vm, frame: RgbImage | None = None, screen: AnyScreen | None = None
+) -> str | RgbImage | None:
+    """Return the text of a text mode, else the picture; None if there is none to have."""
+    try:
+        frame = frame or vm.frame()
+        screen = screen or vm.text_screen()
+    except (QmpError, OSError, ValueError):  # the last: a picture cut off by a full disk
+        return frame
+    if isinstance(screen, TextScreen) and screen.state.draws(frame.width, frame.height):
+        return screen.text()
+    return frame
+
+
+def _write(
+    paths: MachinePaths,
+    did: Fields,
+    result: Result,
+    screens: tuple[str | RgbImage | None, str | RgbImage | None],
+) -> None:
+    """Add an entry. A failure is only told: the step itself is done."""
+    folder = paths.folder / FOLDER
+    try:
+        folder.mkdir(exist_ok=True)
+        taken = (int(file.stem) for file in folder.glob("*.png") if file.stem.isdecimal())
+        number = 1 + max(taken, default=-1)
+        shown: list[Shown | None] = []
+        for screen in screens:
+            if isinstance(screen, RgbImage):
+                name = f"{number:05}.png"
+                number += 1
+                (folder / name).write_bytes(encode_png(screen))
+                shown.append(Shown(picture=name))
+            else:
+                shown.append(None if screen is None else Shown(text=screen))
+        entry = Entry(did, result.ok, result.message, *shown)
+        # half of a character cannot be written as UTF-8; backslashed, it is JSON all the same
+        line = json.dumps(asdict(entry), ensure_ascii=False).encode("utf-8", "backslashreplace")
+        with (folder / STEPS).open("a+b") as file:
+            if file.tell():
+                file.seek(-1, os.SEEK_END)
+                if file.read(1) != b"\n":  # the line before was cut off: leave it alone
+                    line = b"\n" + line
+            file.write(line + b"\n")
+    except OSError as error:
+        _LOG.warning("this step is not in the run's journal: %s", error)
+
+
+def read_journal(paths: MachinePaths) -> list[Entry]:
+    """Return the steps of a run, the first one first."""
+    file = paths.folder / FOLDER / STEPS
+    if not file.is_file():
+        return []
+    entries = []
+    for line in file.read_bytes().splitlines():  # of bytes: a text has more kinds of line ends
+        try:
+            data = json.loads(line.decode("utf-8"))
+        except ValueError:  # cut off when the disk was full
+            _LOG.warning("a damaged step in %s is left out", file)
+            continue
+        before, after = (Shown(**data[side]) if data[side] else None for side in _SIDES)
+        entries.append(Entry(data["did"], data["ok"], data["message"], before, after))
+    return entries
+
+
+_SIDES = ("before", "after")
+
+
+def picture(paths: MachinePaths, name: str) -> RgbImage:
+    """Return a picture of the journal."""
+    return decode_png((paths.folder / FOLDER / name).read_bytes())

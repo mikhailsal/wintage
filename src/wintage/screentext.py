@@ -21,7 +21,7 @@ from wintage.image import Region
 from wintage.matching import spans
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
 
 UNKNOWN = "\N{REPLACEMENT CHARACTER}"
@@ -77,20 +77,26 @@ class ScreenText:
         return "\n".join(f"{line.region}\t{line.text}" for line in self.lines)
 
     def contains(self, pattern: str) -> bool:
-        """Tell whether a regular expression matches somewhere (also across lines).
+        """Tell whether a regular expression matches somewhere (also across lines)."""
+        return any(True for _ in self.matching(pattern))
+
+    def matching(self, pattern: str) -> Iterator[str]:
+        """Return the texts a regular expression matches, one font after another.
 
         Lookalikes are those of the font of the matching lines, and of all the fonts on the
         screen for a match that spans lines of several.
         """
         text = self.text()
         if not self.lines:
-            return any(True for _ in spans(pattern, text))
+            yield from (text[start:end] for start, end in spans(pattern, text))
+            return
         for key, twins in self._fonts.items():
-            matches = spans(with_twins(pattern, twins), text)
-            if any(self._fonts_of(match) == {key} for match in matches):
-                return True
-        matches = spans(with_twins(pattern, join_twins(self._fonts.values())), text)
-        return any(len(self._fonts_of(match)) > 1 for match in matches)
+            for start, end in spans(with_twins(pattern, twins), text):
+                if self._fonts_of((start, end)) == {key}:
+                    yield text[start:end]
+        for start, end in spans(with_twins(pattern, join_twins(self._fonts.values())), text):
+            if len(self._fonts_of((start, end))) > 1:
+                yield text[start:end]
 
     @cached_property
     def _fonts(self) -> dict[int, Mapping[str, str]]:

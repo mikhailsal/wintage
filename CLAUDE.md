@@ -14,8 +14,12 @@ interface.
   (regular expressions with a time limit), `fonts.py`, `keys.py`, `png.py`,
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
   `waiting.py` (waits on the screen), `image.py` (picture templates), `health.py` (hang check),
-  `targets.py` (`name@run`, start, stop), `acting.py` (type, press, wait, look), `mcp_server.py`
-  (protocol), `mcp_tools.py` (tools), `cli.py`, `cli_*.py`.
+  `targets.py` (`name@run`, start, stop), `acting.py` (type, press, wait, look), `tables.py`
+  (checked TOML tables), `recipe.py` (format), `playing.py`, `journal.py` (what was done with a
+  run), `draft.py` (a recipe out of it), `mcp_server.py` (protocol), `mcp_tools.py` (tools),
+  `mcp_view.py` (screens as answers), `cli.py`, `cli_*.py`.
+- `recipes/<machine>/*.toml`: steps any project may need; format in `docs/recipes.md`. Those of
+  one site or program belong to the consumer. No pictures of Windows next to them.
 - `machines/*.toml`: machine definitions, in git. Every field is validated; unknown ones fail.
   `[disk] file` must be a plain name ending in `.qcow2`; `[screen] codepage` a one-byte codec.
 - `local.toml` (gitignored, from `local.example.toml`): paths to installation media, product keys.
@@ -85,7 +89,9 @@ Throwaway runs: use these for tests and experiments. Every command above but `fo
 uv run wintage up win98se@try1 --ready desktop [--vnc 7]   # goes on from a ready point
 uv run wintage up win98se@prep              # or boot on a throwaway layer
 uv run wintage ready win98se@prep desktop [--replace]      # freeze it; the run ends
-uv run wintage machines                     # also lists runs and ready points
+uv run wintage machines                     # also lists runs, ready points and recipes
+uv run wintage play win98se@try1 ie-open url=http://10.0.2.2:8000/ title=Home   # or own.toml
+uv run wintage draft win98se@try1 > my.toml # a recipe out of what was done with the run
 uv run wintage down win98se@try1            # stop and delete
 ```
 - A run can be frozen only while its definition, its CD and the disks under it are as they were at
@@ -96,6 +102,12 @@ uv run wintage down win98se@try1            # stop and delete
 - The guest's clock goes on from the moment the point was saved, not from the current time
   (matters for cookies, certificates and file dates).
 - `--change` on a Windows desktop also sees the taskbar clock: add `--region`, or use `--image`.
+- `win98se` has two ready points: `desktop`, and `browser` (Internet Explorer set up and open at
+  about:blank, for `ie-open`). `browser` was made from `desktop` with `ie-setup`.
+- Never type a password or a key in a run you did not start for it: the run's journal keeps all
+  that is typed until `down`. Read a draft before it goes into git.
+- Windows draws a menu or a window from the top down: wait for the last thing drawn, or add
+  `--stable 1`, before you look for something else on the same screen.
 Waiting (`wait`, and `key`/`type` with the same options):
 - Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys),
   `--stable S` (nothing moves for S seconds: a dialog has finished drawing), `--image PNG`
@@ -105,7 +117,8 @@ Waiting (`wait`, and `key`/`type` with the same options):
   ignored.
 - Keep `--timeout` (default 60 s) under the tool's own limit (Bash: 120 s) and call `wait`
   again if needed. Exit codes: 0 done, 1 error, 2 bad or contradictory options, 3 timeout (the
-  message says what the screen shows), 4 the machine stopped or hung. A hang here means the BIOS
+  message says what the screen shows), 4 the machine stopped or hung, 5 `--fail-text` showed or a
+  recipe failed. A hang here means the BIOS
   timer stood still in real mode for `--hang-after` seconds (10 by default; `health` checks the
   same), or QEMU did not answer QMP for 30 s.
 - QMP serves one client at a time: while a `wait` runs, another `wintage` command on that
@@ -123,11 +136,13 @@ Text in graphics modes (`text`, `find`, `wait`):
   `var/<name>/fonts` holds anything but plain `.fon` files; the old fonts stay then.
 - Left idle for a while, Windows 98 blanks the screen and `text` prints nothing: press `ctrl`.
 MCP: `.mcp.json` (gitignored, from `.mcp.example.json`) starts `wintage mcp`. If you have its tools,
-prefer them to the commands above: `act` types, presses, waits and returns the screen in one call.
+prefer them to the commands above: `act` types, presses, waits and returns the screen in one call;
+`play` and `draft` are the recipe commands.
 - Give `act` an `until_text` when you know what comes. Without a wait it returns once the screen
   has changed and stood still for a second: a slow machine may pause longer half-way.
-- Results that begin with TIMEOUT, NOTHING CHANGED, BAD PATTERN or MACHINE STOPPED OR HUNG are not
-  marked as errors: read the first line.
+- Results that begin with TIMEOUT, FAILURE SEEN, RECIPE FAILED, NOTHING CHANGED, BAD PATTERN,
+  SCREEN NOT READ (`fail_text` with no fonts to read the screen with) or MACHINE STOPPED OR HUNG
+  are not marked as errors: read the first line.
 - `save_to` (only in `act`; without input it just looks) wants a new file name each time. `save`
   and `load` on a base machine want `write_base`, as `up` does: only when the owner asks.
 - With `stable` after input, `timeout` covers the reaction and the stillness together.

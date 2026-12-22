@@ -27,6 +27,7 @@ MODERN_META = {f"{META}protocolVersion": MODERN[0], f"{META}clientCapabilities":
 PROPERTIES: dict[str, JsonObject] = {
     "machine": {"type": "string"},
     "count": {"type": "integer"},
+    "params": {"type": "object", "additionalProperties": {"type": "string"}},
     "seconds": {"type": "number", "minimum": 0},
     "show": {"type": "array", "items": {"type": "string", "enum": ["text", "image"]}},
 }
@@ -143,9 +144,10 @@ def test_requests_that_do_not_fit_the_protocol_are_refused() -> None:
         ({}, "give machine"),
         (
             {"machine": "m", "kyes": []},
-            "no parameter 'kyes' (there are: machine, count, seconds, show)",
+            "no parameter 'kyes' (there are: machine, count, params, seconds, show)",
         ),
         ({"machine": 5}, "must be of type string"),
+        ({"machine": "m", "params": {"a": 5}}, "params: a must be of type string"),
         ({"machine": "m", "count": True}, "must be of type integer"),
         ({"machine": "m", "seconds": float("nan")}, "a number of a sane size"),
         ({"machine": "m", "seconds": float("inf")}, "a number of a sane size"),

@@ -10,8 +10,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from wintage.draft import draft
 from wintage.machine import machine_names
 from wintage.qemu import VNC_BASE_PORT, VNC_DISPLAYS, LaunchError, running_pid, start, stop
+from wintage.recipe import load_recipe, recipe_names
+from wintage.tables import DefinitionError
 from wintage.throwaway import (
     RunOptions,
     discard,
@@ -66,7 +69,7 @@ def running(workspace: Workspace, target: str) -> Iterator[Vm]:
 
 
 def overview(workspace: Workspace) -> str:
-    """List the machines, whether each runs, its runs (a dead one takes space) and ready points."""
+    """List the machines: whether each runs, its runs (a dead one takes space), points, recipes."""
     lines = []
     for name in machine_names(workspace.machines_dir):
         machine = workspace.machine(name)
@@ -78,7 +81,18 @@ def overview(workspace: Workspace) -> str:
             lines.append(f"  {name}@{run}  {state} {hint}")
         if tags := ready_names(base):
             lines.append(f"  ready points: {', '.join(tags)}")
+        folder = workspace.recipes_dir / name
+        lines += [f"  recipe {_about(folder / f'{own}.toml')}" for own in recipe_names(folder)]
     return "\n".join(lines)
+
+
+def _about(file: Path) -> str:
+    """Describe a recipe; a broken one must not hide the rest of the list."""
+    try:
+        recipe = load_recipe(file)
+    except (DefinitionError, OSError) as error:
+        return f"{file.stem}: BROKEN: {error}"
+    return f"{recipe.signature()}: {recipe.about}"
 
 
 def _state(paths: MachinePaths) -> str:
@@ -127,3 +141,13 @@ def freeze(workspace: Workspace, target: str, tag: str, *, replace: bool) -> str
     with running(workspace, target) as vm:
         save_ready(vm, workspace.paths(machine), tag, replace=replace)
     return f"ready point {tag}: wintage up {machine.name}@some-name --ready {tag}"
+
+
+def draft_of(workspace: Workspace, target: str) -> str:
+    """Make a recipe of what was done with a throwaway run; its QEMU may be gone already."""
+    machine, paths, run = resolve(workspace, target)
+    if run is None:
+        raise UsageError(f"only a throwaway run has a journal: {machine.name}@some-name")
+    if not paths.folder.is_dir():
+        raise UsageError(f"there is no run {target}")
+    return draft(target, machine, paths)

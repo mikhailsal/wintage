@@ -6,6 +6,8 @@ Turn it on in the consumer's top ``conftest.py``: ``pytest_plugins = ["wintage.p
         vm = wintage_run("win98se", ready="desktop")
         vm.press("ctrl-esc")
 
+        vm.play("tests/recipes/open-page.toml", url="http://10.0.2.2:8000/", title="Home")
+
 Every machine a test starts is stopped and deleted when the test ends. Machines come from the
 wintage checkout (``$WINTAGE_ROOT``, or where the package is installed from); override the
 ``wintage_workspace`` fixture to use another one.
@@ -15,12 +17,16 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
+from typing import TYPE_CHECKING
 
 import pytest
 
 from wintage.throwaway import RunOptions, throwaway
 from wintage.vm import Vm
 from wintage.workspace import Workspace, default_root
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 StartRun = Callable[..., Vm]
 
@@ -32,16 +38,19 @@ def wintage_workspace() -> Workspace:
 
 
 @pytest.fixture
-def wintage_run(wintage_workspace: Workspace) -> Iterator[StartRun]:
-    """Return a function that starts a throwaway machine: ``(name, ready=None)``."""
+def wintage_run(wintage_workspace: Workspace, tmp_path: Path) -> Iterator[StartRun]:
+    """Return a function that starts a throwaway machine: ``(name, ready=None)``.
+
+    The picture of a failed recipe goes to the test's ``tmp_path``, which outlives the machine.
+    """
     with ExitStack() as stack:
 
         def start(name: str, ready: str | None = None) -> Vm:
             machine = wintage_workspace.machine(name)
             cdrom = None if ready else wintage_workspace.cdrom(machine)
             options = RunOptions(ready=ready, cdrom=cdrom)
-            return stack.enter_context(
-                throwaway(machine, wintage_workspace.paths(machine), options)
-            )
+            vm = stack.enter_context(throwaway(machine, wintage_workspace.paths(machine), options))
+            vm.recipes, vm.pictures = wintage_workspace.recipes_dir, tmp_path
+            return vm
 
         yield start

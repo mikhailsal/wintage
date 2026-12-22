@@ -2,16 +2,25 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from wintage.acting import Outcome, Step, perform
+from wintage.fontfiles import FontsMissingError
 from wintage.image import Region
 from wintage.matching import SlowPatternError
 from wintage.png import RgbImage
 from wintage.qmp import QmpClosedError
-from wintage.waiting import MachineStateError, WaitResult, WaitSpec, WaitTimeoutError
+from wintage.textscreen import TextScreen, VideoState
+from wintage.waiting import (
+    FailureSeenError,
+    MachineStateError,
+    UnwatchedError,
+    WaitResult,
+    WaitSpec,
+    WaitTimeoutError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -25,18 +34,26 @@ SPOT = RgbImage(4, 2, bytes(21) + b"\xff" * 3)  # the last pixel is white
 class FakeVm:
     """Records the input; each wait has its prepared end."""
 
-    def __init__(self, *ends: WaitResult | Exception, after: RgbImage | Exception = SPOT) -> None:
+    def __init__(
+        self,
+        *ends: WaitResult | Exception,
+        before: RgbImage | Exception = BLACK,
+        after: RgbImage | Exception = SPOT,
+    ) -> None:
         self.ends = list(ends)
+        self.before = before
         self.after = after
         self.did: list[str] = []
         self.waits: list[tuple[WaitSpec, RgbImage | None]] = []
 
     def frame(self) -> RgbImage:
-        if not self.did and not self.waits:
-            return BLACK
-        if isinstance(self.after, Exception):
-            raise self.after
-        return self.after
+        frame = self.after if self.did or self.waits else self.before
+        if isinstance(frame, Exception):
+            raise frame
+        return frame
+
+    def read_screen(self, _frame: RgbImage) -> TextScreen:
+        return TextScreen(VideoState(3, 80, 25, 0, 0, 0), ("Error",), ())
 
     def type_text(self, text: str, _sleep: Callable[[float], None]) -> None:
         self.did.append(f"type {text}")
@@ -139,6 +156,13 @@ def test_a_machine_that_dies_under_the_keys_is_an_outcome(monkeypatch: pytest.Mo
     assert outcome.message.startswith("MACHINE STOPPED OR HUNG")
 
 
+def test_a_machine_that_is_gone_before_the_input_is_an_outcome() -> None:
+    vm = FakeVm(before=QmpClosedError("gone"))
+    outcome = act(vm, Step(keys=("ret",)))
+    assert (outcome.ok, outcome.frame, vm.did) == (False, None, [])
+    assert outcome.message.startswith("MACHINE STOPPED OR HUNG")
+
+
 def test_a_pattern_that_never_ends_does_not_hide_the_screen() -> None:
     vm = FakeVm(SlowPatternError("too long"))
     outcome = act(vm, Step(keys=("ret",), wait=WaitSpec(text="(a+)+$")))
@@ -172,3 +196,52 @@ def test_a_cancelled_step_presses_no_more_keys() -> None:
     with pytest.raises(KeyboardInterrupt):
         perform(cast("Vm", vm), Step(keys=("a", "b", "c")), stop)
     assert vm.did == ["a"]
+
+
+@pytest.mark.parametrize(
+    ("words", "old"),
+    [("Error 5", {"Error 5"}), ("fine", set()), (FontsMissingError("a logo"), set())],
+)
+@pytest.mark.parametrize("asked", [{"text": "x"}, {"stable": 1}])
+def test_a_failure_left_from_before_is_told_from_a_new_one(
+    words: str | Exception, old: set[str], asked: dict[str, Any]
+) -> None:
+    class Reading(FakeVm):
+        def read_screen(self, frame: RgbImage) -> TextScreen:
+            assert (frame, self.did) == (BLACK, [])  # before the input
+            if isinstance(words, Exception):
+                raise words
+            return TextScreen(VideoState(3, 80, 25, 0, 0, 0), (words,), ())
+
+    vm = Reading(FailureSeenError("the screen shows 'Error'", "", SPOT))
+    outcome = act(vm, Step(keys=("ret",), wait=WaitSpec(**asked, fail_text=r"Error \d")))
+    assert (outcome.ok, outcome.frame) == (False, SPOT)
+    assert outcome.message == "FAILURE SEEN: the screen shows 'Error'"
+    ((spec, _),) = vm.waits  # for stillness too: a failure may show before the screen reacts
+    assert (spec.fail_text, set(spec.old_failures)) == (r"Error \d", old)
+
+
+def test_a_failure_that_went_away_while_the_screen_reacted_counts_when_it_is_back() -> None:
+    old = frozenset({"Error"})
+    reacted = WaitResult(SPOT, None, None, 1.0, old_failures=frozenset())
+    vm = FakeVm(reacted, SEEN)
+    act(vm, Step(keys=("ret",), wait=WaitSpec(stable=1, fail_text="Error")))
+    assert [set(spec.old_failures) for spec, _ in vm.waits] == [old, set()]
+
+
+def test_a_failure_keeps_its_own_screen() -> None:
+    box = TextScreen(VideoState(3, 80, 25, 0, 0, 0), ("Error 5",), ())
+    error = FailureSeenError("the screen shows 'Error'", "", BLACK, box)
+    outcome = act(FakeVm(error), Step(wait=WaitSpec(text="x", fail_text="Error")))
+    assert (outcome.frame, outcome.screen) == (BLACK, box)
+
+
+def test_a_failure_nobody_could_look_for_is_told() -> None:
+    unread = UnwatchedError(SEEN, FontsMissingError("no fonts"))
+    asked = Step(keys=("ret",), wait=WaitSpec(stable=1, fail_text="Error"))
+    vm = FakeVm(unread, SEEN)  # only a logo, while the screen reacted
+    assert act(vm, asked).ok
+    outcome = act(FakeVm(SEEN, unread), asked)
+    assert (outcome.ok, outcome.frame) == (False, SPOT)
+    assert outcome.message.startswith("SCREEN NOT READ: ")
+    assert outcome.message.endswith("no fonts")
