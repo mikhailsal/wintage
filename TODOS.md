@@ -162,6 +162,18 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
+### Rare misses when reading text off a graphics screen
+
+**What:** Four known gaps: a one-stroke word before a space ("I" in "I DO", a leading "- ") is left out of the line; stale text is read when Windows itself runs at 640x400; a scoped `(?i:...)` does not count lookalikes of the other case (`(?i)` at the start does); a pattern that spans lines of two fonts takes the lookalikes of both.
+
+**Why:** Each can make `find` or `wait` miss a text, or a `wait` see one that is not there.
+
+**Context:** Found by the reviews of PR #4. The stroke: `_with_weak` in `reading.py` stops at a space, since a line of the picture beside a label would otherwise read as "I". 640x400 is also a true size of an 80x25 text mode with 8-dot letters (`VideoState.draws`), and QMP does not say which mode is on; comparing blank cells of the text buffer with the picture would. Also noted there: `_best` keeps a copy of the rest of the line at every letter (26 MB for 1200 letters in a row, more than fit on a screen), and `fonts.py` reads 16 of the 32 bits of the NE header's offset.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ### Which window is active, which control has the focus
 
 **What:** Tell the active window, and read only its text (`text --active`, `find --active`).

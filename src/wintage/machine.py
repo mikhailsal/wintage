@@ -12,7 +12,6 @@ See ``machines/win98se.toml`` for every field.
 
 from __future__ import annotations
 
-import codecs
 import re
 import tomllib
 from dataclasses import dataclass
@@ -140,8 +139,9 @@ def _read_qemu(table: _Table) -> QemuHardware:
 def _read_disk(table: _Table) -> Disk:
     disk = Disk(file=table.text("file", "disk.qcow2"), size=table.text("size", "2G"))
     table.finish()
-    if "/" in disk.file or disk.file.startswith("."):
-        raise DefinitionError("[disk] file is a plain file name inside the state folder")
+    if "/" in disk.file or disk.file.startswith(".") or not disk.file.endswith(".qcow2"):
+        # The ending also keeps it apart from what else is there: "fonts", "tmp", "qemu.pid".
+        raise DefinitionError("[disk] file is a plain name like disk.qcow2, in the state folder")
     return disk
 
 
@@ -177,10 +177,14 @@ def parse_machine(name: str, data: Mapping[str, object]) -> Machine:
 
 
 def _codepage(codec: str, name: str) -> str:
+    """Check that a codec turns every byte into one character, as a text screen needs."""
+    pairs = bytes(byte for first in range(256) for second in range(256) for byte in (first, second))
     try:
-        codecs.lookup(codec)
-    except LookupError as error:
+        single = len(pairs.decode(codec, errors="replace")) == len(pairs)
+    except (LookupError, UnicodeError) as error:
         raise DefinitionError(f"{name}: unknown codepage {codec!r}") from error
+    if not single:
+        raise DefinitionError(f"{name}: codepage {codec!r} is not one byte per character")
     return codec
 
 

@@ -50,6 +50,24 @@ def test_a_text_that_two_fonts_can_read_comes_once() -> None:
     assert read(Reader([FONT, similar]), canvas) == ["ДОСКА"]
 
 
+def test_fonts_that_draw_a_text_alike_all_count() -> None:
+    latin = tuple(Glyph(g.chars[0], g.columns) for g in FONT.glyphs if g.chars[0] < "\x7f")
+    russian = tuple(Glyph(g.chars[-1], g.columns) for g in FONT.glyphs if g.chars[-1] > "\x7f")
+    fonts = [
+        Font(name, FONT.height, FONT.ascent, bold=False, glyphs=glyphs)
+        for name, glyphs in (("Latin", latin), ("Russian", russian))
+    ]
+    canvas = Canvas()
+    canvas.write((5, 3), "СОНАР", FONT)
+    canvas.write((5, 20), "ДОСКА", FONT)
+    for order in (fonts, fonts[::-1]):
+        screen = Reader(order).read(canvas.image())
+        assert len(screen.lines) == 2
+        for text in ("СОНАР", "COHAP"):  # Cyrillic, then Latin
+            assert screen.contains(text)
+            assert screen.find(text)
+
+
 def test_the_dotted_frame_of_a_focused_button_is_not_in_the_way(reader: Reader) -> None:
     canvas = Canvas()
     canvas.write((5, 20), "ЖАРКО", FONT)
@@ -81,9 +99,11 @@ def test_a_short_or_a_covered_text_alone_on_the_screen(reader: Reader) -> None:
 
 def test_strokes_before_a_text_are_read_once(reader: Reader) -> None:
     canvas = Canvas()
-    canvas.write((5, 3), "HYDPA" + "l" * 13 + "OK", FONT)
-    for line in reader.read(canvas.image()).lines:
-        assert list(line.starts) == sorted(set(line.starts))
+    text = "HYDPA" + "l" * 13 + "OK"
+    canvas.write((5, 3), text, FONT)
+    (line,) = reader.read(canvas.image()).lines
+    assert line.text == text
+    assert list(line.starts) == sorted(set(line.starts))
 
 
 def test_a_line_longer_than_pythons_stack() -> None:

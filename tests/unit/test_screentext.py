@@ -49,6 +49,32 @@ def test_lookalikes_are_those_of_the_lines_own_font() -> None:
     assert ScreenText((small,)).contains("PClA")
 
 
+def test_lookalikes_of_one_font_do_not_count_in_a_line_of_another() -> None:
+    place, starts = Region(0, 0, 20, 10), (0, 5, 10, 15)
+    clear = TextLine("PCIA", place, starts)
+    other = TextLine("EXIT", place, starts, TWINS)
+    for lines in ((clear, other), (other, clear)):
+        assert not ScreenText(lines).contains("PClA")
+        assert ScreenText(lines).contains("PCIA")
+        assert ScreenText(lines).contains("EXlT")
+    assert ScreenText((clear, other)).contains("PCIA\nEXlT")  # a match across two fonts
+    assert not ScreenText(()).contains("PCIA")
+    assert ScreenText(()).contains("^$")
+
+
+def test_a_lookalike_that_means_something_in_a_pattern() -> None:
+    for twin in "\\]^-|[":
+        for pattern in ("[-A]", "[A]", "A", "[^A]"):
+            found = re.search(with_twins(pattern, {"A": twin}), twin)
+            assert bool(found) == (pattern != "[^A]")
+
+
+def test_any_case_counts_the_lookalikes_of_both_cases() -> None:
+    twins = {"К": "K", "K": "К", "о": "o", "o": "о", "О": "O", "O": "О"}  # small "к" has none
+    assert re.search(with_twins("(?i)ок", twins), "OK")
+    assert not re.search(with_twins("ок", twins), "OK")
+
+
 def test_a_match_points_at_its_own_part_of_the_line() -> None:
     line = TextLine("< Back  Next >", Region(100, 50, 70, 10), tuple(range(100, 170, 5)))
     screen = ScreenText((TextLine("Title", Region(0, 0, 25, 10), (0, 5, 10, 15, 20)), line))

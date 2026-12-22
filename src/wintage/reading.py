@@ -21,7 +21,7 @@ from collections import Counter, defaultdict
 from typing import TYPE_CHECKING, NamedTuple
 
 from wintage.image import Region
-from wintage.screentext import UNKNOWN, ScreenText, TextLine, resolve
+from wintage.screentext import UNKNOWN, ScreenText, TextLine, join_twins, resolve
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
@@ -136,7 +136,6 @@ class Reader:
         """Index the fonts; this takes a moment, so keep the reader."""
         self.fonts = tuple(fonts)
         sizes: dict[int, _Size] = {}
-        self._twins: list[dict[str, str]] = []
         # Without the blank columns after it an "I" may be an "l": at the end of a line they are.
         self._last: list[dict[tuple[int, ...], str]] = []
         for index, font in enumerate(self.fonts):
@@ -146,14 +145,7 @@ class Reader:
                 size.add(index, font, glyph)
                 last[_without_margin(glyph)] += glyph.chars
             self._last.append(last)
-            self._twins.append(
-                {
-                    char: chars.replace(char, "")
-                    for chars in last.values()
-                    if len(chars) > 1
-                    for char in chars
-                }
-            )
+        self._twins: dict[tuple[int, ...], dict[str, str]] = {}  # by the fonts of a line
         self._starts: list[list[_Start]] = [[] for _ in range(1 << (PEEK + PEEK_NEXT))]
         for size in sizes.values():
             for peek, start in size.starts():
@@ -167,11 +159,24 @@ class Reader:
                 found += _lines(columns, (font, self.fonts[font]), self._last[font], y, chains)
         clear = _without_scraps(_without_shadows(found))
         lines = [
-            TextLine(resolve(item.options), item.region, item.starts, self._twins[item.font])
+            TextLine(resolve(item.options), item.region, item.starts, self._twins_in(item.fonts))
             for item in clear
         ]
         lines.sort(key=lambda line: (line.region.y, line.region.x))
         return ScreenText(tuple(lines))
+
+    def _twins_in(self, fonts: tuple[int, ...]) -> dict[str, str]:
+        """Return the characters that look the same in these fonts, by character."""
+        if fonts not in self._twins:
+            pictures: dict[tuple[int, ...], str] = defaultdict(str)
+            for font in fonts:
+                for picture, chars in self._last[font].items():
+                    pictures[picture] += chars
+            same = [chars for chars in pictures.values() if len(set(chars)) > 1]
+            self._twins[fonts] = join_twins(
+                {char: chars.replace(char, "") for char in chars} for chars in same
+            )
+        return self._twins[fonts]
 
     def _chains(self, columns: list[int], height: int) -> dict[tuple[int, int], list[_Chain]]:
         """Read on from every place where a word can begin; grouped by font and top row."""
@@ -313,7 +318,7 @@ def _score(chain: _Chain) -> tuple[int, int]:
 
 
 class _Found(NamedTuple):
-    font: int
+    fonts: tuple[int, ...]  # several if they draw this text alike
     ink: int
     options: tuple[str, ...]  # per character: what it may be
     starts: tuple[int, ...]  # per character: its x
@@ -418,7 +423,7 @@ def _found(
     alone = not any(column >> y & mask for column in sides)
     region = Region(left, y, right - left, font.height)
     starts, options = zip(*cells, strict=True)
-    return _Found(index, sum(hit.glyph.ink for hit in line), options, starts, region, alone)
+    return _Found((index,), sum(hit.glyph.ink for hit in line), options, starts, region, alone)
 
 
 def _is_hole(columns: list[int], start: int, end: int, y: int, height: int) -> bool:
@@ -435,12 +440,30 @@ def _is_hole(columns: list[int], start: int, end: int, y: int, height: int) -> b
 
 
 def _without_shadows(found: list[_Found]) -> list[_Found]:
-    """Drop a text lying over a better one: read by a similar font, or a disabled one's edge."""
+    """Drop a text lying over a better one: read by a similar font, or a disabled one's edge.
+
+    Of two fonts that explain the same pixels neither is better: one may have only the Latin
+    letters. What each of them says is kept.
+    """
     kept: list[_Found] = []
     for item in sorted(found, key=lambda one: one.ink, reverse=True):
-        if not any(_overlap(item.region, other.region) for other in kept):
+        over = [i for i, other in enumerate(kept) if _overlap(item.region, other.region)]
+        if not over:
             kept.append(item)
+        elif _is_same(kept[over[0]], item):
+            kept[over[0]] = _joined(kept[over[0]], item)
     return kept
+
+
+def _is_same(one: _Found, other: _Found) -> bool:
+    place = one.region.y, one.starts, one.ink
+    return place == (other.region.y, other.starts, other.ink)
+
+
+def _joined(one: _Found, other: _Found) -> _Found:
+    pairs = zip(one.options, other.options, strict=True)
+    options = tuple("".join(dict.fromkeys(mine + others)) for mine, others in pairs)
+    return one._replace(fonts=one.fonts + other.fonts, options=options)
 
 
 def _without_scraps(found: list[_Found]) -> list[_Found]:
@@ -450,10 +473,10 @@ def _without_scraps(found: list[_Found]) -> list[_Found]:
     nothing of its colour next to it. In another font a short text ("OK") must be whole and
     have nothing next to it.
     """
-    fonts = {item.font for item in found if item.letters >= WORD_LETTERS}
+    fonts = {font for item in found if item.letters >= WORD_LETTERS for font in item.fonts}
 
     def is_text(item: _Found) -> bool:
-        if item.font in fonts:
+        if fonts.intersection(item.fonts):
             return item.letters > 1 or (item.letters == 1 and item.alone)
         return item.letters > 1 and item.alone and UNKNOWN not in item.options
 

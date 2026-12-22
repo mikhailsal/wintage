@@ -37,6 +37,7 @@ _TEXT_MODES = {
 }
 
 # The PC shows pictures for bytes 0x00-0x1F and 0x7F; codecs return control characters there.
+NARROW_COLUMNS = 40  # so few are drawn twice as wide
 _LOW_GLYPHS = " ☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕‼¶§▬↨↑↓→←∟↔▲▼"
 _GLYPH_TABLE = dict(enumerate(_LOW_GLYPHS)) | {0x7F: "⌂"}
 
@@ -66,10 +67,11 @@ class VideoState:
     def draws(self, width: int, height: int) -> bool:
         """Tell whether QEMU draws this text mode in so many pixels.
 
-        A cell is 8 or 9 pixels wide, or twice that, and up to 32 high.
+        A cell is 8 or 9 pixels wide, or twice that with 40 columns, and up to 32 high.
         """
         cell = width / self.columns, height / self.rows
-        return cell[0] in (8, 9, 16, 18) and cell[1] in range(1, 33)
+        widths = (8, 9, 16, 18) if self.columns <= NARROW_COLUMNS else (8, 9)
+        return cell[0] in widths and cell[1] in range(1, 33)
 
 
 @dataclass(frozen=True)

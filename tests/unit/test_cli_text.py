@@ -188,3 +188,32 @@ def test_old_fonts_stay_when_new_ones_cannot_take_their_place(
     _replace_folder(target, source)
     assert [file.name for file in target.iterdir()] == ["new.fon"]
     assert sorted(path.name for path in tmp_path.iterdir()) == ["fonts", "new"]
+
+
+def test_old_fonts_are_not_deleted_when_they_cannot_be_put_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target, source = tmp_path / "fonts", tmp_path / "source"
+    target.mkdir()
+    source.mkdir()
+    (target / "old.fon").touch()
+    rename = Path.rename
+
+    def fail_into_place(path: Path, to: Path) -> Path:
+        if to == target:
+            raise OSError("disk full")
+        return rename(path, to)
+
+    monkeypatch.setattr(Path, "rename", fail_into_place)
+    with pytest.raises(OSError, match="disk full"):
+        _replace_folder(target, source)
+    assert [path.name for path in tmp_path.glob("fonts-*/old/*")] == ["old.fon"]
+
+
+def test_a_file_in_the_place_of_the_fonts_is_left_alone(tmp_path: Path) -> None:
+    target, source = tmp_path / "fonts", tmp_path / "source"
+    target.write_bytes(b"a disk")
+    source.mkdir()
+    with pytest.raises(LaunchError, match="not a folder"):
+        _replace_folder(target, source)
+    assert target.read_bytes() == b"a disk"

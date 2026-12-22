@@ -11,15 +11,16 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from functools import cached_property
-from itertools import groupby
+from itertools import accumulate, groupby
 from typing import TYPE_CHECKING
 
 from wintage.image import Region
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
 
 UNKNOWN = "\N{REPLACEMENT CHARACTER}"
@@ -77,22 +78,40 @@ class ScreenText:
     def contains(self, pattern: str) -> bool:
         """Tell whether a regular expression matches somewhere (also across lines).
 
-        Lookalikes are those of any font on the screen: a match may span lines of several.
+        Lookalikes are those of the font of the matching lines, and of all the fonts on the
+        screen for a match that spans lines of several.
         """
-        return re.search(with_twins(pattern, self._twins), self.text()) is not None
+        text = self.text()
+        if not self.lines:
+            return re.search(pattern, text) is not None
+        for key, twins in self._fonts.items():
+            matches = re.finditer(with_twins(pattern, twins), text)
+            if any(self._fonts_of(match.span()) == {key} for match in matches):
+                return True
+        matches = re.finditer(with_twins(pattern, join_twins(self._fonts.values())), text)
+        return any(len(self._fonts_of(match.span())) > 1 for match in matches)
 
     @cached_property
-    def _twins(self) -> dict[str, str]:
-        result: dict[str, str] = {}
-        for twins in {id(line.twins): line.twins for line in self.lines}.values():
-            for char, others in twins.items():
-                result[char] = "".join(sorted({*result.get(char, ""), *others}))
-        return result
+    def _fonts(self) -> dict[int, Mapping[str, str]]:
+        """The lookalikes of each font on the screen, by a key of the font."""
+        return {id(line.twins): line.twins for line in self.lines}
+
+    @cached_property
+    def _offsets(self) -> list[int]:
+        """Where each line begins in :meth:`text`."""
+        return list(accumulate((len(line.text) + 1 for line in self.lines[:-1]), initial=0))
+
+    def _fonts_of(self, span: tuple[int, int]) -> set[int]:
+        """Return the keys of the fonts a part of :meth:`text` is written in."""
+        first = bisect_right(self._offsets, span[0]) - 1
+        end = max(first + 1, bisect_left(self._offsets, span[1]))
+        return {id(line.twins) for line in self.lines[first:end]}
 
     def find(self, pattern: str) -> list[Match]:
         """Return every line a regular expression matches in."""
-        fonts = {id(line.twins): line.twins for line in self.lines}
-        compiled = {key: re.compile(with_twins(pattern, twins)) for key, twins in fonts.items()}
+        compiled = {
+            key: re.compile(with_twins(pattern, twins)) for key, twins in self._fonts.items()
+        }
         matches = ((line, compiled[id(line.twins)].search(line.text)) for line in self.lines)
         return [
             Match(match.group(), line, _part(line, *match.span()))
@@ -110,8 +129,21 @@ def _part(line: TextLine, start: int, end: int) -> Region:
     return Region(left, line.region.y, right - left, line.region.height)
 
 
+def join_twins(fonts: Iterable[Mapping[str, str]]) -> dict[str, str]:
+    """Return the lookalikes of several fonts together."""
+    result: dict[str, str] = {}
+    for twins in fonts:
+        for char, others in twins.items():
+            result[char] = "".join(sorted({*result.get(char, ""), *others}))
+    return result
+
+
 def with_twins(pattern: str, twins: Mapping[str, str]) -> str:
-    """Let every letter of a regular expression also match the letters that look the same."""
+    """Let every letter of a regular expression also match the letters that look the same.
+
+    With ``(?i)`` for the whole pattern, those that look like its other case count too.
+    """
+    any_case = re.compile(pattern).flags & re.IGNORECASE
     result: list[str] = []
     first = -1  # inside [...]: where its first member is
     dash = False  # the member before was the "-" of a range
@@ -123,7 +155,10 @@ def with_twins(pattern: str, twins: Mapping[str, str]) -> str:
             at, dash = syntax.end(), False
             continue
         char = pattern[at]
-        others = twins.get(char, "") if char.isalnum() else ""
+        others = ""
+        if char.isalnum():
+            others = twins.get(char, "") + (twins.get(char.swapcase(), "") if any_case else "")
+            others = re.escape(others)  # a "|" or a "\\" may look like a letter
         if first < 0:
             if char == "[":
                 first = at + (2 if pattern[at + 1 : at + 2] == "^" else 1)

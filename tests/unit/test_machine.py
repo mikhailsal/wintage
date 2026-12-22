@@ -61,7 +61,11 @@ def test_defaults_fill_a_minimal_definition() -> None:
         ({"qemu": {"pointer": "lightpen"}}, "pointer must be one of"),
         ({"qemu": {}, "screen": {"codepage": "cp0"}}, "unknown codepage 'cp0'"),
         ({"qemu": {}, "emulator": "bochs"}, "emulator must be one of"),
-        ({"qemu": {}, "disk": {"file": "../escape.qcow2"}}, "plain file name"),
+        ({"qemu": {}, "disk": {"file": "../escape.qcow2"}}, "plain name like"),
+        ({"qemu": {}, "disk": {"file": "fonts"}}, "plain name like"),  # a folder of ours
+        ({"qemu": {}, "screen": {"codepage": "base64"}}, "unknown codepage 'base64'"),
+        ({"qemu": {}, "screen": {"codepage": "utf-8"}}, "not one byte per character"),
+        ({"qemu": {}, "screen": {"codepage": "cp932"}}, "not one byte per character"),
     ],
 )
 def test_mistakes_are_reported(data: dict[str, object], message: str) -> None:

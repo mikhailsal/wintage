@@ -64,17 +64,19 @@ def fetch_fonts(machine: Machine, paths: MachinePaths) -> list[str]:
 
 def _replace_folder(target: Path, source: Path) -> None:
     """Put a copy of a folder in place of another one, which stays if anything fails."""
-    with tempfile.TemporaryDirectory(dir=target.parent, prefix="fonts-") as folder:
-        new, old = Path(folder, "new"), Path(folder, "old")
+    if target.exists() and not target.is_dir():
+        raise LaunchError(f"{target} is not a folder: move it away first")
+    folder = Path(tempfile.mkdtemp(dir=target.parent, prefix="fonts-"))
+    new, old = folder / "new", folder / "old"
+    try:
         shutil.copytree(source, new)  # `source` may be on another file system: no rename from it
         if target.exists():
             target.rename(old)
-        try:
-            new.rename(target)
-        except OSError:
-            if old.exists():
-                old.rename(target)
-            raise
+        new.rename(target)
+    finally:
+        if old.exists() and not target.exists():
+            old.rename(target)  # if this fails too, the old folder is still in `folder`
+        shutil.rmtree(folder)
 
 
 def _run(command: list[str]) -> None:
