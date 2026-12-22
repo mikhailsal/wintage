@@ -56,6 +56,18 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
+### `ready` on a run that is still starting
+
+**What:** Let `wintage ready name@run` wait until `up` of the same run has returned.
+
+**Why:** `up` holds the shared lock and waits for QEMU's one monitor connection; `ready` in that moment holds the connection and waits for the lock. After a timeout `up` fails and the run is deleted, so nothing is lost but the start.
+
+**Context:** `cmd_ready` in `src/wintage/cli_runs.py` connects before `save_ready` takes the lock. The connection should be opened under the lock. It needs two commands on one run within the 1-3 s of its start. Found by the Codex review of PR #3.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
 ### Keys typed on a loaded host
 
 **What:** Measure how often `type` loses or changes characters on a loaded host, and lengthen the hold if it does.

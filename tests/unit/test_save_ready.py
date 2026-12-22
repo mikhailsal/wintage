@@ -137,6 +137,53 @@ def test_a_failed_save_keeps_the_run_and_the_old_point(
     assert [p.name for p in (base.folder / "ready").iterdir()] == ["p"]
 
 
+def test_an_interrupted_stop_keeps_the_run_and_the_old_point(
+    machine: Machine, base: MachinePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    save(run(machine, base, "one"), base, "p")
+    vm = run(machine, base, "two")
+
+    def interrupted(_paths: MachinePaths) -> bool:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(throwaway, "stop", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        save(vm, base, "p", replace=True)
+    assert vm.went_on
+    assert vm.paths.disk("disk.qcow2").read_bytes() == b"two"
+    assert contents(base, "p") == (b"one", b"one")
+
+
+def test_a_replacement_cut_off_half_way_does_not_lose_the_old_point(
+    machine: Machine, base: MachinePaths
+) -> None:
+    save(run(machine, base, "one"), base, "p")
+    point = ready_point(base, "p").folder
+    point.rename(point.with_name(".p.old"))  # killed between the two renames
+    with pytest.raises(LaunchError, match="exists already"):
+        save(run(machine, base, "two"), base, "p")
+    assert contents(base, "p") == (b"one", b"one")
+
+
+def test_a_cd_replaced_during_the_save_is_not_taken_for_the_runs_own(
+    machine: Machine, base: MachinePaths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cd = tmp_path / "cd.iso"
+    cd.write_bytes(b"cd")
+    vm = run(machine, base, "r", cd)
+    vm.qmp.cdrom = str(cd)
+    save_memory = vm.save_memory
+
+    def replaced_meanwhile(out: Path) -> None:
+        save_memory(out)
+        cd.write_bytes(b"another disc")
+
+    monkeypatch.setattr(vm, "save_memory", replaced_meanwhile)
+    save(vm, base, "p")
+    with pytest.raises(LaunchError, match=r"cd\.iso changed since"):
+        throwaway._load_ready(machine, base, "p")
+
+
 def test_a_record_that_cannot_be_written_keeps_the_run(
     machine: Machine, base: MachinePaths, monkeypatch: pytest.MonkeyPatch
 ) -> None:

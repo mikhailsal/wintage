@@ -297,7 +297,10 @@ def save_ready(vm: Vm, base: MachinePaths, tag: str, *, replace: bool = False) -
     if vm.paths.folder.parent != base.folder / RUNS:
         raise LaunchError("a ready point is made from a throwaway run, not from the base machine")
     point = ready_point(base, tag)
+    old = point.folder.with_name(f".{tag}.old")
     with _locked(base, fcntl.LOCK_EX):
+        if old.exists() and not point.folder.exists():
+            old.rename(point.folder)  # an earlier replacement was cut off half-way
         if point.folder.exists() and not replace:
             raise LaunchError(f"ready point {tag!r} exists already")
         record = Record.read(vm.paths.folder / RUN_RECORD)
@@ -307,11 +310,8 @@ def save_ready(vm: Vm, base: MachinePaths, tag: str, *, replace: bool = False) -
         record.check(vm.machine, "its memory fits no disk any more, start a new run")
         new = ReadyPoint(point.folder.with_name(f".{tag}.new"))
         layer = _freeze(vm, record, point, new)
-        vm.qmp.close()  # QEMU serves one client, and stop() needs the socket
-        stop(vm.paths)
         if layer is not None:
             layer.rename(new.disk)
-        old = point.folder.with_name(f".{tag}.old")
         shutil.rmtree(old, ignore_errors=True)
         if point.folder.exists():
             point.folder.rename(old)
@@ -322,7 +322,7 @@ def save_ready(vm: Vm, base: MachinePaths, tag: str, *, replace: bool = False) -
 
 
 def _freeze(vm: Vm, record: Record, point: ReadyPoint, new: ReadyPoint) -> Path | None:
-    """Pause a run and write its memory and record; return its disk layer. It runs on on failure."""
+    """Write a run's memory and record, stop it, return its disk layer. On failure it goes on."""
     layer = vm.paths.disk(vm.machine.disk.file) if vm.machine.disk else None
     cdrom = _cd_in_drive(vm)
     shutil.rmtree(new.folder, ignore_errors=True)
@@ -332,8 +332,13 @@ def _freeze(vm: Vm, record: Record, point: ReadyPoint, new: ReadyPoint) -> Path 
         vm.save_memory(new.memory)
         # From here on QEMU does not write to the layer, so its size and time are final.
         top = [{**_fingerprint(layer), "file": str(point.disk)}] if layer else []
-        cd = _fingerprint(Path(cdrom)) if cdrom else None
+        # The run's own record of its CD: the file may have been replaced since the check.
+        cd = record.cdrom if record.cdrom and record.cdrom["file"] == cdrom else None
+        if cdrom and cd is None:
+            cd = _fingerprint(Path(cdrom))
         Record(record.hardware, [*top, *record.disks], cd).write(new.record)
+        vm.qmp.close()  # QEMU serves one client, and stop() needs the socket
+        stop(vm.paths)
     except BaseException:
         shutil.rmtree(new.folder)
         vm.go_on()

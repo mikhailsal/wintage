@@ -36,6 +36,7 @@ PRESS_HOLD_MS = 100
 TYPE_HOLD_MS = 40
 TYPE_PAUSE_S = 0.03
 SAVE_MEMORY_TIMEOUT = 120.0
+WRITER_TIMEOUT = 10.0  # s for the last piece of the memory to reach the disk
 _HMP_ERROR = re.compile(r"^(Error|error):|Could not|does not", re.MULTILINE)
 
 
@@ -164,7 +165,8 @@ class Vm:
         self.qmp.close()
         with contextlib.suppress(OSError, QmpError):
             self.qmp.connect()
-            self.qmp.execute("migrate_cancel")
+            with contextlib.suppress(QmpError):  # nothing to cancel is no reason to stay paused
+                self.qmp.execute("migrate_cancel")
             self.qmp.execute("cont")
 
     def _write_memory(self, out: Path) -> None:
@@ -177,7 +179,12 @@ class Vm:
             if status in ("failed", "cancelled") or time.monotonic() > deadline:
                 raise QmpError(f"saving the memory to {out}: {status}")
             time.sleep(0.05)
-        if not out.is_file():
+        deadline = time.monotonic() + WRITER_TIMEOUT  # `cat` and `mv` may end after QEMU is done
+        while not out.is_file():
+            if time.monotonic() < deadline:
+                time.sleep(0.01)
+                continue
+            Path(f"{out}.part").unlink(missing_ok=True)
             raise QmpError(f"saving the memory to {out}: not all of it was written (disk full?)")
 
     def _migration_status(self) -> str:

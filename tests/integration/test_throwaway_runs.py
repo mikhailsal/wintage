@@ -158,8 +158,9 @@ def test_a_replaced_point_is_not_mixed_into_the_next_one(
 
 
 def test_a_full_disk_does_not_make_a_cut_off_memory(
-    machine: Machine, base: MachinePaths, tmp_path: Path
+    machine: Machine, base: MachinePaths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr("wintage.vm.WRITER_TIMEOUT", 0.5)
     (tmp_path / "memory.part").symlink_to("/dev/full")
     with throwaway(machine, base) as vm:
         with pytest.raises(QmpError, match="saving the memory"):
