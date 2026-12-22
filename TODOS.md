@@ -192,7 +192,7 @@ P4 someday.
 
 **Why:** `--stable nan` never holds and `--timeout nan` never expires (`x >= nan` is false), so the wait sits until killed. `health --seconds 0` takes both probes inside one BIOS timer tick (about 55 ms), sees the timer standing still and says `hung` with exit 4 on a healthy machine.
 
-**Context:** Found by the independent review of PR #2 (972e09d). Validate in `WaitSpec.__post_init__` with `math.isfinite`, and give `health` a minimum watch time or an argparse type that refuses short ones. `test_health_exit_code_follows_the_verdict` passes `seconds=0` with fake probes 2 s apart; make it honest.
+**Context:** Found by the independent review of PR #2 (972e09d). Validate in `WaitSpec.__post_init__` with `math.isfinite`, and give `health` a minimum watch time or an argparse type that refuses short ones. `test_health_exit_code_follows_the_verdict` passes `seconds=0` with fake probes 2 s apart; make it honest. The MCP tools refuse such numbers already (`minimum` and `MAX_NUMBER` in `mcp_server.py`); the command line and the library do not.
 
 **Effort:** S
 **Priority:** P3

@@ -12,6 +12,7 @@ _RGBA = 4
 _PNG_BYTES_PER_PIXEL = {2: 3, 6: _RGBA}  # colour type: RGB, RGBA
 _PNG_LAST_FILTER = 4  # Paeth
 _PNG_DEPTH = 8  # bits per channel: the only depth decode_png reads
+_MAX_PIXELS = 4096 * 4096  # no emulated screen comes near; a small file can claim to be huge
 
 
 @dataclass(frozen=True)
@@ -117,14 +118,20 @@ def decode_png(data: bytes) -> RgbImage:
     chunks = _png_chunks(data)
     try:
         header = struct.unpack(">IIBBBBB", chunks[b"IHDR"][0])
-        raw = zlib.decompress(b"".join(chunks[b"IDAT"]))
-    except (struct.error, zlib.error) as error:
+    except struct.error as error:
         raise ValueError(f"damaged PNG: {error}") from error
     width, height, depth, colour, _, _, interlace = header
     if depth != _PNG_DEPTH or colour not in _PNG_BYTES_PER_PIXEL or interlace:
         raise ValueError(f"unsupported PNG: depth {depth}, colour type {colour}, interlace")
+    if width * height > _MAX_PIXELS:
+        raise ValueError(f"PNG too large: {width}x{height}")
     bpp = _PNG_BYTES_PER_PIXEL[colour]
     stride = width * bpp
+    try:
+        packed = b"".join(chunks[b"IDAT"])
+        raw = zlib.decompressobj().decompress(packed, max(1, height * (stride + 1)))
+    except zlib.error as error:
+        raise ValueError(f"damaged PNG: {error}") from error
     if len(raw) < height * (stride + 1):
         raise ValueError("PNG pixel data ends early")
     rows: list[bytes] = []

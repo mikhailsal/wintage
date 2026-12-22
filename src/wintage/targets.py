@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from wintage.machine import machine_names
-from wintage.qemu import VNC_BASE_PORT, LaunchError, running_pid, start, stop
+from wintage.qemu import VNC_BASE_PORT, VNC_DISPLAYS, LaunchError, running_pid, start, stop
 from wintage.throwaway import (
     RunOptions,
     discard,
@@ -88,12 +88,14 @@ def _state(paths: MachinePaths) -> str:
 def bring_up(workspace: Workspace, target: str, options: StartOptions) -> str:
     """Start a machine or a throwaway run; return what to tell the user."""
     machine, paths, run = resolve(workspace, target)
+    if run is None and (options.ready is not None or options.vnc is not None):
+        raise UsageError(f"--ready and --vnc are for throwaway runs: {machine.name}@some-name")
+    if options.vnc is not None and options.vnc not in VNC_DISPLAYS:
+        raise UsageError(f"a VNC display must be 1 to {VNC_DISPLAYS[-1]}, not {options.vnc}")
     cdrom = options.cdrom
     if cdrom is None and options.ready is None:
         cdrom = workspace.cdrom(machine)
     if run is None:
-        if options.ready is not None or options.vnc is not None:
-            raise UsageError(f"--ready and --vnc are for throwaway runs: {machine.name}@some-name")
         pid = start(machine, paths, cdrom=cdrom, boot_once=options.boot_once)
         return f"{target} runs (pid {pid}{_vnc(machine.vnc_display)})"
     try:

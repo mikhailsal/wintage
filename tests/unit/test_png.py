@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+import tracemalloc
 import zlib
 
 import pytest
@@ -121,6 +122,7 @@ def flipped(data: bytes, at: int) -> bytes:
     [
         (b"GIF89a", "not a PNG"),
         (png_from_rows(1, 1, 0, [b"\x00\x00"]), "unsupported PNG"),
+        (png_from_rows(100_000, 100_000, 2, [b"\x00"]), "too large"),
         (png_from_rows(1, 1, 2, [b"\x07\x00\x00\x00"]), "unknown PNG filter"),
         (png_from_rows(2, 2, 2, [b"\x00" + bytes(6)]), "ends early"),
         (PNG_SIGNATURE + png_header(1, 1, 2), "without IHDR or IDAT"),
@@ -133,3 +135,13 @@ def flipped(data: bytes, at: int) -> bytes:
 def test_refuses_a_png_it_cannot_read(data: bytes, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         decode_png(data)
+
+
+def test_a_small_file_cannot_fill_the_memory() -> None:
+    bomb = png_from_rows(1, 1, 2, [bytes(50_000_000)])
+    tracemalloc.start()
+    try:
+        assert decode_png(bomb) == RgbImage(1, 1, bytes(3))
+        assert tracemalloc.get_traced_memory()[1] < 5_000_000
+    finally:
+        tracemalloc.stop()

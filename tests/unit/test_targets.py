@@ -61,3 +61,17 @@ def test_a_base_machine_takes_no_run_options(workspace: Workspace, options: Star
         targets.bring_up(workspace, "m", options)
     with pytest.raises(UsageError, match="made from a throwaway run"):
         targets.freeze(workspace, "m", "tag", replace=False)
+
+
+def test_wrong_options_are_told_before_the_media_are_looked_for(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_media(_self: Workspace, _machine: object) -> None:
+        raise AssertionError("looked for the CD")
+
+    monkeypatch.setattr(Workspace, "cdrom", no_media)
+    with pytest.raises(UsageError, match="throwaway runs"):
+        targets.bring_up(workspace, "m", StartOptions(vnc=7))
+    for display in (0, -1, 100):  # 0 is the base machine's own
+        with pytest.raises(UsageError, match="must be 1 to 99"):
+            targets.bring_up(workspace, "m@r", StartOptions(vnc=display))

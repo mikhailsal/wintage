@@ -21,6 +21,8 @@ class Keyboard:
     def __init__(self) -> None:
         self.log: list[str | float] = []
         self.interrupt = False
+        self.breaks: BaseException | None = None  # instead of the answer to the first event
+        self.connections = 1
         self.blind = False
         self.looks = 0
         self.now = 0.0
@@ -32,7 +34,16 @@ class Keyboard:
         for event in arguments["events"]:
             data = cast("dict[str, dict[str, str]]", event["data"])
             self.log.append(("+" if data["down"] else "-") + data["key"]["data"])
+        if self.breaks is not None:
+            error, self.breaks = self.breaks, None
+            raise error
         return {}
+
+    def close(self) -> None:
+        self.connections -= 1
+
+    def connect(self) -> None:
+        self.connections += 1
 
     def save_flags(self, arguments: dict[str, object]) -> object:
         """The guest sees the keys at the third look, or never."""
@@ -105,3 +116,34 @@ def test_an_interrupted_press_releases_the_keys(vm: Vm, keyboard: Keyboard) -> N
     with pytest.raises(KeyboardInterrupt):
         vm.press("alt-f4")
     assert keyboard.log == ["+alt", "+f4", 0.02, "-f4", "-alt"]
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt(), TimeoutError("silent")])
+def test_keys_whose_answer_did_not_come_go_up_on_a_new_connection(
+    vm: Vm, keyboard: Keyboard, error: BaseException
+) -> None:
+    keyboard.breaks = error
+    with pytest.raises(type(error)):
+        vm.press("alt-f4")
+    assert keyboard.log == ["+alt", "+f4", "-f4", "-alt"]
+    assert keyboard.connections == 1
+
+
+def test_typing_can_be_given_up_between_two_characters(vm: Vm, keyboard: Keyboard) -> None:
+    pauses: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        pauses.append(seconds)
+        if len(pauses) == 3:  # the second character is down
+            raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        vm.type_text("abc", sleep)
+    assert keyboard.log == ["+a", "-a", "+b", "-b"]
+
+
+@pytest.mark.parametrize("tag", ["", "-x", "a b", "a\nquit", "a;b"])
+def test_a_state_has_a_plain_name(vm: Vm, tag: str) -> None:
+    for do in (vm.save_state, vm.load_state):
+        with pytest.raises(ValueError, match="bad name of a saved state"):
+            do(tag)

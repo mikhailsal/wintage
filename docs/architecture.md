@@ -62,11 +62,13 @@
     input and no wait it waits until the screen reacts and comes to rest. Timeouts and dead
     machines are outcomes with the last screen, not errors: an agent needs the screen most then;
   - `mcp_tools.py`: the tools, and how a screen is returned: text by default, a picture when
-    asked for or when there is no text. A base machine with a disk starts only with
-    `write_base`;
+    asked for or when there is no text. `up`, `save` and `load` touch a base machine with a disk
+    only with `write_base`. Only `act` writes files (`save_to`), and never over an existing one;
   - `mcp_server.py`: the protocol on stdio, for clients of 2026-07-28 (no session) and for older
-    ones (`initialize`). One thread per machine keeps the order of its calls; a cancelled call
-    ends at its next pause. It connects to QMP for each call, so the `wintage` command can be
+    ones (`initialize`). The calls of one machine wait for each other in a line (`Lines`), which
+    has a thread only while it has work. A cancelled call ends at its next pause, between two
+    characters too, with the keys released; a start, a stop or a save, once begun, is done to its
+    end. It connects to QMP for each call, so the `wintage` command can be
     used on the same machine between calls. Programs it starts never see the protocol's streams.
 
 ## Decisions

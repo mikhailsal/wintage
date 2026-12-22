@@ -18,6 +18,7 @@ from wintage.mcp_server import Cancel, JsonObject
 from wintage.mcp_tools import Toolbox, View, wait_spec
 from wintage.png import RgbImage, decode_png, encode_png
 from wintage.qemu import LaunchError
+from wintage.qmp import QmpClosedError
 from wintage.screentext import ScreenText
 from wintage.targets import UsageError
 from wintage.workspace import Workspace, default_root
@@ -83,6 +84,34 @@ def test_only_what_was_asked_for_is_returned(tmp_path: Path) -> None:
     part = render("x", show=["text", "changes"])
     assert part[0]["text"].endswith("x")
     assert [(p.width, p.height) for p in pictures(part)] == [(2, 1)]
+
+
+def test_a_picture_is_saved_only_to_a_new_file(tmp_path: Path) -> None:
+    mine = tmp_path / "mine.png"
+    mine.write_text("precious")
+    link = tmp_path / "link.png"
+    link.symlink_to(tmp_path / "elsewhere")
+    for path in (mine, link):
+        with pytest.raises(UsageError, match="exists already"):
+            View.of({"save_to": str(path)})
+        late = View((), None, path).render(cast("Vm", Screen("x")), OUTCOME)  # it came meanwhile
+        assert "NOT saved" in str(late[0]["text"])
+        assert str(late[0]["text"]).startswith("done")
+    assert mine.read_text() == "precious"
+    assert not (tmp_path / "elsewhere").exists()
+    with pytest.raises(UsageError, match="no folder"):
+        View.of({"save_to": str(tmp_path / "none" / "s.png")})
+
+
+def test_only_act_writes_files(toolbox: Toolbox) -> None:
+    writers = [tool.name for tool in toolbox.tools() if "save_to" in tool.properties]
+    assert writers == ["act"]
+
+
+def test_the_outcome_survives_a_machine_that_dies_before_its_text_is_read() -> None:
+    (told, _picture) = render(QmpClosedError("gone"))
+    assert told["text"].startswith("done")
+    assert "no text: the machine stopped" in told["text"]
 
 
 def test_a_dead_machine_has_only_a_message() -> None:
@@ -220,7 +249,7 @@ def test_the_managing_tools_pass_their_arguments_on(
     monkeypatch.setattr(mcp_tools, "running", running)
     monkeypatch.setattr(mcp_tools, "freeze", freeze)
     monkeypatch.setattr(mcp_tools, "take_down", take_down)
-    call: JsonObject = {"machine": "m@a", "tag": "t"}
+    call: JsonObject = {"machine": "bios-only@a", "tag": "t"}
     said = [
         tool(arguments, Cancel())[0]["text"]
         for tool, arguments in (
@@ -233,14 +262,18 @@ def test_the_managing_tools_pass_their_arguments_on(
     ]
     assert said == ["saved t", "back at t", "frozen", "frozen", "gone"]
     assert done == [
-        ("on", "m@a"),
+        ("on", "bios-only@a"),
         ("save", "t"),
-        ("on", "m@a"),
+        ("on", "bios-only@a"),
         ("load", "t"),
-        ("ready", "m@a", "t", False),
-        ("ready", "m@a", "t", True),
-        ("down", "m@a"),
+        ("ready", "bios-only@a", "t", False),
+        ("ready", "bios-only@a", "t", True),
+        ("down", "bios-only@a"),
     ]
+    for tool in (toolbox.save, toolbox.load):
+        with pytest.raises(UsageError, match="write_base=true"):
+            tool({"machine": "win98se", "tag": "t"}, Cancel())
+        assert tool({"machine": "win98se", "tag": "t", "write_base": True}, Cancel())
 
 
 def test_every_tool_describes_its_parameters(toolbox: Toolbox) -> None:

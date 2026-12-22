@@ -6,7 +6,8 @@ https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning
 
 Calls run in threads. Calls that name the same machine run one after another in the order they
 came (QEMU serves one client at a time, and the order of keys matters); different machines run
-side by side. A cancelled call ends at its next pause and is not answered.
+side by side. A cancelled call is not answered. It ends at its next pause; one with no pauses (a
+start, a stop, a save), once begun, is done to its end: half of it would be worse.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -32,6 +33,7 @@ SERVER_INFO: JsonObject = {"name": "wintage", "version": __version__}
 CAPABILITIES: JsonObject = {"tools": {}}
 CACHE: JsonObject = {"ttlMs": 3_600_000, "cacheScope": "public"}
 
+MAX_NUMBER = 1e9  # beyond it only mistakes; NaN and the infinities, which json reads, fail too
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
@@ -94,6 +96,11 @@ def _check_value(where: str, value: object, schema: Mapping[str, object]) -> Non
     kind = str(schema["type"])
     if not isinstance(value, _TYPES[kind]) or (kind != "boolean" and isinstance(value, bool)):
         raise ValueError(f"{where} must be of type {kind}, not {value!r}")
+    if isinstance(value, (int, float)) and not -MAX_NUMBER <= value <= MAX_NUMBER:
+        raise ValueError(f"{where} must be a number of a sane size")
+    least = schema.get("minimum")
+    if isinstance(least, int) and isinstance(value, (int, float)) and value < least:
+        raise ValueError(f"{where} must be at least {least}")
     options = schema.get("enum")
     if isinstance(options, list) and value not in options:
         raise ValueError(f"{where} must be one of {', '.join(map(str, options))}, not {value!r}")
@@ -130,10 +137,12 @@ def _object(value: object, what: str) -> JsonObject:
 def _parse(line: bytes) -> JsonObject:
     try:
         message = json.loads(line)
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise RpcError(PARSE_ERROR, f"not JSON: {error}") from error
     if not isinstance(message, dict) or not isinstance(message.get("method"), str):
         raise RpcError(INVALID_REQUEST, "not a request: one JSON object with a method")
+    if message.get("jsonrpc") != "2.0":
+        raise RpcError(INVALID_REQUEST, 'not a request: "jsonrpc" must be "2.0"')
     return message
 
 
@@ -142,6 +151,50 @@ def _id(message: JsonObject) -> str | int:
     if isinstance(key, bool) or not isinstance(key, (str, int)):
         raise RpcError(INVALID_REQUEST, "the id must be a string or a number")
     return key
+
+
+class Lines:
+    """Lines of work: in one line a job follows another, different lines go side by side.
+
+    A line has a thread only while it has work, so names that come once cost nothing later.
+    """
+
+    def __init__(self) -> None:
+        """Begin with no lines."""
+        self._lock = threading.Lock()
+        self._waiting: dict[str, deque[Callable[[], None]]] = {}
+        self._threads: set[threading.Thread] = set()
+
+    def submit(self, name: str, job: Callable[[], None]) -> None:
+        """Put a job at the end of a line."""
+        with self._lock:
+            if name in self._waiting:
+                self._waiting[name].append(job)
+                return
+            thread = threading.Thread(target=self._work_off, args=(name,), name=f"line {name}")
+            thread.start()  # it waits for the lock
+            self._waiting[name] = deque([job])
+            self._threads.add(thread)
+
+    def _work_off(self, name: str) -> None:
+        while True:
+            with self._lock:
+                if not self._waiting[name]:
+                    del self._waiting[name]
+                    self._threads.discard(threading.current_thread())
+                    return
+                job = self._waiting[name].popleft()
+            try:
+                job()
+            except Exception:  # such as an answer to a client that is gone; the next job is due
+                logging.getLogger(__name__).exception("a call was lost")
+
+    def join(self) -> None:
+        """Wait until all the work is done."""
+        with self._lock:
+            threads = list(self._threads)
+        for thread in threads:
+            thread.join()
 
 
 class Server:
@@ -162,7 +215,7 @@ class Server:
         self._sending = threading.Lock()
         self._initialized = False
         self._calls: dict[str | int, Cancel] = {}
-        self._workers: dict[object, ThreadPoolExecutor] = {}
+        self._lines = Lines()
 
     def serve(self, lines: Iterable[bytes]) -> None:
         """Answer messages until the input ends; then give up the calls that still run."""
@@ -173,12 +226,7 @@ class Server:
         finally:
             for cancel in list(self._calls.values()):
                 cancel.set()
-            self.finish()
-
-    def finish(self) -> None:
-        """Wait for the calls that run."""
-        for worker in self._workers.values():
-            worker.shutdown()
+            self._lines.join()
 
     def receive(self, line: bytes) -> None:
         """Take one message; a tool call is answered later, from its thread."""
@@ -276,18 +324,11 @@ class Server:
                 return
             finally:
                 del self._calls[key]
-            if cancel.is_set():
-                return
-            self._answer(key, result, modern=modern)
+            if not cancel.is_set():
+                self._answer(key, result, modern=modern)
 
-        self._worker(arguments.get("machine")).submit(work)
-
-    def _worker(self, machine: object) -> ThreadPoolExecutor:
-        """Return the one thread that serves a machine."""
-        name = machine if isinstance(machine, str) else None
-        if name not in self._workers:
-            self._workers[name] = ThreadPoolExecutor(max_workers=1)
-        return self._workers[name]
+        machine = arguments.get("machine")
+        self._lines.submit(machine if isinstance(machine, str) else "", work)
 
     def _run(self, tool: Tool, arguments: JsonObject, cancel: Cancel) -> JsonObject:
         """Run a tool; its failure is a result too, for the agent to read."""

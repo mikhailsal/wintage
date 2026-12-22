@@ -12,8 +12,9 @@ which may then still claim a text mode. The screenshot's size tells the truth in
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
+
+from wintage.matching import spans
 
 BIOS_DATA_AREA = 0x400
 BIOS_DATA_AREA_SIZE = 0x100
@@ -88,7 +89,7 @@ class TextScreen:
 
     def contains(self, pattern: str) -> bool:
         """Tell whether a regular expression matches somewhere on the screen."""
-        return re.search(pattern, self.text()) is not None
+        return bool(spans(pattern, self.text()))
 
 
 def _word(data: bytes, offset: int) -> int:

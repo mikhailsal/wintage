@@ -18,6 +18,7 @@ from itertools import accumulate, groupby
 from typing import TYPE_CHECKING
 
 from wintage.image import Region
+from wintage.matching import spans
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -83,13 +84,13 @@ class ScreenText:
         """
         text = self.text()
         if not self.lines:
-            return re.search(pattern, text) is not None
+            return bool(spans(pattern, text))
         for key, twins in self._fonts.items():
-            matches = re.finditer(with_twins(pattern, twins), text)
-            if any(self._fonts_of(match.span()) == {key} for match in matches):
+            matches = spans(with_twins(pattern, twins), text)
+            if any(self._fonts_of(match) == {key} for match in matches):
                 return True
-        matches = re.finditer(with_twins(pattern, join_twins(self._fonts.values())), text)
-        return any(len(self._fonts_of(match.span())) > 1 for match in matches)
+        matches = spans(with_twins(pattern, join_twins(self._fonts.values())), text)
+        return any(len(self._fonts_of(match)) > 1 for match in matches)
 
     @cached_property
     def _fonts(self) -> dict[int, Mapping[str, str]]:

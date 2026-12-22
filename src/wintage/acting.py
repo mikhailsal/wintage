@@ -7,12 +7,14 @@ machine needs the screen most of all then.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from wintage.image import Region, diff_box
 from wintage.keys import keys_for_char, parse_combo
+from wintage.matching import SlowPatternError
 from wintage.qmp import QmpError
+from wintage.vm import telling_loss
 from wintage.waiting import MachineStateError, WaitSpec, WaitTimeoutError
 
 if TYPE_CHECKING:
@@ -33,7 +35,8 @@ class Step:
     """What to do: type the text, then press the keys, then wait.
 
     After input the screen must react first: stillness alone would be over before a slow machine
-    has done anything. With input and no wait, the wait is for the reaction and for rest.
+    has done anything. With input and no wait, the wait is for the reaction and for rest. The
+    timeout of a wait for stillness holds for the reaction and the stillness together.
     """
 
     text: str = ""
@@ -59,31 +62,47 @@ class Outcome:
 
 
 def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
-    """Do a step. ``sleep`` is called between keys and while waiting; it may raise to end it."""
+    """Do a step. ``sleep`` is called while typing, pressing and waiting; it may raise to end it."""
     before = vm.frame()
-    if step.text:
-        vm.type_text(step.text)
-    for combo in step.keys:
-        sleep(0)
-        vm.press(combo)
-    frame, ok = None, True
-    acted = bool(step.text or step.keys)
     try:
-        if acted and _only_stable(step.wait) and not _reacts(vm, before, step.wait, sleep):
-            message = f"NOTHING CHANGED on the screen in {REACT_S:g} s after the input"
-        elif step.wait is not None:
-            result = vm.wait(step.wait, before if step.wait.change else None, sleep)
-            place = f" at {result.found_at[0]},{result.found_at[1]}" if result.found_at else ""
-            message = f"{step.wait.describe()}: seen{place} after {result.elapsed:.1f} s"
-            frame = result.frame
-        else:
-            message = _settle(vm, sleep) if acted else "looked"
+        with telling_loss():
+            if step.text:
+                vm.type_text(step.text, sleep)
+            for combo in step.keys:
+                sleep(0)
+                vm.press(combo, sleep)
+        ok, message, frame = _wait(vm, step, before, sleep)
     except WaitTimeoutError as error:
-        message, frame, ok = f"TIMEOUT: {error.reason}", error.frame, False
+        ok, message, frame = False, f"TIMEOUT: {error.reason}", error.frame
+    except SlowPatternError as error:
+        ok, message, frame = False, f"BAD PATTERN: {error}", None
     except MachineStateError as error:
-        return _dead(vm, before, str(error))
-    frame = frame or vm.frame()
+        return _dead(vm, before, f"MACHINE STOPPED OR HUNG: {error}")
+    try:
+        with telling_loss():
+            frame = frame or vm.frame()
+    except MachineStateError as error:  # it may be meant: the last words of a shutdown were seen
+        return Outcome(ok, f"{message}; then MACHINE STOPPED OR HUNG: {error}", None)
     return Outcome(ok, message, frame, diff_box(before, frame))
+
+
+def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str, RgbImage | None]:
+    """Wait as the step says: whether it has come, how it went, and the last frame if taken."""
+    spec = step.wait
+    if (step.text or step.keys) and _only_stable(spec):
+        limit = REACT_S if spec is None else spec.timeout
+        reaction = _reaction(vm, before, spec.region if spec else None, limit, sleep)
+        if reaction is None:
+            message = f"NOTHING CHANGED on the screen in {limit:g} s after the input"
+            return spec is None, message, None
+        if spec is None:
+            return True, _settle(vm, sleep), None
+        spec = replace(spec, timeout=max(0.0, spec.timeout - reaction))
+    if spec is None:
+        return True, "looked", None
+    result = vm.wait(spec, before if spec.change else None, sleep)
+    place = f" at {result.found_at[0]},{result.found_at[1]}" if result.found_at else ""
+    return True, f"{spec.describe()}: seen{place} after {result.elapsed:.1f} s", result.frame
 
 
 def _only_stable(spec: WaitSpec | None) -> bool:
@@ -91,14 +110,14 @@ def _only_stable(spec: WaitSpec | None) -> bool:
     return spec is None or (spec.text is None and spec.image is None and not spec.change)
 
 
-def _reacts(vm: Vm, before: RgbImage, spec: WaitSpec | None, sleep: Sleep) -> bool:
-    """Wait for a first change after an input; False if there is none."""
-    region = spec.region if spec else None
+def _reaction(
+    vm: Vm, before: RgbImage, region: Region | None, limit: float, sleep: Sleep
+) -> float | None:
+    """Wait for a first change after an input: the seconds it took, or None if there is none."""
     try:
-        vm.wait(WaitSpec(change=True, region=region, timeout=REACT_S), before, sleep)
+        return vm.wait(WaitSpec(change=True, region=region, timeout=limit), before, sleep).elapsed
     except WaitTimeoutError:
-        return False
-    return True
+        return None
 
 
 def _settle(vm: Vm, sleep: Sleep) -> str:
@@ -110,8 +129,7 @@ def _settle(vm: Vm, sleep: Sleep) -> str:
     return "the screen changed and came to rest"
 
 
-def _dead(vm: Vm, before: RgbImage, reason: str) -> Outcome:
-    message = f"MACHINE STOPPED OR HUNG: {reason}"
+def _dead(vm: Vm, before: RgbImage, message: str) -> Outcome:
     try:
         frame = vm.frame()
     except (QmpError, OSError):

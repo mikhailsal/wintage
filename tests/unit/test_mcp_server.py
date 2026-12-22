@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from wintage.mcp_server import META, MODERN, Cancel, JsonObject, Server, Tool, text
+from wintage.mcp_server import META, MODERN, Cancel, JsonObject, Lines, Server, Tool, text
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -17,6 +17,7 @@ MODERN_META = {f"{META}protocolVersion": MODERN[0], f"{META}clientCapabilities":
 PROPERTIES: dict[str, JsonObject] = {
     "machine": {"type": "string"},
     "count": {"type": "integer"},
+    "seconds": {"type": "number", "minimum": 0},
     "show": {"type": "array", "items": {"type": "string", "enum": ["text", "image"]}},
 }
 
@@ -96,10 +97,16 @@ def test_an_older_client_begins_with_a_handshake(asked: str, given: str) -> None
         (b"\xff\xfe", -32700),
         (b"[]", -32600),
         (b'{"id": 1}', -32600),
-        (b'{"id": null, "method": "ping"}', -32600),
-        (b'{"id": 1, "method": "tools/list"}', -32602),  # neither a version nor a handshake
-        (b'{"id": 1, "method": "ping", "params": []}', -32602),
-        (b'{"id": 1, "method": "initialize", "params": {"_meta": 5}}', -32602),
+        (b'{"jsonrpc": "2.0", "id": null, "method": "ping"}', -32600),
+        (
+            b'{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}',
+            -32602,
+        ),  # neither a version nor a handshake
+        (b'{"jsonrpc": "2.0", "id": 1, "method": "ping", "params": []}', -32602),
+        (b'{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"_meta": 5}}', -32602),
+        (b'{"id": 1, "method": "ping"}', -32600),
+        (b'{"jsonrpc": "1.0", "id": 1, "method": "ping"}', -32600),
+        (b"[" * 200_000, -32700),
     ],
 )
 def test_malformed_messages_are_answered_with_errors(line: bytes, code: int) -> None:
@@ -124,9 +131,15 @@ def test_requests_that_do_not_fit_the_protocol_are_refused() -> None:
     ("arguments", "words"),
     [
         ({}, "give machine"),
-        ({"machine": "m", "kyes": []}, "no parameter 'kyes' (there are: machine, count, show)"),
+        (
+            {"machine": "m", "kyes": []},
+            "no parameter 'kyes' (there are: machine, count, seconds, show)",
+        ),
         ({"machine": 5}, "must be of type string"),
         ({"machine": "m", "count": True}, "must be of type integer"),
+        ({"machine": "m", "seconds": float("nan")}, "a number of a sane size"),
+        ({"machine": "m", "seconds": float("inf")}, "a number of a sane size"),
+        ({"machine": "m", "seconds": -1}, "must be at least 0"),
         ({"machine": "m", "show": ["sound"]}, "must be one of text, image"),
     ],
 )
@@ -200,6 +213,43 @@ def test_cancelled_calls_stop_and_are_not_answered() -> None:
     assert [answer["id"] for answer in client.answers] == [3]
 
 
+def test_an_id_that_still_runs_is_refused() -> None:
+    gate = threading.Event()
+
+    def run(_arguments: JsonObject, _cancel: Cancel) -> list[JsonObject]:
+        assert gate.wait(5)
+        return [text("first")]
+
+    client = Client(run)
+    client.call(1, machine="a")
+    client.call(1, machine="b")
+    assert "still runs" in client.answers[0]["error"]["message"]
+    client.answers.clear()
+    gate.set()
+    assert client.answer(1)["result"]["content"] == [text("first")]
+
+
+def test_a_line_outlives_a_lost_answer_and_has_no_thread_without_work(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    lines = Lines()
+    done: list[str] = []
+
+    def lose() -> None:
+        raise BrokenPipeError
+
+    for number in range(20):
+        lines.submit(f"m@{number}", lose)
+        lines.submit(f"m@{number}", lambda: done.append("next"))
+    lines.join()
+    assert len(done) == 20
+    assert not [thread for thread in threading.enumerate() if thread.name.startswith("line m@")]
+    lines.submit("m@1", lambda: done.append("later"))
+    lines.join()
+    assert done[-1] == "later"
+    assert {record.message for record in caplog.records} == {"a call was lost"}
+
+
 def test_the_end_of_the_input_gives_up_what_runs() -> None:
     def run(_arguments: JsonObject, cancel: Cancel) -> list[JsonObject]:
         cancel.sleep(30)
@@ -207,7 +257,9 @@ def test_the_end_of_the_input_gives_up_what_runs() -> None:
 
     client = Client(run)
     params = {"name": "t", "arguments": {"machine": "a"}, "_meta": MODERN_META}
-    line = json.dumps({"id": 1, "method": "tools/call", "params": params}).encode()
+    line = json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
+    ).encode()
     server = threading.Thread(target=client.server.serve, args=([b"\n", line + b"\n"],))
     server.start()
     server.join(5)

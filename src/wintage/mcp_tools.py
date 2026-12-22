@@ -33,7 +33,8 @@ from wintage.targets import (
     running,
     take_down,
 )
-from wintage.waiting import WaitSpec
+from wintage.vm import telling_loss
+from wintage.waiting import MachineStateError, WaitSpec
 
 if TYPE_CHECKING:
     from wintage.png import RgbImage
@@ -69,7 +70,7 @@ _WAIT: dict[str, JsonObject] = {
     "until_image": {
         "type": "string",
         "description": "Wait until this picture shows, pixel for pixel: absolute path of a PNG "
-        "made with crop and save_to",
+        "made by act with crop and save_to",
     },
     "until_change": {
         "type": "boolean",
@@ -78,6 +79,7 @@ _WAIT: dict[str, JsonObject] = {
     },
     "stable": {
         "type": "number",
+        "minimum": 0,
         "description": "Then wait until nothing has moved for this many seconds (after input "
         "the screen must react first)",
     },
@@ -85,7 +87,11 @@ _WAIT: dict[str, JsonObject] = {
         "type": "string",
         "description": "x,y,w,h: look only here (for until_image, until_change and stable)",
     },
-    "timeout": {"type": "number", "description": "Give the wait up after so many seconds (60)"},
+    "timeout": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Give the wait up after so many seconds (60)",
+    },
 }
 _SHOW: dict[str, JsonObject] = {
     "show": {
@@ -95,11 +101,12 @@ _SHOW: dict[str, JsonObject] = {
         "only the part that changed; [] for none. By default the text, and the picture if no "
         "text can be read. Text is cheaper and exact",
     },
-    "crop": {"type": "string", "description": "x,y,w,h: only this part in image and save_to"},
-    "save_to": {
-        "type": "string",
-        "description": "Also save the picture: absolute path of a .png file",
-    },
+    "crop": {"type": "string", "description": "x,y,w,h: only this part of the picture"},
+}
+_SAVE_TO: JsonObject = {
+    "type": "string",
+    "description": "Also save the picture (or its crop): absolute path of a new .png file. "
+    "Without type and keys, act only looks",
 }
 
 
@@ -168,7 +175,12 @@ class View:
     def of(cls, arguments: JsonObject) -> View:
         """Read the options of a call."""
         show = _strings(arguments, "show") if "show" in arguments else None
-        return cls(show, _region(arguments, "crop"), _png_path(arguments, "save_to"))
+        save_to = _png_path(arguments, "save_to")
+        if save_to is not None and os.path.lexists(save_to):
+            raise UsageError(f"{save_to} exists already: give a new name")
+        if save_to is not None and not save_to.parent.is_dir():
+            raise UsageError(f"no folder {save_to.parent}")
+        return cls(show, _region(arguments, "crop"), save_to)
 
     def render(self, vm: Vm, outcome: Outcome) -> list[JsonObject]:
         """Return the outcome of a step as the content of a tool's result."""
@@ -187,17 +199,27 @@ class View:
         if "changes" in (self.show or ()) and outcome.changed is not None:
             pictures.append(crop(frame, outcome.changed))
         if self.save_to is not None:
-            self.save_to.write_bytes(encode_png(crop(frame, self.crop)))
-            head.append(f"saved: {self.save_to}")
+            head.append(_save(crop(frame, self.crop), self.save_to))
         said = "\n".join(head) + (f"\n{words}" if words else "")
         return [text(said), *(_image(picture) for picture in pictures)]
+
+
+def _save(picture: RgbImage, path: Path) -> str:
+    """Save to a new file. A failure is only told: the input is done, the screen matters more."""
+    try:
+        with path.open("xb") as file:  # never over another file, nor through a link
+            file.write(encode_png(picture))
+    except OSError as error:
+        return f"NOT saved: {error}"
+    return f"saved: {path}"
 
 
 def _read(vm: Vm, frame: RgbImage) -> tuple[str, str]:
     """Return the text of the screen and a line about it."""
     try:
-        screen = vm.read_screen(frame)
-    except FontsMissingError as error:
+        with telling_loss():
+            screen = vm.read_screen(frame)
+    except (FontsMissingError, MachineStateError) as error:  # what the step did is told anyway
         return "", f"no text: {error}"
     if isinstance(screen, ScreenText):
         words = screen.listing()
@@ -225,13 +247,7 @@ class Toolbox:
     def up(self, arguments: JsonObject, _cancel: Cancel) -> list[JsonObject]:
         """Start a machine; a base machine with a disk only on purpose."""
         target = str(arguments["machine"])
-        machine, _paths, run = resolve(self._workspace, target)
-        if run is None and machine.disk is not None and arguments.get("write_base") is not True:
-            raise UsageError(
-                f"{target} is the base machine: starting it writes to its disk and makes its "
-                f'ready points unusable. Start a throwaway run, machine "{target}@some-name", or '
-                "pass write_base=true if the user asked for the base machine itself"
-            )
+        self._guard_base(arguments)
         vnc = arguments.get("vnc")
         options = StartOptions(
             ready=_string(arguments, "ready"),
@@ -239,6 +255,17 @@ class Toolbox:
             boot_once=_string(arguments, "boot_once"),
         )
         return [text(bring_up(self._workspace, target, options))]
+
+    def _guard_base(self, arguments: JsonObject) -> None:
+        """Refuse to write to the disk of a base machine unless it is meant."""
+        target = str(arguments["machine"])
+        machine, _paths, run = resolve(self._workspace, target)
+        if run is None and machine.disk is not None and arguments.get("write_base") is not True:
+            raise UsageError(
+                f"{target} is the base machine: this writes to its disk, and its ready points "
+                f'become unusable. Use a throwaway run, machine "{target}@some-name", or pass '
+                "write_base=true if the user asked for the base machine itself"
+            )
 
     def down(self, arguments: JsonObject, _cancel: Cancel) -> list[JsonObject]:
         """Stop a machine; delete a run."""
@@ -269,12 +296,14 @@ class Toolbox:
 
     def save(self, arguments: JsonObject, _cancel: Cancel) -> list[JsonObject]:
         """Save the machine's state in its disk."""
+        self._guard_base(arguments)
         with running(self._workspace, str(arguments["machine"])) as vm:
             vm.save_state(str(arguments["tag"]))
         return [text(f"saved {arguments['tag']}")]
 
     def load(self, arguments: JsonObject, _cancel: Cancel) -> list[JsonObject]:
         """Go back to a saved state."""
+        self._guard_base(arguments)
         with running(self._workspace, str(arguments["machine"])) as vm:
             vm.load_state(str(arguments["tag"]))
         return [text(f"back at {arguments['tag']}")]
@@ -304,7 +333,7 @@ class Toolbox:
                 "Type text and press keys, wait, and return what the screen shows then. Without a "
                 "wait it waits until the screen reacts and comes to rest, and says so if nothing "
                 "changed. On a timeout the result begins with TIMEOUT and shows the screen.",
-                {**act, **_WAIT, **_SHOW},
+                {**act, **_WAIT, **_SHOW, "save_to": _SAVE_TO},
                 ("machine",),
                 self.act,
                 {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False},
@@ -331,6 +360,11 @@ class Toolbox:
         tag: JsonObject = {"type": "string", "description": "Name: lowercase letters, digits, -"}
         changes: JsonObject = {"readOnlyHint": False, "openWorldHint": False}
         adds = {**changes, "destructiveHint": False}
+        base: JsonObject = {
+            "type": "boolean",
+            "description": "The base machine itself is meant, whose disk this changes: only if "
+            "the user asked for that",
+        }
         up: dict[str, JsonObject] = {
             "machine": _MACHINE,
             "ready": {
@@ -339,13 +373,10 @@ class Toolbox:
             },
             "vnc": {"type": "integer", "description": "VNC display for a person to watch a run on"},
             "boot_once": {"type": "string", "description": 'Boot this drive once: "d" is the CD'},
-            "write_base": {
-                "type": "boolean",
-                "description": "Start the base machine itself, which changes its disk: only if "
-                "the user asked for that",
-            },
+            "write_base": base,
         }
         named = {"machine": _MACHINE, "tag": tag}
+        state = {**named, "write_base": base}
         replace: JsonObject = {
             "type": "boolean",
             "description": "Replace the point of this name",
@@ -361,8 +392,8 @@ class Toolbox:
             Tool("up", "Start a throwaway run or a machine.", up, ("machine",), self.up, adds),
             Tool("down", down, {"machine": _MACHINE}, ("machine",), self.down, changes),
             Tool("ready", ready, {**named, "replace": replace}, need, self.ready, changes),
-            Tool("save", "Save the whole state inside its disk.", named, need, self.save, adds),
-            Tool("load", load, named, need, self.load, changes),
+            Tool("save", "Save the whole state inside its disk.", state, need, self.save, adds),
+            Tool("load", load, state, need, self.load, changes),
         ]
 
 
@@ -376,7 +407,7 @@ def serve_stdio(workspace: Workspace) -> int:
     with os.fdopen(incoming, "rb") as reader, os.fdopen(outgoing, "wb") as writer:
 
         def send(message: JsonObject) -> None:
-            writer.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
+            writer.write(json.dumps(message).encode("ascii") + b"\n")
             writer.flush()
 
         Server(Toolbox(workspace).tools(), INSTRUCTIONS, send, EXPECTED).serve(reader)

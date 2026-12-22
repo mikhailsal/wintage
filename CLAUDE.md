@@ -9,8 +9,9 @@ interface.
 ## Layout
 - `src/wintage/`: the library and the `wintage` command (Python 3.11+, standard library only).
   `qmp.py` (QMP client), `qemu.py` (command line, start/stop), `vm.py` (screen, keys, states),
-  `throwaway.py` (runs, ready points), `pytest_plugin.py`, `textscreen.py`, `keys.py`, `png.py`,
-  `reading.py` (text off a graphics screen), `screentext.py` (its lines, search), `fonts.py`,
+  `throwaway.py` (runs, ready points), `pytest_plugin.py`, `textscreen.py`,
+  `reading.py` (text off a graphics screen), `screentext.py` (its lines, search), `matching.py`
+  (regular expressions with a time limit), `fonts.py`, `keys.py`, `png.py`,
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
   `targets.py` (`name@run`, start, stop), `acting.py` (type, press, wait, look), `mcp_server.py`
   (protocol), `mcp_tools.py` (tools), `cli.py`, `cli_*.py`.
@@ -124,8 +125,11 @@ MCP: `.mcp.json` (gitignored, from `.mcp.example.json`) starts `wintage mcp`. If
 prefer them to the commands above: `act` types, presses, waits and returns the screen in one call.
 - Give `act` an `until_text` when you know what comes. Without a wait it returns once the screen
   has changed and stood still for a second: a slow machine may pause longer half-way.
-- Results that begin with TIMEOUT, NOTHING CHANGED or MACHINE STOPPED OR HUNG are not marked as
-  errors: read the first line.
+- Results that begin with TIMEOUT, NOTHING CHANGED, BAD PATTERN or MACHINE STOPPED OR HUNG are not
+  marked as errors: read the first line.
+- `save_to` (only in `act`; without input it just looks) wants a new file name each time. `save`
+  and `load` on a base machine want `write_base`, as `up` does: only when the owner asks.
+- With `stable` after input, `timeout` covers the reaction and the stillness together.
 - A tool or parameter added to `mcp_tools.py` is seen by a client only after it restarts the server.
 - The vnc-controller in the same file looks at 127.0.0.1:5900 with no password. It is for VMware
   machines; for `win98se` the wintage tools do all it does except the mouse.

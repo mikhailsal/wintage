@@ -8,6 +8,7 @@ import pytest
 
 from wintage.acting import Outcome, Step, perform
 from wintage.image import Region
+from wintage.matching import SlowPatternError
 from wintage.png import RgbImage
 from wintage.qmp import QmpClosedError
 from wintage.waiting import MachineStateError, WaitResult, WaitSpec, WaitTimeoutError
@@ -37,11 +38,13 @@ class FakeVm:
             raise self.after
         return self.after
 
-    def type_text(self, text: str) -> None:
+    def type_text(self, text: str, _sleep: Callable[[float], None]) -> None:
         self.did.append(f"type {text}")
 
-    def press(self, combo: str) -> None:
+    def press(self, combo: str, _sleep: Callable[[float], None]) -> None:
         self.did.append(combo)
+        if combo == "pull-the-plug":
+            raise QmpClosedError("gone")
 
     def wait(
         self, spec: WaitSpec, reference: RgbImage | None, _sleep: Callable[[float], None]
@@ -99,7 +102,10 @@ def test_stillness_after_an_input_begins_with_a_reaction() -> None:
         "2 s without a change in 0,0,4,2: seen" in act(vm, Step(keys=("ret",), wait=still)).message
     )
     assert [(spec.change, spec.region) for spec, _ in vm.waits] == [(True, region), (False, region)]
-    assert "NOTHING CHANGED" in act(FakeVm(LATE), Step(keys=("ret",), wait=still)).message
+    # One timeout for both: the reaction took 1.25 s of it.
+    assert [spec.timeout for spec, _ in vm.waits] == [60, 58.75]
+    nothing = act(FakeVm(LATE), Step(keys=("ret",), wait=still))
+    assert (nothing.ok, "NOTHING CHANGED" in nothing.message) == (False, True)
     looking = FakeVm(SEEN)
     act(looking, Step(wait=still))
     assert [spec for spec, _ in looking.waits] == [still]
@@ -123,6 +129,29 @@ def test_a_dead_machine_is_an_outcome(after: RgbImage | Exception, frame: RgbIma
     assert not outcome.ok
     assert outcome.message.endswith("it hung")
     assert outcome.frame == frame
+
+
+def test_a_machine_that_dies_under_the_keys_is_an_outcome(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("wintage.acting.parse_combo", lambda _combo: ())
+    outcome = act(FakeVm(after=QmpClosedError("gone")), Step(keys=("pull-the-plug",)))
+    assert (outcome.ok, outcome.frame) == (False, None)
+    assert outcome.message.startswith("MACHINE STOPPED OR HUNG")
+
+
+def test_a_pattern_that_never_ends_does_not_hide_the_screen() -> None:
+    vm = FakeVm(SlowPatternError("too long"))
+    outcome = act(vm, Step(keys=("ret",), wait=WaitSpec(text="(a+)+$")))
+    assert (outcome.ok, outcome.frame) == (False, SPOT)
+    assert outcome.message == "BAD PATTERN: too long"
+
+
+def test_what_was_seen_before_the_machine_died_is_told() -> None:
+    seen = WaitResult(None, None, None, 1.0)  # a text wait takes no picture
+    vm = FakeVm(seen, after=QmpClosedError("gone"))
+    outcome = act(vm, Step(keys=("ret",), wait=WaitSpec(text="safe to turn off")))
+    assert outcome.ok
+    assert "safe to turn off" in outcome.message
+    assert "then MACHINE STOPPED" in outcome.message
 
 
 def test_a_step_with_an_unknown_key_cannot_be_made() -> None:
