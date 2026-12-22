@@ -41,7 +41,8 @@ class FakeVm:
     def type_text(self, text: str, _sleep: Callable[[float], None]) -> None:
         self.did.append(f"type {text}")
 
-    def press(self, combo: str, _sleep: Callable[[float], None]) -> None:
+    def press(self, combo: str, sleep: Callable[[float], None]) -> None:
+        sleep(0)
         self.did.append(combo)
         if combo == "pull-the-plug":
             raise QmpClosedError("gone")

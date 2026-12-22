@@ -54,6 +54,8 @@ class Keyboard:
         return {}
 
     def sleep(self, seconds: float) -> None:
+        if seconds == 0:  # only asks whether to go on
+            return
         self.log.append(round(seconds, 3))
         self.now += seconds
         if self.interrupt:
@@ -134,7 +136,7 @@ def test_typing_can_be_given_up_between_two_characters(vm: Vm, keyboard: Keyboar
 
     def sleep(seconds: float) -> None:
         pauses.append(seconds)
-        if len(pauses) == 3:  # the second character is down
+        if len(pauses) == 5:  # the second character is down
             raise InterruptedError
 
     with pytest.raises(InterruptedError):
@@ -147,3 +149,26 @@ def test_a_state_has_a_plain_name(vm: Vm, tag: str) -> None:
     for do in (vm.save_state, vm.load_state):
         with pytest.raises(ValueError, match="bad name of a saved state"):
             do(tag)
+
+
+def test_input_given_up_before_it_begins_presses_nothing(vm: Vm, keyboard: Keyboard) -> None:
+    def sleep(_seconds: float) -> None:
+        raise InterruptedError
+
+    for do in (vm.press, vm.type_text):
+        with pytest.raises(InterruptedError):
+            do("a", sleep)
+    assert keyboard.log == []
+
+
+def test_a_machine_silent_after_the_keys_went_down_is_told_as_that(
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def silent(_arguments: object) -> object:
+        raise TimeoutError("silent")
+
+    monkeypatch.setattr(keyboard, "save_flags", silent)
+    monkeypatch.setattr(keyboard, "connect", lambda: silent(None))
+    with pytest.raises(TimeoutError, match="silent"):
+        vm.press("alt-f4")
+    assert keyboard.connections == 0

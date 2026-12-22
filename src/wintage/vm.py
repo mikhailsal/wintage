@@ -164,10 +164,12 @@ class Vm:
     def press(self, combo: str, sleep: Sleep | None = None) -> None:
         """Press a key combination such as ``ret`` or ``ctrl-alt-delete`` and release it.
 
-        ``sleep`` may raise to end it, here and in :meth:`type_text`: the keys go up first.
+        ``sleep`` may raise to end it, here and in :meth:`type_text`: the keys go up first. It is
+        called before a key goes down too, with 0.
         """
         sleep = sleep or time.sleep
         keys = parse_combo(combo)
+        sleep(0)
         with self._held(keys):
             if len(keys) > 1:
                 self._wait_seen(keys, sleep)
@@ -179,6 +181,7 @@ class Vm:
         sleep = sleep or time.sleep
         strokes = [keys_for_char(char) for char in text]  # all of it, or nothing
         for keys in strokes:
+            sleep(0)
             with self._held(keys):
                 sleep(TYPE_HOLD_S)
             # The keyboard's buffer holds 16 bytes: a shifted character gets twice the time.
@@ -193,16 +196,15 @@ class Vm:
         up = key_events(keys[::-1], down=False)
         try:
             self.qmp.execute("input-send-event", key_events(keys, down=True))
-        except (KeyboardInterrupt, TimeoutError):  # they may be down; the answer is still to come
-            self.qmp.close()
+            yield
+        except BaseException as error:  # a key left down would spoil everything typed later
             with contextlib.suppress(OSError, QmpError):
-                self.qmp.connect()
+                if isinstance(error, (KeyboardInterrupt, TimeoutError)):
+                    self.qmp.close()  # an answer may still be on its way: begin anew
+                    self.qmp.connect()
                 self.qmp.execute("input-send-event", up)
             raise
-        try:
-            yield
-        finally:  # also Ctrl+C: a key left down would spoil everything typed later
-            self.qmp.execute("input-send-event", up)
+        self.qmp.execute("input-send-event", up)
 
     def _wait_seen(self, keys: tuple[str, ...], sleep: Sleep) -> None:
         """Wait until the guest knows that shift, ctrl and alt are down, if it ever tells."""

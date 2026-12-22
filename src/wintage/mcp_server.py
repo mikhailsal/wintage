@@ -38,6 +38,7 @@ PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
+INTERNAL_ERROR = -32603
 UNSUPPORTED_VERSION = -32022
 
 _TYPES: dict[str, tuple[type, ...]] = {
@@ -153,6 +154,9 @@ def _id(message: JsonObject) -> str | int:
     return key
 
 
+MAX_LINES = 32  # more machines at once than any computer here can run
+
+
 class Lines:
     """Lines of work: in one line a job follows another, different lines go side by side.
 
@@ -166,11 +170,13 @@ class Lines:
         self._threads: set[threading.Thread] = set()
 
     def submit(self, name: str, job: Callable[[], None]) -> None:
-        """Put a job at the end of a line."""
+        """Put a job at the end of a line; a RuntimeError if there is no thread for a new one."""
         with self._lock:
             if name in self._waiting:
                 self._waiting[name].append(job)
                 return
+            if len(self._waiting) >= MAX_LINES:
+                raise RuntimeError(f"calls for {MAX_LINES} machines run already")
             thread = threading.Thread(target=self._work_off, args=(name,), name=f"line {name}")
             thread.start()  # it waits for the lock
             self._waiting[name] = deque([job])
@@ -328,7 +334,11 @@ class Server:
                 self._answer(key, result, modern=modern)
 
         machine = arguments.get("machine")
-        self._lines.submit(machine if isinstance(machine, str) else "", work)
+        try:
+            self._lines.submit(machine if isinstance(machine, str) else "", work)
+        except RuntimeError as error:
+            del self._calls[key]
+            raise RpcError(INTERNAL_ERROR, f"the call was not begun: {error}") from error
 
     def _run(self, tool: Tool, arguments: JsonObject, cancel: Cancel) -> JsonObject:
         """Run a tool; its failure is a result too, for the agent to read."""

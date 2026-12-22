@@ -84,7 +84,7 @@ class ScreenText:
         """
         text = self.text()
         if not self.lines:
-            return bool(spans(pattern, text))
+            return any(True for _ in spans(pattern, text))
         for key, twins in self._fonts.items():
             matches = spans(with_twins(pattern, twins), text)
             if any(self._fonts_of(match) == {key} for match in matches):

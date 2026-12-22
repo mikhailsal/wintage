@@ -191,7 +191,7 @@ class _Run:
         if self.now() >= self.deadline:
             reason = f"{self.spec.describe()}: not seen in {self.spec.timeout:g} s"
             raise WaitTimeoutError(reason, self.seen(), self.frame)
-        self.sleep(self.spec.interval)
+        self.sleep(min(self.spec.interval, self.deadline - self.now()))
 
 
 def _condition_met(run: _Run, reference: RgbImage | None) -> tuple[bool, tuple[int, int] | None]:

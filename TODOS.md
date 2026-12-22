@@ -198,6 +198,30 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
+### `wintage find` with a pattern that never ends
+
+**What:** Search the lines in `ScreenText.find` through `matching.py`, as `contains` does.
+
+**Why:** `wintage find win98se "(a+)+$"` can hang on an unlucky line and hold the machine's QMP connection until it is killed.
+
+**Context:** `matching.spans` starts a process for every text it searches, and `find` searches each line on its own (`^` and `$` mean the line): it needs a helper that takes many texts at once. Only the command line uses `find`, so Ctrl+C ends it. Reported by the outside review of PR #5.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Letters that look the same but are not equally wide
+
+**What:** Check whether a search takes "l" for "I" (and other twins) in the middle of a word when their widths differ in that font.
+
+**Why:** `Reader._twins_in` compares the pictures without the empty columns on the right, which is right only for the last letter of a word; inside a word the next letter's place tells them apart, so `CIAO` may match a search for `ClAO`.
+
+**Context:** Reported by the outside review of PR #5 about the code of PR #4, reproduced there with the synthetic test font; not checked with the fonts of Windows.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
 ### A failed `--shot` hides the exit code
 
 **What:** When `--shot` cannot write its file after a timeout or a hang, print a warning and keep exit 3 or 4.

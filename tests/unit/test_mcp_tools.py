@@ -103,6 +103,14 @@ def test_a_picture_is_saved_only_to_a_new_file(tmp_path: Path) -> None:
         View.of({"save_to": str(tmp_path / "none" / "s.png")})
 
 
+def test_what_a_step_did_is_told_though_its_picture_cannot_be_made(tmp_path: Path) -> None:
+    shot = tmp_path / "s.png"
+    told, picture = render("x", crop="600,400,9,9", show=["image"], save_to=str(shot))
+    assert told["text"].startswith("done")
+    assert "outside this screen" in told["text"]
+    assert decode_png(base64.b64decode(picture["data"])) == decode_png(shot.read_bytes()) == FRAME
+
+
 def test_only_act_writes_files(toolbox: Toolbox) -> None:
     writers = [tool.name for tool in toolbox.tools() if "save_to" in tool.properties]
     assert writers == ["act"]
@@ -136,6 +144,7 @@ def test_a_wait_is_built_from_the_arguments(tmp_path: Path) -> None:
         ({"until_text": "("}, "bad regular expression"),
         ({"until_image": "ok.png"}, "absolute path"),
         ({"save_to": "/x/s.jpg"}, "absolute path of a .png"),
+        ({"save_to": "/x/\0.png"}, "absolute path of a .png"),
         ({"crop": "1,2"}, "1,2"),
         ({"keys": ["nokey"]}, "no key 'nokey'"),
     ],

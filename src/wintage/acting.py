@@ -69,7 +69,6 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
             if step.text:
                 vm.type_text(step.text, sleep)
             for combo in step.keys:
-                sleep(0)
                 vm.press(combo, sleep)
         ok, message, frame = _wait(vm, step, before, sleep)
     except WaitTimeoutError as error:

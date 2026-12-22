@@ -89,7 +89,7 @@ class TextScreen:
 
     def contains(self, pattern: str) -> bool:
         """Tell whether a regular expression matches somewhere on the screen."""
-        return bool(spans(pattern, self.text()))
+        return any(True for _ in spans(pattern, self.text()))
 
 
 def _word(data: bytes, offset: int) -> int:

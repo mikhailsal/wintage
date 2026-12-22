@@ -176,6 +176,12 @@ def test_change_then_stable() -> None:
     assert 5 <= run(machine, WaitSpec(change=True, stable=1), frame()) < 5.6
 
 
+def test_stillness_after_the_deadline_is_too_late() -> None:
+    # The pause between two looks is longer than the timeout: it is cut short.
+    with pytest.raises(WaitTimeoutError, match=r"not seen in 0\.1 s"):
+        run(Machine(screen=lambda _t: frame()), WaitSpec(stable=0.2, timeout=0.1))
+
+
 def test_timeout_keeps_the_last_screen() -> None:
     machine = Machine(screen=lambda t: frame(*blinking(t)))
     with pytest.raises(WaitTimeoutError, match=r"a change: not seen in 2 s; .* 40x30") as caught:

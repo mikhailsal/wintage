@@ -14,18 +14,44 @@ TEXT = "Диск C:\nC:\\>dir  /w\n" + "a" * 40 + "!"
 
 
 @pytest.mark.parametrize(
-    "pattern", ["Диск", "x|dir", "d.*w", "(?i)DISK|ДИСК", r"\w+:\\.*>", "(a|b)+!", "^", "a{3}b*"]
+    "pattern",
+    [
+        "Диск",
+        "x|dir",
+        "d.*w",
+        "(?i)DISK|ДИСК",
+        r"\w+:\\.*>",
+        "(a|b)+!",
+        "^",
+        "a{3}b*",
+        "(?i)диск",
+        "a?b?",
+    ],
 )
 def test_the_helper_finds_what_the_module_finds(pattern: str) -> None:
-    assert spans(pattern, TEXT) == [match.span() for match in re.finditer(pattern, TEXT)]
+    assert list(spans(pattern, TEXT)) == [match.span() for match in re.finditer(pattern, TEXT)]
 
 
-@pytest.mark.parametrize("pattern", ["(a+)+$", "(a|a)*$"])
+@pytest.mark.parametrize(
+    "pattern", ["(a+)+$", "(a|a)*$", "(?x)(a|aa) +$", "a?" * 40 + "a" * 41 + "$"]
+)
 def test_a_pattern_that_never_ends_is_given_up(
     pattern: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(matching, "MATCH_LIMIT_S", 0.3)
     began = time.monotonic()
     with pytest.raises(SlowPatternError, match="takes too long"):
-        spans(pattern, TEXT)
+        list(spans(pattern, TEXT))
     assert time.monotonic() - began < 5
+
+
+def test_a_match_is_told_before_the_search_gets_stuck() -> None:
+    began = time.monotonic()
+    assert next(spans("Диск|(a+)+$", TEXT)) == (0, 4)
+    assert time.monotonic() - began < matching.MATCH_LIMIT_S
+
+
+@pytest.mark.parametrize("pattern", ["(", "a+b*("])
+def test_a_malformed_pattern_is_told_as_such(pattern: str) -> None:
+    with pytest.raises(re.error):
+        list(spans(pattern, TEXT))

@@ -135,7 +135,7 @@ def _png_path(arguments: JsonObject, name: str) -> Path | None:
     if value is None:
         return None
     path = Path(value)
-    if not path.is_absolute() or path.suffix.lower() != ".png":
+    if not path.is_absolute() or path.suffix.lower() != ".png" or "\0" in value:
         raise UsageError(f"{name} must be the absolute path of a .png file, not {value!r}")
     return path
 
@@ -191,17 +191,28 @@ class View:
         if outcome.changed is not None:
             head.append(f"changed since the call began: {outcome.changed}")
         words, pictures = "", []
+        part = _part(frame, self.crop)
+        if part is None:  # the input may have changed the video mode; what it did matters more
+            head.append(f"crop {self.crop} is outside this screen: the whole of it is taken")
+            part = frame
         if self.show is None or "text" in self.show:
             words, note = _read(vm, frame)
             head.append(note)
         if (self.show is None and not words) or "image" in (self.show or ()):
-            pictures.append(crop(frame, self.crop))
+            pictures.append(part)
         if "changes" in (self.show or ()) and outcome.changed is not None:
             pictures.append(crop(frame, outcome.changed))
         if self.save_to is not None:
-            head.append(_save(crop(frame, self.crop), self.save_to))
+            head.append(_save(part, self.save_to))
         said = "\n".join(head) + (f"\n{words}" if words else "")
         return [text(said), *(_image(picture) for picture in pictures)]
+
+
+def _part(frame: RgbImage, region: Region | None) -> RgbImage | None:
+    try:
+        return crop(frame, region)
+    except ValueError:
+        return None
 
 
 def _save(picture: RgbImage, path: Path) -> str:

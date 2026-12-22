@@ -8,7 +8,17 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from wintage.mcp_server import META, MODERN, Cancel, JsonObject, Lines, Server, Tool, text
+from wintage.mcp_server import (
+    MAX_LINES,
+    META,
+    MODERN,
+    Cancel,
+    JsonObject,
+    Lines,
+    Server,
+    Tool,
+    text,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -227,6 +237,27 @@ def test_an_id_that_still_runs_is_refused() -> None:
     client.answers.clear()
     gate.set()
     assert client.answer(1)["result"]["content"] == [text("first")]
+
+
+def test_a_call_without_a_thread_is_answered_and_forgotten() -> None:
+    gate = threading.Event()
+
+    def run(_arguments: JsonObject, _cancel: Cancel) -> list[JsonObject]:
+        assert gate.wait(5)
+        return []
+
+    client = Client(run)
+    for key in range(MAX_LINES):
+        client.call(key, machine=f"m@{key}")
+    client.call(100, machine="m@more")
+    client.call(101, machine="m@0")  # no new thread is needed for this one
+    assert "was not begun" in client.answer(100)["error"]["message"]
+    gate.set()
+    client.answer(101)
+    client.answers.clear()
+    client.server.serve([])  # waits until the lines are empty
+    client.call(100, machine="m@more")
+    assert "result" in client.answer(100)
 
 
 def test_a_line_outlives_a_lost_answer_and_has_no_thread_without_work(
