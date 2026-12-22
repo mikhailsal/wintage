@@ -66,9 +66,10 @@ Waiting (`wait`, and `key`/`type` with the same options):
   `--shot` saves the screen at the end, also on a timeout or a hang. Blinking cursors are
   ignored.
 - Keep `--timeout` (default 60 s) under the tool's own limit (Bash: 120 s) and call `wait`
-  again if needed. Exit codes: 0 done, 1 error, 2 bad arguments, 3 timeout (the message says
-  what the screen shows), 4 the machine stopped or hung. A hang here means the BIOS timer stood
-  still in real mode for `--hang-after` seconds (10 by default); `health` checks the same.
+  again if needed. Exit codes: 0 done, 1 error, 2 bad or contradictory options, 3 timeout (the
+  message says what the screen shows), 4 the machine stopped or hung. A hang here means the BIOS
+  timer stood still in real mode for `--hang-after` seconds (10 by default; `health` checks the
+  same), or QEMU did not answer QMP for 30 s.
 - QMP serves one client at a time: while a `wait` runs, another `wintage` command on that
   machine waits for it (and gives up after 30 s).
 MCP: `.mcp.json` (gitignored, from `.mcp.example.json`) starts a vnc-controller on 127.0.0.1:5900

@@ -138,6 +138,42 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
+### Refuse nonsense durations in `wait` and `health`
+
+**What:** Exit 2 for `--timeout`, `--stable` or `--hang-after` that are NaN, infinite or negative (and the same check for `WaitSpec.interval`), and for `health --seconds` below about half a second.
+
+**Why:** `--stable nan` never holds and `--timeout nan` never expires (`x >= nan` is false), so the wait sits until killed. `health --seconds 0` takes both probes inside one BIOS timer tick (about 55 ms), sees the timer standing still and says `hung` with exit 4 on a healthy machine.
+
+**Context:** Found by the independent review of PR #2 (972e09d). Validate in `WaitSpec.__post_init__` with `math.isfinite`, and give `health` a minimum watch time or an argparse type that refuses short ones. `test_health_exit_code_follows_the_verdict` passes `seconds=0` with fake probes 2 s apart; make it honest.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### A failed `--shot` hides the exit code
+
+**What:** When `--shot` cannot write its file after a timeout or a hang, print a warning and keep exit 3 or 4.
+
+**Why:** Today the `OSError` from writing the picture replaces the wait's own error, so a timeout or a hang exits 1 and the message about the screen is lost.
+
+**Context:** `run_wait` and `_save_last_screen` in `cli_wait.py`. Noted in the pre-landing review of PR #2.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Hang watch: deliberate pauses of the timer, other run states
+
+**What:** Let `Vm.wait_for_text` take `hang_after` (0 turns the watch off), and decide which QEMU run states other than `running` a wait should sit through.
+
+**Why:** A real-mode program that masks IRQ0 on purpose for longer than `--hang-after` (10 s by default) is reported hung (exit 4), and the Python API cannot raise the limit. Any state other than `running` (paused, suspended, prelaunch) fails a wait at once; that is right for `paused` but may be wrong for a machine that is just starting.
+
+**Context:** `_watch` in `waiting.py`. Noted by the adversarial review of PR #2; no case seen yet on a real guest.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ## Web
 
 ### Retro web proxy
@@ -166,7 +202,7 @@ P4 someday.
 **Priority:** P3
 **Depends on:** wintage MCP server
 
-## Infrastructure
+## Completed
 
 ### First push to GitHub
 
@@ -180,7 +216,7 @@ P4 someday.
 **Priority:** P1
 **Depends on:** the owner's decision
 
-## Completed
+**Completed:** 2026-12-21. Public repository `mikhailsal/wintage`; the `quality` job ran green on PR #1 and PR #2, the integration tests included (SeaBIOS shows the same boot menu on ubuntu-latest).
 
 ### Install Windows 98 SE on the `win98se` machine
 
