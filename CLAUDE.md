@@ -13,6 +13,7 @@ interface.
   `reading.py` (text off a graphics screen), `screentext.py` (its lines, search), `matching.py`
   (regular expressions with a time limit), `fonts.py`, `keys.py`, `png.py`,
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
+  `waiting.py` (waits on the screen), `image.py` (picture templates), `health.py` (hang check),
   `targets.py` (`name@run`, start, stop), `acting.py` (type, press, wait, look), `mcp_server.py`
   (protocol), `mcp_tools.py` (tools), `cli.py`, `cli_*.py`.
 - `machines/*.toml`: machine definitions, in git. Every field is validated; unknown ones fail.
