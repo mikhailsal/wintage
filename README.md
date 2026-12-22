@@ -56,8 +56,8 @@ their own tests.
   machine shows its screen.
 - Quality gates: ruff (all rules), mypy --strict, shellcheck, size limits, a leak check
   (installation media, binaries and product keys never reach git), unit tests. The pre-push
-  hook and CI run the same script; a pre-commit hook runs the leak check. Emulator tests on the `bios-only` machine run
-  locally and in CI.
+  hook and CI run the same script; a pre-commit hook runs the leak check. Emulator tests on
+  the `bios-only` machine run locally and in CI.
 
 What comes next is in [TODOS.md](TODOS.md); the design is in
 [docs/architecture.md](docs/architecture.md).

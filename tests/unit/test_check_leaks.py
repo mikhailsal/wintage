@@ -161,3 +161,66 @@ def test_without_local_toml_only_media_is_checked(
     (repo / "local.toml").unlink()
     assert check_leaks.main(["--staged"], root=repo) == 0
     assert "leaks ok (staged files; no local.toml)" in capsys.readouterr().out
+
+
+def test_content_added_by_a_merge_is_found_in_history(repo: Path) -> None:
+    git(repo, "switch", "-q", "-c", "side")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "side")
+    git(repo, "switch", "-q", "main")
+    git(repo, "merge", "-q", "--no-ff", "--no-commit", "side")
+    (repo / "notes.md").write_text(f"{FAKE_KEY}\n", encoding="utf-8")
+    (repo / "shot.png").write_bytes(b"\x89PNG\0")
+    git(repo, "add", "notes.md", "shot.png")
+    git(repo, "commit", "-q", "-m", "merge side")
+    git(repo, "rm", "-q", "notes.md", "shot.png")
+    git(repo, "commit", "-q", "-m", "remove it")
+    # Counted once per parent: a merge is shown against each of them.
+    assert check_leaks.check_history(repo, check_leaks.Secrets({})) == [
+        "shot.png: binary file in the git history (not in tools/quality/binary_allowlist.txt)",
+        "2 string(s) shaped like a product key in the git history",
+    ]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("commit", "-q", "--allow-empty", "-m", f"the key is {FAKE_KEY}"),
+        ("tag", "-a", "v1", "-m", f"the key is {FAKE_KEY}"),
+    ],
+    ids=["commit", "tag"],
+)
+def test_key_in_a_message_is_found_in_history(repo: Path, command: tuple[str, ...]) -> None:
+    git(repo, *command)
+    assert check_leaks.check_history(repo, secrets(repo)) == [
+        "secret 'win-key' is in the git history: rewrite it out before pushing",
+        "1 string(s) shaped like a product key in the git history",
+    ]
+
+
+def test_staged_file_turned_into_a_link_is_checked(repo: Path) -> None:
+    (repo / "README.md").unlink()
+    (repo / "README.md").symlink_to(FAKE_KEY)
+    git(repo, "add", "README.md")
+    assert check_leaks.check_staged(repo, check_leaks.Secrets({})) == [
+        "README.md: 1 string(s) shaped like a product key"
+    ]
+
+
+@pytest.mark.parametrize("args", [[], ["--staged"]])
+def test_a_failing_git_is_not_a_clean_result(
+    repo: Path, args: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    (repo / ".git" / "HEAD").write_text("broken\n", encoding="utf-8")
+    assert check_leaks.main(args, root=repo) == 1
+    out = capsys.readouterr().out
+    assert "the leak check could not run: git" in out
+    assert "leaks ok" not in out
+
+
+def test_a_shallow_history_is_not_a_clean_result(repo: Path, tmp_path: Path) -> None:
+    git(repo, "commit", "-q", "--allow-empty", "-m", "second")
+    shallow = tmp_path / "shallow"
+    git(repo, "clone", "-q", "--depth", "1", repo.as_uri(), str(shallow))
+    assert check_leaks.check_history(shallow, check_leaks.Secrets({})) == [
+        "the git history is cut short (shallow clone): run git fetch --unshallow"
+    ]

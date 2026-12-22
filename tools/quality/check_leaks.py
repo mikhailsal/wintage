@@ -7,12 +7,14 @@ Fails when
 - a tracked or staged file is binary or bigger than 1 MB (binary files that belong in git go
   into tools/quality/binary_allowlist.txt, with the owner's agreement);
 - a value from the [secrets] table of local.toml appears in a tracked file, in the staged
-  changes or anywhere in the history. Values are compared as letters and digits in upper case,
-  so "ABCDE-FGHIJ" also catches "abcde fghij". A secret is never printed, only its name;
+  changes or anywhere in the history, commit and tag messages included. Values are compared as
+  letters and digits in upper case, so "ABCDE-FGHIJ" also catches "abcde fghij". A secret is
+  never printed, only its name;
 - anything shaped like a Windows product key appears there: five dash-joined groups of five
   letters or digits (Windows 98 and later), or the OEM form NNNNN-OEM-NNNNNNN-NNNNN, in any
   case. A placeholder made of one repeated character (XXXXX-XXXXX-...) is allowed. This check
-  needs no local.toml, so CI runs it too.
+  needs no local.toml, so CI runs it too;
+- git fails, or the clone is shallow: a check that could not look does not pass.
 
 Without local.toml (CI) the [secrets] check is skipped; the other checks run everywhere.
 
@@ -98,9 +100,14 @@ def is_binary(data: bytes) -> bool:
 
 
 def git(root: Path, *args: str) -> bytes:
-    """Run git in the repository and return its output; empty if git fails (no commits)."""
-    done = subprocess.run(["git", *args], cwd=root, capture_output=True, check=False)
-    return done.stdout if done.returncode == 0 else b""
+    """Run git in the repository and return its output; a failure is an error, not "no leaks"."""
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, check=True).stdout
+
+
+def log(root: Path, *args: str) -> bytes:
+    """Run git log over every ref; -m shows what a merge commit itself brought in."""
+    options = ("--all", "-m", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color")
+    return git(root, "-c", "log.showRoot=true", "log", *options, *args)
 
 
 def split_paths(output: bytes) -> list[str]:
@@ -137,7 +144,7 @@ def check_staged(root: Path, secrets: Secrets) -> list[str]:
     """Every added or changed file in the index."""
     allowed = load_allowlist(root)
     errors: list[str] = []
-    names = git(root, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR")
+    names = git(root, "diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=d")
     for path in split_paths(names):
         errors.extend(check_file(path, git(root, "show", f":{path}"), allowed, secrets))
     return errors
@@ -155,14 +162,16 @@ def check_tracked(root: Path, secrets: Secrets) -> list[str]:
 
 
 def check_history(root: Path, secrets: Secrets) -> list[str]:
-    """Every path and every change in every commit reachable from any ref."""
-    paths = set(split_paths(git(root, "log", "--all", "--format=", "--name-only", "-z")))
+    """Every path, change and message in every commit reachable from any ref, and tag messages."""
+    if git(root, "rev-parse", "--is-shallow-repository").strip() == b"true":
+        return ["the git history is cut short (shallow clone): run git fetch --unshallow"]
+    paths = set(split_paths(log(root, "--format=", "--name-only", "-z")))
     errors = [
         f"{path}: media file extension in the git history"
         for path in sorted(paths)
         if is_media_path(path)
     ]
-    numstat = git(root, "log", "--all", "--format=", "--numstat", "--no-renames", "-z")
+    numstat = log(root, "--format=", "--numstat", "-z")
     allowed = load_allowlist(root)
     binary = {
         record.split("\t", 2)[2] for record in split_paths(numstat) if record.startswith("-\t-\t")
@@ -172,8 +181,12 @@ def check_history(root: Path, secrets: Secrets) -> list[str]:
         for path in sorted(binary - allowed)
         if not is_media_path(path)
     )
-    history = git(root, "log", "--all", "-p", "--text", "--no-color", "--format=%H")
-    text = history.decode("utf-8", "replace")
+    changes = log(root, "-p", "--text", "--format=")
+    messages = git(root, "log", "--all", "--no-patch", "--format=%B")
+    tags = git(
+        root, "for-each-ref", "--format=%(if:equals=tag)%(objecttype)%(then)%(contents)%(end)"
+    )
+    text = b"\n".join((changes, messages, tags)).decode("utf-8", "replace")
     errors.extend(
         f"secret {name!r} is in the git history: rewrite it out before pushing"
         for name in secrets.found_in(text)
@@ -187,10 +200,15 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     """Print every problem; exit 1 if there is any."""
     staged = "--staged" in (sys.argv[1:] if argv is None else argv)
     secrets = load_secrets(root / "local.toml")
-    if staged:
-        errors = check_staged(root, secrets)
-    else:
-        errors = check_tracked(root, secrets) + check_history(root, secrets)
+    try:
+        if staged:
+            errors = check_staged(root, secrets)
+        else:
+            errors = check_tracked(root, secrets) + check_history(root, secrets)
+    except subprocess.CalledProcessError as failure:
+        reason = failure.stderr.decode("utf-8", "replace").strip()
+        print(f"the leak check could not run: {' '.join(failure.cmd[:4])} failed: {reason}")
+        return 1
     for error in errors:
         print("LEAK", error)
     if errors:

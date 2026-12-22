@@ -39,7 +39,8 @@ Limits (checker: `tools/quality/check_sizes.py`, folders in `CHECKED`):
   shellcheck for shell scripts and `hooks/`.
 - leaks (`tools/quality/check_leaks.py`): no media extension, no binary file and no file over
   1 MB in git; no value from `[secrets]` in `local.toml` and nothing shaped like a product key,
-  in files or anywhere in the history. A binary that belongs in git (never media) goes into
+  in files or anywhere in the history (merges, commit and tag messages included). A git failure
+  or a shallow clone fails the check. A binary that belongs in git (never media) goes into
   `tools/quality/binary_allowlist.txt` with the owner's agreement. Test data that looks like a
   key is built at run time (see `tests/unit/test_check_leaks.py`).
 
