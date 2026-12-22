@@ -3,10 +3,14 @@
 wintage machines
 wintage up win98se --boot-once d     # first boot from the CD, later boots from the disk
 wintage text win98se                 # the text screen, read from video memory
-wintage shot win98se screen.png
+wintage shot win98se screen.png [--region x,y,w,h]
 wintage key win98se ret              # or ctrl-alt-delete, alt-f4, ...
+wintage key win98se ret --change --stable 1 --shot s.png   # act, wait, look: one call
 wintage type win98se "fdisk"
-wintage wait win98se "Setup" --timeout 120
+wintage wait win98se "Setup" --timeout 100                 # text screens
+wintage wait win98se --image ok-button.png                 # any screen
+wintage wait win98se --stable 3                            # nothing moves for 3 s
+wintage health win98se               # running? hung? (BIOS timer, CPU mode, screen)
 wintage save win98se installed       # whole machine state, inside its disk
 wintage load win98se installed
 wintage down win98se
@@ -19,10 +23,22 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from wintage.cli_wait import (
+    EXIT_MACHINE,
+    EXIT_TIMEOUT,
+    EXIT_USAGE,
+    UsageError,
+    add_wait_options,
+    health,
+    region,
+    run_wait,
+    spec_from_args,
+)
 from wintage.machine import DefinitionError, machine_names
 from wintage.qemu import LaunchError, running_pid, start, stop
 from wintage.qmp import QmpError
-from wintage.vm import Vm, WaitTimeoutError, connect
+from wintage.vm import Vm, connect
+from wintage.waiting import MachineStateError, WaitTimeoutError
 from wintage.workspace import Workspace, default_root
 
 Handler = Callable[[Workspace, argparse.Namespace], int]
@@ -93,42 +109,54 @@ def cmd_shot(workspace: Workspace, args: argparse.Namespace) -> int:
     """Save a screenshot as PNG."""
 
     def shoot(vm: Vm) -> int:
-        width, height = vm.screenshot(Path(args.out))
+        width, height = vm.screenshot(Path(args.out), args.region)
         print(f"{args.out}: {width}x{height}")
         return 0
 
     return _with_vm(workspace, args.machine, shoot)
 
 
-def cmd_key(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Press key combinations, one after another."""
+def _act_then_wait(
+    workspace: Workspace, args: argparse.Namespace, act: Callable[[Vm], None]
+) -> int:
+    """Do something, then wait as the options say; a change counts from before the action."""
+    spec = spec_from_args(args)
 
-    def press(vm: Vm) -> int:
+    def run(vm: Vm) -> int:
+        reference = vm.frame() if spec is not None and spec.change else None
+        act(vm)
+        return run_wait(vm, spec, args, reference)
+
+    return _with_vm(workspace, args.machine, run)
+
+
+def cmd_key(workspace: Workspace, args: argparse.Namespace) -> int:
+    """Press key combinations, one after another; then wait if asked."""
+
+    def press(vm: Vm) -> None:
         for combo in args.combos:
             vm.press(combo)
-        return 0
 
-    return _with_vm(workspace, args.machine, press)
+    return _act_then_wait(workspace, args, press)
 
 
 def cmd_type(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Type text (US layout)."""
-
-    def type_text(vm: Vm) -> int:
-        vm.type_text(args.text)
-        return 0
-
-    return _with_vm(workspace, args.machine, type_text)
+    """Type text (US layout); then wait if asked."""
+    return _act_then_wait(workspace, args, lambda vm: vm.type_text(args.text))
 
 
 def cmd_wait(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Wait until the text screen matches a regular expression, then print it."""
+    """Wait for text, a picture, a change or stillness on the screen."""
+    spec = spec_from_args(args)
+    if spec is None:
+        print("wintage wait: give a pattern, --image, --change or --stable", file=sys.stderr)
+        return 2
+    return _with_vm(workspace, args.machine, lambda vm: run_wait(vm, spec, args))
 
-    def wait(vm: Vm) -> int:
-        print(vm.wait_for_text(args.pattern, timeout=args.timeout).text())
-        return 0
 
-    return _with_vm(workspace, args.machine, wait)
+def cmd_health(workspace: Workspace, args: argparse.Namespace) -> int:
+    """Say whether the machine runs, idles or hangs."""
+    return _with_vm(workspace, args.machine, lambda vm: health(vm, args.seconds))
 
 
 def cmd_save(workspace: Workspace, args: argparse.Namespace) -> int:
@@ -174,24 +202,30 @@ def build_parser() -> argparse.ArgumentParser:
     shot = sub.add_parser("shot", help="save a PNG screenshot")
     shot.add_argument("machine")
     shot.add_argument("out")
+    shot.add_argument("--region", type=region, metavar="X,Y,W,H", help="only this part")
     shot.set_defaults(handler=cmd_shot)
-    key = sub.add_parser("key", help="press key combinations (ret, ctrl-alt-delete, ...)")
-    key.add_argument("machine")
-    key.add_argument("combos", nargs="+")
-    key.set_defaults(handler=cmd_key)
-    _add_text_commands(sub)
+    check = sub.add_parser("health", help="running, hung or stopped?")
+    check.add_argument("machine")
+    check.add_argument("--seconds", type=float, default=2.0, help="how long to watch")
+    check.set_defaults(handler=cmd_health)
+    _add_input_commands(sub)
     return parser
 
 
-def _add_text_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+def _add_input_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    key = sub.add_parser("key", help="press key combinations (ret, ctrl-alt-delete, ...)")
+    key.add_argument("machine")
+    key.add_argument("combos", nargs="+")
+    add_wait_options(key, after_action=True)
+    key.set_defaults(handler=cmd_key)
     typing = sub.add_parser("type", help="type text (US layout)")
     typing.add_argument("machine")
     typing.add_argument("text")
+    add_wait_options(typing, after_action=True)
     typing.set_defaults(handler=cmd_type)
-    wait = sub.add_parser("wait", help="wait for a regular expression on the text screen")
+    wait = sub.add_parser("wait", help="wait for text, a picture, a change or stillness")
     wait.add_argument("machine")
-    wait.add_argument("pattern")
-    wait.add_argument("--timeout", type=float, default=60.0)
+    add_wait_options(wait, after_action=False)
     wait.set_defaults(handler=cmd_wait)
     for name, handler, text in (("save", cmd_save, "save state"), ("load", cmd_load, "load")):
         parser = sub.add_parser(name, help=text)
@@ -207,7 +241,16 @@ def main(argv: list[str] | None = None) -> int:
     handler: Handler = args.handler
     try:
         return handler(workspace, args)
-    except (DefinitionError, LaunchError, QmpError, WaitTimeoutError, OSError) as error:
+    except WaitTimeoutError as error:
+        print(f"wintage: timeout: {error}", file=sys.stderr)
+        return EXIT_TIMEOUT
+    except MachineStateError as error:
+        print(f"wintage: {error}", file=sys.stderr)
+        return EXIT_MACHINE
+    except UsageError as error:
+        print(f"wintage: {error}", file=sys.stderr)
+        return EXIT_USAGE
+    except (DefinitionError, LaunchError, QmpError, OSError, ValueError) as error:
         print(f"wintage: {error}", file=sys.stderr)
         return 1
 
