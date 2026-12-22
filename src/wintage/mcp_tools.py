@@ -370,7 +370,7 @@ def serve_stdio(workspace: Workspace) -> int:
     """Serve one client on standard input and output until it closes them."""
     # The programs we start inherit the standard streams; the protocol's must stay ours alone.
     incoming, outgoing = os.dup(sys.stdin.fileno()), os.dup(sys.stdout.fileno())
-    with open(os.devnull, "rb") as nothing:  # noqa: PTH123
+    with Path(os.devnull).open("rb") as nothing:
         os.dup2(nothing.fileno(), sys.stdin.fileno())
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     with os.fdopen(incoming, "rb") as reader, os.fdopen(outgoing, "wb") as writer:
