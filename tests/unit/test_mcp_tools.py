@@ -118,24 +118,26 @@ def test_what_a_step_did_is_told_though_its_picture_cannot_be_made(tmp_path: Pat
     assert [(p.width, p.height) for p in pictures(both)] == [(2, 1)]  # what changed has its own
 
 
-@pytest.fixture
+@contextmanager
 def full_disk() -> Iterator[None]:
+    """Let no file grow: only around the call, for pytest writes its report to files too."""
     before = resource.getrlimit(resource.RLIMIT_FSIZE)
     old = signal.signal(signal.SIGXFSZ, signal.SIG_IGN)  # an error of the write instead
     resource.setrlimit(resource.RLIMIT_FSIZE, (10, before[1]))
-    yield
-    resource.setrlimit(resource.RLIMIT_FSIZE, before)
-    signal.signal(signal.SIGXFSZ, old)
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, before)
+        signal.signal(signal.SIGXFSZ, old)
 
 
-@pytest.mark.usefixtures("full_disk")
 def test_a_picture_that_does_not_fit_on_the_disk_leaves_nothing(tmp_path: Path) -> None:
-    (told,) = render("x", save_to=str(tmp_path / "s.png"))
+    with full_disk():
+        (told,) = render("x", save_to=str(tmp_path / "s.png"))
     assert "NOT saved" in told["text"]
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.usefixtures("full_disk")
 def test_a_file_that_took_the_place_of_a_failed_picture_stays(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -149,7 +151,8 @@ def test_a_file_that_took_the_place_of_a_failed_picture_stays(
         return look(number)
 
     monkeypatch.setattr("wintage.mcp_tools.os.fstat", meanwhile)
-    (told,) = render("x", save_to=str(shot))
+    with full_disk():
+        (told,) = render("x", save_to=str(shot))
     assert "NOT saved" in told["text"]
     assert shot.read_text() == "precious"
 
