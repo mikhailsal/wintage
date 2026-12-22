@@ -219,7 +219,12 @@ def _save(picture: RgbImage, path: Path) -> str:
     """Save to a new file. A failure is only told: the input is done, the screen matters more."""
     try:
         with path.open("xb") as file:  # never over another file, nor through a link
-            file.write(encode_png(picture))
+            try:
+                file.write(encode_png(picture))
+                file.flush()
+            except OSError:  # a part of a picture would only be in the way
+                path.unlink()
+                raise
     except OSError as error:
         return f"NOT saved: {error}"
     return f"saved: {path}"

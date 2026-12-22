@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import re
+import resource
+import signal
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, cast
 
@@ -109,6 +111,19 @@ def test_what_a_step_did_is_told_though_its_picture_cannot_be_made(tmp_path: Pat
     assert told["text"].startswith("done")
     assert "outside this screen" in told["text"]
     assert decode_png(base64.b64decode(picture["data"])) == decode_png(shot.read_bytes()) == FRAME
+
+
+def test_a_picture_that_does_not_fit_on_the_disk_leaves_nothing(tmp_path: Path) -> None:
+    before = resource.getrlimit(resource.RLIMIT_FSIZE)
+    old = signal.signal(signal.SIGXFSZ, signal.SIG_IGN)  # an error of the write instead
+    resource.setrlimit(resource.RLIMIT_FSIZE, (10, before[1]))
+    try:
+        (told,) = render("x", save_to=str(tmp_path / "s.png"))
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, before)
+        signal.signal(signal.SIGXFSZ, old)
+    assert "NOT saved" in told["text"]
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_only_act_writes_files(toolbox: Toolbox) -> None:

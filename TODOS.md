@@ -210,6 +210,18 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
+### One helper process for all fonts of a screen
+
+**What:** Search the text of every font in one helper process, and let a cancelled call end it.
+
+**Why:** A pattern with a group or two repeats starts a Python process for each font on every look at a graphics screen, and a cancelled `act` waits for it, up to 5 s in the worst case.
+
+**Context:** `ScreenText.contains` calls `matching.spans` once for each font's letters and once more for all of them. Plain patterns ("OK|Cancel", "Done.*") are searched for without a process. The same helper would serve `find` (above). Reported by the review of PR #5; the cost was not measured.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ### Letters that look the same but are not equally wide
 
 **What:** Check whether a search takes "l" for "I" (and other twins) in the middle of a word when their widths differ in that font.
