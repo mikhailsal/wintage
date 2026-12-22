@@ -26,6 +26,7 @@ _VECTOR = 1  # bit 0 of the type: strokes, not pictures
 # Header size (where the glyph table starts) and the table's entry, by FNT version.
 _TABLES = {0x200: (0x76, "<HH"), 0x300: (0x94, "<HI")}
 _OEM = 255
+_SEMIBOLD = 600  # weights from here on are bold faces already
 # Windows character set -> Python codec.
 _CODECS = {
     0: "cp1252",
@@ -147,7 +148,7 @@ def _parse_font(data: bytes, oem_codepage: str) -> Font | None:
             columns = _columns(data, offset, width, height)
             pictures[columns] = pictures.get(columns, "") + char
     glyphs = tuple(Glyph(chars, columns) for columns, chars in pictures.items())
-    return Font(name, height, ascent, bold=weight >= 600, glyphs=glyphs)  # noqa: PLR2004
+    return Font(name, height, ascent, bold=weight >= _SEMIBOLD, glyphs=glyphs)
 
 
 def parse_fon(data: bytes, oem_codepage: str) -> list[Font]:
