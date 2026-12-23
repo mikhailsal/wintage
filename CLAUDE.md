@@ -13,7 +13,8 @@ interface.
   `reading.py` (text off a graphics screen), `screentext.py` (its lines, search), `matching.py`
   (regular expressions with a time limit), `fonts.py`, `keys.py`, `png.py`,
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
-  `waiting.py` (waits on the screen), `image.py` (picture templates), `health.py` (hang check),
+  `waiting.py` (waits on the screen and on the active window), `image.py` (picture templates),
+  `health.py` (hang check),
   `pointer.py` (the mouse to a pixel), `clicking.py` (what to click),
   `win9x.py` (the active window and the focus, out of Windows' memory), `pagetables.py`,
   `highlight.py` (the chosen line of a menu or a list),
@@ -85,6 +86,8 @@ uv run wintage type win98se "dir c:"        # US layout only, for now
 uv run wintage click win98se "Пуск" --text "Программы"       # on a text; [--right] [--double]
 uv run wintage click win98se --at 300,200   # or at a pixel
 uv run wintage wait win98se "regex" --timeout 100            # any screen
+uv run wintage wait win98se --window "Блокнот$" --stable 1    # title of the active window
+uv run wintage key win98se down --highlighted "^Открыть"     # the chosen line of a menu or a list
 uv run wintage wait win98se --image ok.png  # or --change, or --stable 2: any screen
 uv run wintage key win98se ret --change --stable 1 --shot /tmp/s.png   # act, wait, look
 uv run wintage health win98se               # running, hung or stopped?
@@ -127,9 +130,15 @@ Waiting (`wait`, and `click`/`key`/`type` with the same options):
 - Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys),
   `--stable S` (nothing moves for S seconds: a dialog has finished drawing), `--image PNG`
   (exact match; cut templates with `shot --region`, in the same video mode and colour depth),
-  a text regex (any mode), `--region` to look at one part of the picture (not text).
+  a text regex (any mode), `--window` and `--highlighted` (below), `--region` to look at one part
+  of the picture (not text).
   `--shot` saves the screen at the end, also on a timeout or a hang. Blinking cursors are
   ignored.
+- `--window REGEX` is the title of the active window (Windows 95 and 98), `--highlighted REGEX` a
+  highlighted line, each matched on its own. Both go with a text, and then all must hold at once.
+  Like a text, they are done at once if they held before the keys. A window is active before it is
+  drawn: add `--stable 1` before you look for what is in it. Titles have their real letters: Latin
+  and Cyrillic ones differ. On a timeout the message tells the window and the line that are there.
 - Keep `--timeout` (default 60 s) under the tool's own limit (Bash: 120 s) and call `wait`
   again if needed. Exit codes: 0 done, 1 error, 2 bad or contradictory options, 3 timeout (the
   message says what the screen shows), 4 the machine stopped or hung, 5 `--fail-text` showed or a
@@ -162,8 +171,9 @@ What is in front (`front`, and the first lines of an MCP answer):
 MCP: `.mcp.json` (gitignored, from `.mcp.example.json`) starts `wintage mcp`. If you have its tools,
 prefer them to the commands above: `act` clicks, types, presses, waits and returns the screen in one call;
 `play` and `draft` are the recipe commands.
-- Give `act` an `until_text` when you know what comes. Without a wait it returns once the screen
-  has changed and stood still for a second: a slow machine may pause longer half-way.
+- Give `act` an `until_text`, `until_window` or `until_highlighted` when you know what comes.
+  Without a wait it returns once the screen has changed and stood still for a second: a slow
+  machine may pause longer half-way.
 - Results that begin with TIMEOUT, FAILURE SEEN, NOT CLICKED, RECIPE FAILED, NOTHING CHANGED, BAD PATTERN,
   SCREEN NOT READ (`fail_text` with no fonts to read the screen with) or MACHINE STOPPED OR HUNG
   are not marked as errors: read the first line.

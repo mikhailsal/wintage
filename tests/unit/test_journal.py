@@ -90,6 +90,10 @@ def test_a_step_is_written_as_a_recipe_has_it(tmp_path: Path) -> None:
         "until_text": "x",
         "timeout": 5,
     }
+    assert step_fields(Step(wait=WaitSpec(window="a", highlighted="b"))) == {
+        "until_window": "a",
+        "until_highlighted": "b",
+    }
     assert step_fields(Step()) == {}
 
 

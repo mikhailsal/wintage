@@ -1,8 +1,10 @@
 """Waiting on what the screen does instead of sleeping a guessed time.
 
 A wait has up to two phases:
-1. a condition: text on the screen (a regular expression), a template image somewhere
-   on the screen, or any change against a reference frame (taken before an action);
+1. a condition: what the screen says (a text on it, the title of the active window, the
+   highlighted line; regular expressions, and several of them must hold at once), a template
+   image somewhere on the screen, or any change against a reference frame (taken before an
+   action);
 2. then, if asked, stability: the screen (or a region of it) stays the same for N seconds,
    which is how a dialog that has finished drawing looks.
 
@@ -23,21 +25,25 @@ import math
 import re
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol
 
 from wintage.fontfiles import FontsMissingError
 from wintage.health import Probe, timer_stopped, verdict
+from wintage.highlight import highlighted, is_highlighted
 from wintage.image import Region, crop, diff_box, find
+from wintage.matching import spans
 from wintage.qmp import QmpClosedError
+from wintage.screentext import ScreenText
+from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from wintage.png import RgbImage
-    from wintage.screentext import ScreenText
     from wintage.textscreen import TextScreen
+    from wintage.win9x import Front
 
     AnyScreen = TextScreen | ScreenText
 
@@ -109,6 +115,10 @@ class Screen(Protocol):
         """Return the text on the screen (this frame of it); FontsMissingError if unreadable."""
         ...
 
+    def front(self, frame: RgbImage | None = None) -> Front:
+        """Return the active window and the focus; WindowsUnreadError if there are none."""
+        ...
+
     def probe(self) -> Probe:
         """Return the run state, BIOS ticks and registers."""
         ...
@@ -116,7 +126,10 @@ class Screen(Protocol):
 
 @dataclass(frozen=True)
 class WaitSpec:
-    """What to wait for. At most one of text, image and change; stable may follow any.
+    """What to wait for: what the screen says, or an image, or a change; stable may follow any.
+
+    ``text``, ``window`` (the title of the active window) and ``highlighted`` (a line of a menu
+    or a list) are regular expressions. If several are given, all must hold at the same time.
 
     ``fail_text`` is a regular expression too: when it shows, the wait fails at once. A text it
     matched before the input (``old_failures``) counts only after it has been away. A wait that
@@ -134,20 +147,28 @@ class WaitSpec:
     fail_text: str | None = None
     old_failures: frozenset[str] = frozenset()
     image_file: Path | None = None  # where the image came from, for the journal
+    window: str | None = None
+    highlighted: str | None = None
 
     def __post_init__(self) -> None:
         """Refuse a wait with no condition or with competing ones."""
-        conditions = sum((self.text is not None, self.image is not None, self.change))
-        if conditions > 1:
-            raise ValueError("wait for one of text, image or change, not several")
-        if conditions == 0 and self.stable <= 0:
-            raise ValueError("nothing to wait for: give text, an image, change or stable")
-        if self.text is not None and self.region is not None and self.stable <= 0:
-            raise ValueError("a region looks at pictures; a text wait reads the whole screen")
+        if sum((self.reads, self.image is not None, self.change)) > 1:
+            raise ValueError(
+                "wait for an image, for a change or for what the screen says (text, window, "
+                "highlighted), not several of these"
+            )
+        if not self.has_condition and self.stable <= 0:
+            raise ValueError(
+                "nothing to wait for: give text, window, highlighted, an image, change or stable"
+            )
+        if self.reads and self.region is not None and self.stable <= 0:
+            raise ValueError(
+                "a region looks at pictures; text, window and highlighted take the whole screen"
+            )
         for name, seconds in (("stable", self.stable), ("timeout", self.timeout)):
             if not math.isfinite(seconds) or seconds < 0:
                 raise ValueError(f"{name} must be 0 or more seconds, not {seconds}")
-        for pattern in (self.text, self.fail_text):
+        for pattern in self.patterns:
             if pattern == "":
                 raise ValueError("an empty text is on every screen")
             try:
@@ -155,11 +176,45 @@ class WaitSpec:
             except (re.error, OverflowError, RecursionError) as error:
                 raise ValueError(f"bad regular expression {pattern!r}: {error}") from error
 
+    @property
+    def reads(self) -> bool:
+        """Tell whether it waits for what the screen says."""
+        return not (self.text is None and self.window is None and self.highlighted is None)
+
+    @property
+    def has_condition(self) -> bool:
+        """Tell whether it waits for more than stillness."""
+        return self.reads or self.image is not None or self.change
+
+    @property
+    def patterns(self) -> list[str]:
+        """The regular expressions that are given."""
+        given = (self.text, self.window, self.highlighted, self.fail_text)
+        return [pattern for pattern in given if pattern is not None]
+
+    def with_patterns(self, change: Callable[[str], str]) -> WaitSpec:
+        """Return the same wait with every regular expression changed."""
+
+        def changed(pattern: str | None) -> str | None:
+            return None if pattern is None else change(pattern)
+
+        return replace(
+            self,
+            text=changed(self.text),
+            window=changed(self.window),
+            highlighted=changed(self.highlighted),
+            fail_text=changed(self.fail_text),
+        )
+
     def describe(self) -> str:
         """Return the wait in words, for messages."""
-        parts = []
-        if self.text is not None:
-            parts.append(f"text {self.text!r}")
+        said = (
+            ("text", self.text),
+            ("the active window", self.window),
+            ("the highlighted line", self.highlighted),
+        )
+        together = [f"{what} {pattern!r}" for what, pattern in said if pattern is not None]
+        parts = [" and ".join(together)] if together else []
         if self.image is not None:
             parts.append(f"the {self.image.width}x{self.image.height} image")
         if self.change:
@@ -194,6 +249,8 @@ class _Run:
     frame_at: float = 0.0  # when it was taken: reading its text may take seconds
     screen: AnyScreen | None = None
     unread: FontsMissingError | None = None  # why the last screen has no text
+    front: Front | None = None
+    no_front: str | None = None  # why it is not known
     old_failures: frozenset[str] = frozenset()
     small_since: float | None = None  # when a cursor-sized change against the reference began
     _first: Probe | None = None
@@ -213,17 +270,37 @@ class _Run:
     def look(self, *, need_frame: bool) -> None:
         """Take the screen (text, and the picture if needed) and watch the machine."""
         self._watch()
+        spec = self.spec
+        windows = spec.window is not None or spec.highlighted is not None
+        with_picture = windows and not (spec.text is None and spec.highlighted is None)
+        before = self._windows(self.frame or self.source.frame()) if with_picture else None
         if need_frame:
             self.frame, self.frame_at = self.source.frame(), self.now()
-        if self.spec.text is not None or self.spec.fail_text is not None:
+        frame = self.frame if need_frame else None
+        if windows:  # before the text: that is slow
+            blind = with_picture and before is None  # once is enough: it may search all the memory
+            self.front = None if blind else self._windows(frame)
+        if with_picture and self.front is not None and before != self.front:
+            self.front, self.no_front = (
+                None,
+                "the windows were changing",
+            )  # the picture may be older
+        if any(each is not None for each in (spec.text, spec.highlighted, spec.fail_text)):
             try:
-                self.screen, self.unread = (
-                    self.source.read_screen(self.frame if need_frame else None),
-                    None,
-                )
+                self.screen, self.unread = self.source.read_screen(frame), None
             except FontsMissingError as error:  # may pass: a logo before a text screen
                 self.screen, self.unread = None, error
             self._look_for_failure()
+
+    def _windows(self, frame: RgbImage | None) -> Front | None:
+        """Return the active window, or None and keep why not: it may pass, Windows is starting."""
+        try:
+            front = self.source.front(frame)
+        except WindowsUnreadError as error:
+            self.no_front = str(error)  # the error itself would hold a copy of the guest's memory
+            return None
+        self.no_front = None
+        return front
 
     def _look_for_failure(self) -> None:
         pattern = self.spec.fail_text
@@ -259,19 +336,46 @@ class _Run:
             return f"the screen is in {self.unread}"
         return f"the screen is {self.frame.width}x{self.frame.height} pixels"
 
+    def said(self) -> bool:
+        """Tell whether the last look shows all that the screen should say."""
+        spec, screen = self.spec, self.screen
+        if spec.window is not None:  # the cheapest first
+            active = self.front.active if self.front else None
+            if active is None or not any(True for _ in spans(spec.window, active.title)):
+                return False
+        if spec.text is not None and (screen is None or not screen.contains(spec.text)):
+            return False
+        return spec.highlighted is None or (
+            screen is not None
+            and is_highlighted(spec.highlighted, screen, self.front, self.picture())
+        )
+
+    def _instead(self) -> str:
+        """Tell which window is active and what is highlighted, if that was asked for."""
+        told = []
+        asked = self.spec.highlighted is not None
+        blind = asked and self.front is None and isinstance(self.screen, ScreenText)
+        if self.spec.window is not None or blind:
+            told += self.front.lines()[:1] if self.front else [f"no window: {self.no_front}"]
+        if asked and self.screen is not None and not blind:
+            lines = highlighted(self.screen, self.front, self.picture())
+            told += [line.describe() for line in lines] or ["nothing is highlighted"]
+        return "".join(f"; {each}" for each in told)
+
     def pause_or_fail(self) -> None:
         """Sleep one interval, or raise the timeout if the time is up."""
         left = self.deadline - self.now()
         if left <= 0:
             reason = f"{self.spec.describe()}: not seen in {self.spec.timeout:g} s"
+            reason += self._instead()
             raise WaitTimeoutError(reason, self.seen(), self.frame)
         self.sleep(min(self.spec.interval, left))
 
 
 def _condition_met(run: _Run, reference: RgbImage | None) -> tuple[bool, tuple[int, int] | None]:
     spec = run.spec
-    if spec.text is not None:
-        return run.screen is not None and run.screen.contains(spec.text), None
+    if spec.reads:
+        return run.said(), None
     if run.frame is None:
         return False, None
     if spec.image is not None:
@@ -333,11 +437,12 @@ def wait(
     Without a reference, a change wait takes one at the start.
     """
     run = _Run(source, spec, now, sleep, start=now(), old_failures=spec.old_failures)
-    need_frame = spec.text is None or spec.fail_text is not None  # a failure is shown as it was
+    # Only a text can do without a picture; a failure is shown as it was.
+    need_frame = spec.patterns != [spec.text]
     if spec.change and reference is None:
         reference = source.frame()
     found: tuple[int, int] | None = None
-    if spec.text is not None or spec.image is not None or spec.change:
+    if spec.has_condition:
         while True:
             run.look(need_frame=need_frame)
             met, found = _condition_met(run, reference)

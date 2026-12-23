@@ -85,17 +85,16 @@ class Recipe:
 
 def _filled(step: Step, values: Mapping[str, str]) -> Step:
     """Return a step with the parameters in it."""
+
+    def pattern(text: str) -> str:
+        return _put(text, lambda name: as_pattern(values[name]))
+
     spec = step.wait
     if spec is not None:
-        patterns = (
-            None if text is None else _put(text, lambda name: as_pattern(values[name]))
-            for text in (spec.text, spec.fail_text)
-        )
-        text, fail_text = patterns
-        spec = replace(spec, text=text, fail_text=fail_text)
+        spec = spec.with_patterns(pattern)
     click = step.click
     if click is not None and click.text is not None:
-        click = replace(click, text=_put(click.text, lambda name: as_pattern(values[name])))
+        click = replace(click, text=pattern(click.text))
     return Step(_put(step.text, lambda name: values[name]), step.keys, spec, click)
 
 
@@ -105,8 +104,7 @@ def _put(text: str, value: Callable[[str], str]) -> str:
 
 def _patterns(step: Step) -> list[str]:
     clicked = [step.click.text] if step.click and step.click.text else []
-    spec = step.wait
-    return [*clicked, spec.text or "", spec.fail_text or ""] if spec else clicked
+    return [*clicked, *(step.wait.patterns if step.wait else [])]
 
 
 def _places(texts: Iterable[str]) -> set[str]:
@@ -157,17 +155,20 @@ def _read_step(table: Table, folder: Path) -> Step:
     typed, keys = table.text("type", ""), table.texts("keys")
     image, region = table.optional_text("until_image"), table.optional_text("region")
     text, fail_text = table.optional_text("until_text"), table.optional_text("fail_text")
+    window, line = table.optional_text("until_window"), table.optional_text("until_highlighted")
     change = table.boolean("until_change", default=False)
     stable, timeout = table.seconds("stable", 0.0), table.seconds("timeout", 60.0)
     clicked, place = table.optional_text("click"), table.optional_text("click_at")
     button, double = table.optional_text("button"), table.boolean("double", default=False)
     table.finish()
-    if text is None and image is None and not change and stable <= 0:
-        raise table.fail("it waits for nothing: add until_text, or `stable = 1`")
+    if all(each is None for each in (text, window, line, image)) and not change and stable <= 0:
+        raise table.fail("it waits for nothing: add until_text or until_window, or `stable = 1`")
     file = folder / image if image is not None else None
     try:
         spec = WaitSpec(
             text=text,
+            window=window,
+            highlighted=line,
             image=read_png(file) if file else None,
             change=change,
             stable=stable,

@@ -14,12 +14,14 @@ from itertools import groupby
 from typing import TYPE_CHECKING
 
 from wintage.image import Region, crop
+from wintage.matching import spans_in
+from wintage.screentext import ScreenText
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from wintage.png import RgbImage
-    from wintage.screentext import ScreenText
+    from wintage.screentext import TextLine
     from wintage.textscreen import TextScreen
     from wintage.win9x import Front
 
@@ -46,13 +48,33 @@ class Highlight:
         return f"{self.region or '-'}\ttext\t{self.text}"
 
 
+def highlighted(
+    screen: ScreenText | TextScreen, front: Front | None, frame: RgbImage
+) -> list[Highlight]:
+    """Return the highlighted lines in any mode; without a known active window, only in text."""
+    if not isinstance(screen, ScreenText):
+        return in_text(screen)
+    return in_windows(screen, front, frame) if front else []
+
+
+def is_highlighted(
+    pattern: str, screen: ScreenText | TextScreen, front: Front | None, frame: RgbImage
+) -> bool:
+    """Tell whether a regular expression matches a highlighted line, each taken on its own."""
+    if not isinstance(screen, ScreenText):
+        return any(True for _ in spans_in(pattern, [line.text for line in in_text(screen)]))
+    lines = _selected(screen, front, frame) if front else []
+    return any(ScreenText((line,)).contains(pattern) for line in lines)
+
+
 def in_windows(screen: ScreenText, front: Front, frame: RgbImage) -> list[Highlight]:
     """Return the highlighted lines of the active window and its menus."""
-    return [
-        Highlight(line.text, line.region)
-        for line in front.part_of(screen, inside=True).lines
-        if _is_selection(frame, line.region)
-    ]
+    return [Highlight(line.text, line.region) for line in _selected(screen, front, frame)]
+
+
+def _selected(screen: ScreenText, front: Front, frame: RgbImage) -> list[TextLine]:
+    lines = front.part_of(screen, inside=True).lines
+    return [line for line in lines if _is_selection(frame, line.region)]
 
 
 def _is_selection(frame: RgbImage, region: Region) -> bool:

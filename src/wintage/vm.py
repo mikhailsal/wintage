@@ -39,7 +39,7 @@ from wintage.textscreen import (
     parse_bios_data_area,
 )
 from wintage.waiting import WaitSpec, telling_loss, wait
-from wintage.win9x import read_front
+from wintage.win9x import WindowsUnreadError, read_front
 from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
@@ -143,9 +143,13 @@ class Vm:
         """Return the active window and what has the focus, as Windows 95 or 98 itself says.
 
         A WindowsUnreadError tells why there is nothing to say. The places are cut to the screen
-        (this frame of it, if one is given).
+        (this frame of it, if one is given). A text mode shows no windows, though the memory may
+        still have some.
         """
+        screen = self.text_screen()  # first, as in read_screen
         frame = frame or self.frame()
+        if screen is not None and screen.state.draws(frame.width, frame.height):
+            raise WindowsUnreadError("the screen is in a text mode")
         return read_front(self, (frame.width, frame.height))
 
     @cached_property

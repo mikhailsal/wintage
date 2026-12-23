@@ -56,6 +56,14 @@ def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> 
         )
     then = "then wait " if after_action else "wait "
     parser.add_argument(
+        "--window", metavar="REGEX", help=then + "until the active window has such a title"
+    )
+    parser.add_argument(
+        "--highlighted",
+        metavar="REGEX",
+        help=then + "until such a line of a menu or a list is the highlighted one",
+    )
+    parser.add_argument(
         "--change", action="store_true", help=then + "until the screen (or --region) changes"
     )
     parser.add_argument(
@@ -68,7 +76,7 @@ def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> 
         "--region",
         type=region,
         metavar="X,Y,W,H",
-        help="look only here (pixels; for --image, --change and --stable, not for text)",
+        help="look only here (pixels; for --image, --change and --stable only)",
     )
     parser.add_argument(
         "--fail-text", metavar="REGEX", help="fail at once when this text shows, as an error does"
@@ -86,14 +94,20 @@ def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> 
 
 def spec_from_args(args: argparse.Namespace) -> WaitSpec | None:
     """Build the wait the options ask for, or None when they ask for none."""
-    if args.pattern is None and args.image is None and not args.change and args.stable <= 0:
+    said = (args.pattern, args.window, args.highlighted, args.image)
+    if all(each is None for each in said) and not args.change and args.stable <= 0:
         if args.fail_text is not None:
-            raise UsageError("--fail-text goes with a wait: a text, --image, --change, --stable")
+            raise UsageError(
+                "--fail-text goes with a wait: a text, --window, --highlighted, --image, "
+                "--change, --stable"
+            )
         return None
     image = read_png(args.image) if args.image else None
     try:
         return WaitSpec(
             text=args.pattern,
+            window=args.window,
+            highlighted=args.highlighted,
             image=image,
             change=args.change,
             stable=args.stable,

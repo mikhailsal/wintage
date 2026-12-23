@@ -58,10 +58,12 @@ timeout = 90
 | `type` | text to type (US layout; `\n` is Enter) |
 | `keys` | combinations to press after the text, one after another |
 | `until_text` | a regular expression that must show |
+| `until_window` | a regular expression that must match the title of the active window (Windows 95 and 98) |
+| `until_highlighted` | a regular expression that must match a highlighted line of a menu or a list |
 | `until_image` | a PNG next to the recipe that must show exactly (never one of Windows in git) |
 | `until_change` | `true`: the screen must change |
-| `stable` | seconds without a change; alone, or after one of the three above |
-| `region` | `"x,y,w,h"`: the part of the picture to look at (not for text) |
+| `stable` | seconds without a change; alone, or after what is above |
+| `region` | `"x,y,w,h"`: the part of the picture to look at (for `until_image`, `until_change` and `stable`) |
 | `fail_text` | a regular expression that means failure: the step ends at once |
 | `timeout` | seconds, 60 by default |
 
@@ -69,6 +71,9 @@ timeout = 90
 (`NOT CLICKED`) before anything is typed. Of several places, one where the text is the whole line
 wins: `Open` over `Open with`. If that does not settle it, the places in the active window alone
 are judged in the same way (Windows 95 and 98). An icon opens with `double = true`.
+
+`until_text`, `until_window` and `until_highlighted` go together: all of them must hold at the same
+moment. `until_image` and `until_change` go with none of the others.
 
 Every step needs something to wait for, and an unknown field is an error. `{name}` is a parameter.
 In a pattern its value is searched for as plain text, so a title may hold `?` or `(`; an
@@ -84,6 +89,13 @@ and call `vm.play` from it.
   old one behind the new window proves nothing.
 - A pattern also matches inside a longer text: `Home` is found in "My Home". With `(?m)` at the
   start, `^` is the beginning of a line and `$` its end; without it, those of the whole screen.
+- Is it a window you wait for? `until_window` knows the active one from those behind it, and takes
+  the title as Windows keeps it: the whole of it, also when the title bar cuts it, with its real
+  letters (a Latin "C" is not a Cyrillic one there). A window is active before it is drawn: add
+  `stable = 1` or an `until_text` if the next step needs what is in it.
+- Do you walk a menu or a list with the arrow keys? Wait for the line with `until_highlighted`: its
+  text is on the screen before the choice comes to it. Each line is matched on its own, so `^` and
+  `$` are its ends. In graphics modes only the standard colours of Windows are known.
 - Windows draws a menu or a window from the top down. Wait for the last thing drawn, or add
   `stable = 1`.
 - Give `fail_text` where you know what failure looks like: a dead server is told in seconds, not

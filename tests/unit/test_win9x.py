@@ -63,6 +63,16 @@ def test_a_western_windows_has_western_titles(tmp_path: Path) -> None:
     ]
 
 
+def test_a_long_title_is_read_whole_and_told_short(guest: Guest98) -> None:
+    queue = guest.queue()
+    title = "x" * 260 + " - Notepad"
+    guest.bring_up(queue, guest.add("Notepad", title, (0, 0, 9, 9), queue=queue))
+    active = read_front(guest, SIZE).active
+    assert active is not None
+    assert active.title == title
+    assert active.describe() == f"'{'x' * 255}...' 0,0,9,9 (Notepad)"
+
+
 def test_a_codepage_may_have_another_spelling(tmp_path: Path) -> None:
     guest = Guest98(machine_paths(tmp_path, "m"))
     guest.machine = dataclasses.replace(guest.machine, codepage="IBM866")
@@ -316,8 +326,8 @@ class GuestQmp:
         if command == "memsave":
             data = self.guest.read_linear(address, size)
         else:
-            assert (command, address) == ("pmemsave", 0)
-            data = self.guest.whole_memory()
+            assert command == "pmemsave"
+            data = self.guest.whole_memory()[address : address + size]
         Path(str(arguments["filename"])).write_bytes(data)
 
     def hmp(self, command: str) -> str:
@@ -327,10 +337,21 @@ class GuestQmp:
 
 def test_a_machine_reads_its_windows_through_qemu(guest: Guest98) -> None:
     notepad(guest)
+    guest.memory[0x449] = 0x12  # the BIOS: a graphics mode
     vm = Vm(guest.machine, guest.paths, cast("QmpClient", GuestQmp(guest)))
     front = vm.front(RgbImage(*SIZE, bytes(SIZE[0] * SIZE[1] * 3)))
     assert front == read_front(guest, SIZE)
     assert front.active is not None
+
+
+def test_a_text_mode_shows_no_windows_though_the_memory_has_them(guest: Guest98) -> None:
+    notepad(guest)
+    guest.memory[0x449:0x44C] = bytes([3, 80, 0])
+    guest.memory[0x484] = 24
+    vm = Vm(guest.machine, guest.paths, cast("QmpClient", GuestQmp(guest)))
+    with pytest.raises(WindowsUnreadError, match="text mode"):
+        vm.front(RgbImage(720, 400, bytes(720 * 400 * 3)))
+    assert vm.front(RgbImage(*SIZE, bytes(SIZE[0] * SIZE[1] * 3))).active is not None
 
 
 def test_pages_of_both_sizes_are_followed() -> None:

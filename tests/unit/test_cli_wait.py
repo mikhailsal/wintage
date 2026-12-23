@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage import cli
-from wintage.cli_wait import EXIT_MACHINE, health, run_wait
+from wintage.cli_wait import EXIT_MACHINE, health, run_wait, spec_from_args
 from wintage.health import Probe, parse_registers
 from wintage.png import RgbImage, decode_png
 from wintage.qmp import QmpClosedError, QmpError
@@ -92,6 +92,14 @@ def test_main_maps_failures_to_exit_codes(
     assert words in capsys.readouterr().err
 
 
+def test_the_window_and_the_line_come_from_their_own_options() -> None:
+    def spec(*options: str) -> WaitSpec | None:
+        return spec_from_args(cli.build_parser().parse_args(["key", "m", "ret", *options]))
+
+    assert spec("--highlighted", "b") == WaitSpec(highlighted="b")
+    assert spec("--window", "a") == WaitSpec(window="a")
+
+
 # Value: protects=a wait that cannot be built (bad regex, bad PNG, nothing asked) fails first.
 # Value: fails_when=key/type press keys, or wait connects, before the options were validated.
 # Value: why_new=waiting tests build WaitSpec directly; the argparse-to-spec step has none.
@@ -105,7 +113,9 @@ def test_main_maps_failures_to_exit_codes(
         (["wait", "m", "Setup", "--region", "0,0,8,8"], 2, "region looks at pictures"),
         (["wait", "m", "x", "--fail-text", "("], 2, "bad regular expression"),
         (["key", "m", "ret", "--fail-text", "x"], 2, "goes with a wait"),
-        (["wait", "m", "--change", "--image", "{tmp}/ok.png"], 2, "one of"),
+        (["wait", "m", "--change", "--image", "{tmp}/ok.png"], 2, "not several"),
+        (["wait", "m", "--window", "("], 2, "bad regular expression"),
+        (["key", "m", "ret", "--highlighted", "a", "--change"], 2, "not several"),
         (["type", "m", "x", "--image", "{tmp}/not.png"], 1, "not a PNG"),
     ],
 )

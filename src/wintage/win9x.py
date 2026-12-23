@@ -54,7 +54,7 @@ SELECTOR_INDEX = 0xFFF8
 WINDOWS_MAX = 4096  # more in one list means that it changed while it was read
 ATTEMPTS = 4  # Windows goes on while its lists are read, and may change them
 TURNS, TURN_S = 20, 0.02  # looks at the CPU, and the time between them
-TITLE_MAX = 255
+TITLE_MAX = 255  # letters of a title to print
 
 RECORD = struct.Struct("<4I8h3H6x3I8xH")
 STYLE_VISIBLE, STYLE_DISABLED = 0x10000000, 0x08000000
@@ -129,7 +129,8 @@ class Window:
     def describe(self) -> str:
         """Return the window in words: its title, its place, its kind."""
         where = "not on the screen" if self.region is None else str(self.region)
-        named = f"{self.title!r} " if self.title else ""
+        cut = "..." if len(self.title) > TITLE_MAX else ""
+        named = f"{self.title[:TITLE_MAX] + cut!r} " if self.title else ""
         return f"{named}{where} ({self.kind}{'' if self.enabled else ', disabled'})"
 
     def row(self) -> str:
@@ -281,7 +282,7 @@ class _Lists:
     def title(self, record: _Record) -> str:
         """Return the title of a window."""
         start = record.title
-        raw = self._titles[start:].split(b"\0", 1)[0][:TITLE_MAX] if start else b""
+        raw = self._titles[start:].split(b"\0", 1)[0] if start else b""
         return raw.decode(self._codepage, "replace")
 
     def kind(self, record: _Record) -> str:

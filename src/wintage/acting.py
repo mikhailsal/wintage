@@ -175,7 +175,7 @@ def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str
 
 def _only_stable(spec: WaitSpec | None) -> bool:
     """Tell whether nothing but stillness is waited for, asked for or not."""
-    return spec is None or (spec.text is None and spec.image is None and not spec.change)
+    return spec is None or not spec.has_condition
 
 
 def _reaction(vm: Vm, before: RgbImage, change: WaitSpec, sleep: Sleep) -> WaitResult | None:
