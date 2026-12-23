@@ -239,8 +239,9 @@ class Toolbox:
             "click": {
                 "type": "string",
                 "description": "Click first on the text this regular expression matches (one line "
-                "of the screen, case matters). NOT CLICKED if it is not there, or in several "
-                "places and none of them is a line of its own",
+                "of the screen, case matters). Of several places the only whole line is taken, "
+                "else the same is asked of the active window alone. NOT CLICKED if that leaves "
+                "no single place, or the text is not there",
             },
             "click_at": {"type": "string", "description": "Or click at this place: x,y"},
             "button": {"type": "string", "enum": list(BUTTONS), "description": "left if not given"},

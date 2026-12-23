@@ -84,7 +84,8 @@
     place in its memory. The address is found by going to three corners of the screen (about 5 s,
     once for each start) and kept in `pointer.json` of the run. An address is believed only after
     it has followed a move, so one of an earlier start does no harm. No driver, no guest agent;
-  - `clicking.py` finds the text to click on (of several places the only one in the active window),
+  - `clicking.py` finds the text to click on (of several places the only whole line; failing that,
+    the only place, or the only whole line, in the active window),
     and clicks in its lowest row of pixels: the arrow
     hangs down from there and hides no letter from the next look. If the picture of the line has
     changed while the pointer was on its way, the text is looked for again before the button goes

@@ -116,10 +116,10 @@ uv run wintage down win98se@try1            # stop and delete
 - Windows draws a menu or a window from the top down: wait for the last thing drawn, or add
   `--stable 1`, before you look for something else on the same screen.
 Mouse (`click`; in `act` and in recipes `click`, `click_at`, `button`, `double`):
-- The text must be in one place, or be a whole line in only one, or be in only one place of the
-  active window; else nothing is clicked (exit 1; `act` says `NOT CLICKED`) and the message lists
-  the places. It is matched line by line: the name of an icon
-  may take two lines, and either will do.
+- The text must be in one place, or be a whole line in only one. Failing that, the same is asked of
+  the places in the active window alone. Else nothing is clicked (exit 1; `act` says `NOT CLICKED`)
+  and the message lists the places. It is matched line by line: the name of an icon may take two
+  lines, and either will do.
 - The first click of a run takes about 5 s more: it looks for the pointer in the guest's memory.
 - After a click the pointer stays there: a tooltip may come up, and a menu item under it lights up.
 - Needs a guest with a mouse driver that is up: Windows, not DOS.

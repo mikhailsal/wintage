@@ -67,7 +67,8 @@ timeout = 90
 
 `click` wants one place: a text that is not there, or is in several places, fails the step
 (`NOT CLICKED`) before anything is typed. Of several places, one where the text is the whole line
-wins: `Open` over `Open with`. An icon opens with `double = true`.
+wins: `Open` over `Open with`. If that does not settle it, the places in the active window alone
+are judged in the same way (Windows 95 and 98). An icon opens with `double = true`.
 
 Every step needs something to wait for, and an unknown field is an error. `{name}` is a parameter.
 In a pattern its value is searched for as plain text, so a title may hold `?` or `(`; an
