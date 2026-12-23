@@ -20,11 +20,11 @@ from wintage.keys import (
     BIOS_SHIFT_FLAGS,
     button_events,
     key_events,
-    keys_for_char,
     move_events,
     parse_combo,
     seen_down,
 )
+from wintage.layouts import check_text
 from wintage.playing import RecipeFailedError, play, words_on_screen
 from wintage.png import RgbImage, encode_png, parse_ppm
 from wintage.pointer import Pointer
@@ -38,19 +38,20 @@ from wintage.textscreen import (
     decode_text_buffer,
     parse_bios_data_area,
 )
+from wintage.typist import press_letter, strokes
 from wintage.waiting import WaitSpec, telling_loss, wait
-from wintage.win9x import WindowsUnreadError, read_front
+from wintage.win9x import TextModeError, read_front
 from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from wintage.acting import Outcome
+    from wintage.front import Front
     from wintage.machine import Machine
     from wintage.qemu import MachinePaths
     from wintage.screentext import ScreenText
     from wintage.waiting import AnyScreen, WaitResult
-    from wintage.win9x import Front
 
     Sleep = Callable[[float], None]
 
@@ -149,7 +150,7 @@ class Vm:
         screen = self.text_screen()  # first, as in read_screen
         frame = frame or self.frame()
         if screen is not None and screen.state.draws(frame.width, frame.height):
-            raise WindowsUnreadError("the screen is in a text mode")
+            raise TextModeError("the screen is in a text mode")
         return read_front(self, (frame.width, frame.height))
 
     @cached_property
@@ -190,9 +191,15 @@ class Vm:
 
         ``sleep`` may raise to end it, here and in :meth:`type_text`: the keys go up first. It is
         called before a key goes down too, with 0.
+
+        A key named by a Russian letter, as in ``alt-ф``, is pressed in the Russian layout. It
+        stays on: the letters of the menu that opens need it too.
         """
-        sleep = sleep or time.sleep
+        rest = sleep or time.sleep
         keys = parse_combo(combo)
+        press_letter(self, combo, rest, lambda: self._press(keys, rest))
+
+    def _press(self, keys: tuple[str, ...], sleep: Sleep) -> None:
         sleep(0)
         with self._held(keys):
             if len(keys) > 1:
@@ -201,10 +208,14 @@ class Vm:
         sleep(PRESS_PAUSE_S)
 
     def type_text(self, text: str, sleep: Sleep | None = None) -> None:
-        """Type text on the guest's US keyboard, one character at a time."""
+        """Type Latin and Russian text, one character at a time.
+
+        The keyboard layout is changed where a letter needs it, and stays so; a NotTypedError tells
+        that it cannot be (see :mod:`wintage.typist`).
+        """
         sleep = sleep or time.sleep
-        strokes = [keys_for_char(char) for char in text]  # all of it, or nothing
-        for keys in strokes:
+        check_text(text)  # all of it, or nothing
+        for keys in strokes(self, text, sleep):
             sleep(0)
             with self._held(keys):
                 sleep(TYPE_HOLD_S)

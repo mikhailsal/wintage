@@ -115,7 +115,7 @@ def test_only_what_is_typed_may_be_empty() -> None:
         ({"url": "u", "title": " "}, "title is empty"),
         ({"url": "u"}, "needs title"),
         ({"url": "u", "title": "t", "x": "y"}, "has no parameter x"),
-        ({"url": "привет", "title": "t"}, "US keyboard"),
+        ({"url": "привет, café", "title": "t"}, "no key types 'é'"),
     ],
 )
 def test_wrong_parameters_are_refused(values: dict[str, str], words: str) -> None:

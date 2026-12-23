@@ -36,7 +36,7 @@
     `wintage fonts` from the machine's own disk to `var/<name>/fonts/`; runs use them too. The
     disk is only read: `qemu-img convert` to a temporary raw file, then mtools. It refuses while the
     machine runs, and when `var/<name>/fonts` holds anything but plain `.fon` files;
-  - keyboard: QMP `input-send-event` with QEMU qcodes; text typed with the US layout. A
+  - keyboard: QMP `input-send-event` with QEMU qcodes. A
     combination stays down until the BIOS shift flags at 0x417 show that the guest has seen it,
     and 0.6 s more: Windows 98 loses one released too soon;
   - the active window and the focus (`win9x.py`, `pagetables.py`): Windows 95 and 98 keep the list
@@ -47,6 +47,14 @@
     at every use by the shell's window, "Program Manager". The lists may change while they are read:
     then they are read again. What lies over the active window counts as its menu or list if it is
     of the same program and has no title bar;
+  - the keyboard layout (`layouts.py`, `typist.py`): text is typed in the US and the Russian one, on
+    machines whose DOS code page is cp866. Windows keeps a layout for each thread, 0x58 bytes into the
+    segment of its message queue; that of the window with the focus counts. It is changed with
+    Alt+Shift (or Ctrl+Shift), and seen to have changed before the next letter: Windows loses some of
+    these keys in a window that has just opened, so they are pressed again. DOS does not tell
+    its layout, but `keyb ru` has a combination for each: right Ctrl+Shift for Russian, left for
+    Latin. Where neither is known (setup, a booting Windows), Latin letters go out as on a US
+    keyboard and Russian ones are refused;
   - the highlighted line (`highlight.py`): in a text mode a strip whose background differs from the
     cells above and below it; in a graphics mode a line on the selection colour inside the active
     window or a menu of it;

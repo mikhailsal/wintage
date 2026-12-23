@@ -11,6 +11,7 @@ from wintage.acting import Step, give_input, perform
 from wintage.clicking import Click, aim
 from wintage.draft import Words, write_draft
 from wintage.fontfiles import FontsMissingError
+from wintage.front import Front, Layer
 from wintage.image import Region
 from wintage.journal import Entry, step_fields
 from wintage.png import RgbImage
@@ -19,7 +20,7 @@ from wintage.recipe import parse_recipe
 from wintage.screentext import ScreenText, TextLine
 from wintage.textscreen import TextScreen, VideoState
 from wintage.waiting import WaitResult, WaitSpec
-from wintage.win9x import Front, Layer, WindowsUnreadError
+from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
     from collections.abc import Callable

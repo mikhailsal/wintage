@@ -260,13 +260,14 @@ class Toolbox:
             "double": {"type": "boolean", "description": "A double click: opens an icon"},
             "type": {
                 "type": "string",
-                "description": "Then type this text, on a US keyboard; \\n is Enter",
+                "description": "Then type this text, Latin or Russian; \\n is Enter. The keyboard "
+                "layout is changed as the letters need it. NOT TYPED if it cannot be",
             },
             "keys": {
                 "type": "array",
                 "items": {"type": "string"},
                 "description": 'Then press these, one after another: "ret", "esc", "tab", "down", '
-                '"ctrl-esc", "alt-f4", "ctrl-alt-delete"',
+                '"ctrl-esc", "alt-f4", "ctrl-alt-delete"; "alt-ф" for a menu with that hot key',
             },
         }
         look = "Look at the screen without touching the machine; can wait first."

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 from guest98 import ATOMS, CAPTION, DESKTOP, DISABLED, HEAP, SIZE, TITLES, VISIBLE, Guest98
 
+from wintage.front import Front, Window
 from wintage.image import Region
 from wintage.pagetables import LinearMemory, UnmappedError
 from wintage.png import RgbImage
@@ -18,7 +19,7 @@ from wintage.qemu import machine_paths
 from wintage.qmp import QmpClosedError, QmpError
 from wintage.throwaway import run_paths
 from wintage.vm import Vm
-from wintage.win9x import KNOWN, Front, Window, WindowsUnreadError, read_front
+from wintage.win9x import KNOWN, WindowsUnreadError, read_front
 
 if TYPE_CHECKING:
     from wintage.qmp import QmpClient
@@ -51,6 +52,30 @@ def test_the_active_window_and_the_focus_are_told_by_their_titles(guest: Guest98
         "active window: 'Блокнот' 200,200,300,100 (dialog)",
         "focus: 'Да' 210,260,90,30 (Button)",
     ]
+
+
+# Value: protects=text is typed in the layout of the window that gets it
+# Value: fails_when=the layout of another thread with the same focus is taken, or DOS's is told
+# Value: why_new=no other test reads a layout out of the memory; seam=none; no_claim=its change
+def test_the_layout_is_that_of_the_window_with_the_focus(guest: Guest98) -> None:
+    other, queue = guest.queue(layout=0x04090409), guest.queue(layout=0x04190419)
+    box = guest.add("#32770", "Запуск программы", (0, 0, 99, 99), queue=queue)
+    edit = guest.add("Edit", "", (1, 1, 9, 9), queue=queue, parent=box)
+    guest.add("Progman", "behind", (0, 0, 99, 99), queue=other)
+    for one in (other, queue):  # threads that share their input
+        guest.bring_up(one, box, edit)
+    front = read_front(guest, SIZE)
+    assert (front.layout, front.menu) == (0x04190419, False)
+    assert front.lines()[-1] == "keyboard layout: Russian"
+    guest.add("#32768", "", (0, 20, 50, 90), queue=queue)
+    assert read_front(guest, SIZE).menu
+
+
+@pytest.mark.parametrize(("kind", "layout"), [("tty", 0x04190419), ("Notepad", 0x51480904)])
+def test_a_layout_that_is_none_is_not_told(guest: Guest98, kind: str, layout: int) -> None:
+    queue = guest.queue(layout=layout)
+    guest.bring_up(queue, guest.add(kind, "MS-DOS", (0, 0, 99, 99), queue=queue))
+    assert read_front(guest, SIZE).layout is None
 
 
 def test_a_western_windows_has_western_titles(tmp_path: Path) -> None:

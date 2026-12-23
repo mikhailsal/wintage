@@ -22,6 +22,7 @@ from wintage.fontfiles import (
     _run,
     fetch_fonts,
 )
+from wintage.front import Front, Layer, Window
 from wintage.health import Probe, parse_registers
 from wintage.image import Region
 from wintage.machine import Disk, load_machine
@@ -32,7 +33,7 @@ from wintage.textscreen import TextScreen, VideoState
 from wintage.throwaway import run_paths
 from wintage.vm import Vm, _reader_for
 from wintage.waiting import WaitSpec, WaitTimeoutError
-from wintage.win9x import Front, Layer, Window, WindowsUnreadError
+from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -167,9 +168,10 @@ def test_windows_is_asked_though_the_bios_still_says_text(
     vm = DesktopVm(paths)
     rows, cells = ("Setup".ljust(80), "Exit".ljust(80)), (b"\7" * 80, b"\x70" * 9 + b"\7" * 71)
     vm.dos, vm.stale = TextScreen(VideoState(3, 80, 25, 0, 0, 0), rows, cells), True
-    vm.windows = Front(Window("Notepad", "Кот", None), None)
+    vm.windows = Front(Window("Notepad", "Кот", None), None, layout=0x04190419)
     assert print_front(vm) == 0
-    assert capsys.readouterr().out == "active\t-\tNotepad\tКот\n"
+    said = capsys.readouterr().out
+    assert said == "active\t-\tNotepad\tКот\nlayout\t-\tkeyboard\tRussian\n"
 
 
 def test_what_is_in_front_without_fonts_and_in_a_text_mode(

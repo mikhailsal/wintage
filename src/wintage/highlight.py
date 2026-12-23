@@ -20,10 +20,10 @@ from wintage.screentext import ScreenText
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from wintage.front import Front
     from wintage.png import RgbImage
     from wintage.screentext import TextLine
     from wintage.textscreen import TextScreen
-    from wintage.win9x import Front
 
 SELECTION = (0, 0, 128)  # as Windows 95 and 98 are set up
 NEARLY = 8  # with 65536 colours it is (0, 0, 120)

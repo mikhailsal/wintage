@@ -19,13 +19,14 @@ from wintage.mcp_tools import Toolbox
 from wintage.png import RgbImage, decode_png
 from wintage.qemu import MachinePaths
 from wintage.targets import UsageError
-from wintage.win9x import Front, WindowsUnreadError
+from wintage.win9x import WindowsUnreadError
 from wintage.workspace import Workspace
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from wintage.front import Front
     from wintage.waiting import WaitResult, WaitSpec
 
 FRAME = RgbImage(1, 1, b"\1\2\3")

@@ -13,6 +13,7 @@ from wintage.matching import SlowPatternError
 from wintage.png import RgbImage
 from wintage.qmp import QmpClosedError
 from wintage.textscreen import TextScreen, VideoState
+from wintage.typist import NotTypedError
 from wintage.waiting import (
     FailureSeenError,
     MachineStateError,
@@ -189,8 +190,20 @@ def test_what_was_seen_before_the_machine_died_is_told() -> None:
 def test_a_step_with_an_unknown_key_cannot_be_made() -> None:
     with pytest.raises(ValueError, match="no key 'retrun'"):
         Step("dir", ("ret", "retrun"))
-    with pytest.raises(ValueError, match="US keyboard"):
-        Step("да")
+    with pytest.raises(ValueError, match="no key types 'é'"):
+        Step("да, café")
+
+
+def test_a_text_that_cannot_be_typed_is_told_and_nothing_follows() -> None:
+    class LatinVm(FakeVm):
+        def type_text(self, text: str, _sleep: Callable[[float], None]) -> None:
+            raise NotTypedError(f"{text[0]!r}: no Russian layout")
+
+    vm = LatinVm()
+    outcome = act(vm, Step("да", ("ret",), wait=WaitSpec(text="x")))
+    assert not outcome.ok
+    assert outcome.message == "NOT TYPED: 'д': no Russian layout"
+    assert (vm.did, vm.waits) == ([], [])
 
 
 def test_a_cancelled_step_presses_no_more_keys() -> None:

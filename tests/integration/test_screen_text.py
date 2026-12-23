@@ -23,7 +23,7 @@ from wintage.machine import Disk, load_machine
 from wintage.qemu import LaunchError, MachinePaths, machine_paths
 from wintage.screentext import ScreenText
 from wintage.throwaway import ready_names
-from wintage.waiting import WaitSpec
+from wintage.waiting import WaitSpec, WaitTimeoutError
 from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
@@ -99,7 +99,11 @@ def test_a_windows_98_menu_is_found_by_its_words(wintage_run: StartRun) -> None:
     vm.wait(WaitSpec(stable=2))  # Windows can lose a key pressed right after a ready point
     vm.press("ctrl-esc")
     # The last item: Windows draws a menu from the top down, and a look may come half-way.
-    screen = vm.wait_for_text("Завершение работы", timeout=60)
+    try:
+        screen = vm.wait_for_text("Завершение работы", timeout=15)
+    except WaitTimeoutError:  # on a busy computer the 2 s are not enough: the keys were lost
+        vm.press("ctrl-esc")
+        screen = vm.wait_for_text("Завершение работы", timeout=60)
     assert isinstance(screen, ScreenText)
     assert screen.contains(r"Выполнить\.\.\.")
     (item,) = screen.find("Завершение работы")

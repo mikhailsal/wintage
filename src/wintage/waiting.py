@@ -41,9 +41,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
+    from wintage.front import Front
     from wintage.png import RgbImage
     from wintage.textscreen import TextScreen
-    from wintage.win9x import Front
 
     AnyScreen = TextScreen | ScreenText
 

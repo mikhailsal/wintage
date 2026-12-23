@@ -10,6 +10,7 @@ import pytest
 from wintage.machine import parse_machine
 from wintage.png import RgbImage
 from wintage.qemu import machine_paths
+from wintage.typist import NotTypedError
 from wintage.vm import (
     BUTTON_HOLD_S,
     COMBO_HOLD_S,
@@ -118,8 +119,12 @@ def test_typing_gives_a_shifted_character_twice_the_time(vm: Vm, keyboard: Keybo
 
 
 def test_nothing_is_typed_if_a_character_has_no_key(vm: Vm, keyboard: Keyboard) -> None:
-    with pytest.raises(ValueError, match="no key"):
-        vm.type_text("abж")
+    with pytest.raises(ValueError, match="no key types 'é'"):
+        vm.type_text("abé")
+    with pytest.raises(NotTypedError, match=r"'ж': the Russian layout cannot be .* page is cp437"):
+        vm.type_text("abж")  # a machine of another country
+    with pytest.raises(NotTypedError, match="'alt-ф'"):
+        vm.press("alt-ф")
     assert keyboard.log == []
 
 

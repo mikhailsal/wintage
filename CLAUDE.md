@@ -12,11 +12,13 @@ interface.
   `throwaway.py` (runs, ready points), `pytest_plugin.py`, `textscreen.py`,
   `reading.py` (text off a graphics screen), `screentext.py` (its lines, search), `matching.py`
   (regular expressions with a time limit), `fonts.py`, `keys.py`, `png.py`,
+  `layouts.py` (US and Russian), `typist.py` (the guest's layout: read, changed),
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
   `waiting.py` (waits on the screen and on the active window), `image.py` (picture templates),
   `health.py` (hang check),
   `pointer.py` (the mouse to a pixel), `clicking.py` (what to click),
-  `win9x.py` (the active window and the focus, out of Windows' memory), `pagetables.py`,
+  `win9x.py` (the active window and the focus, out of Windows' memory), `front.py` (what it
+  tells), `pagetables.py`,
   `highlight.py` (the chosen line of a menu or a list),
   `targets.py` (`name@run`, start, stop), `acting.py` (click, type, press, wait, look), `tables.py`
   (checked TOML tables), `recipe.py` (format), `playing.py`, `journal.py` (what was done with a
@@ -77,12 +79,12 @@ Commands:
 uv run wintage up win98se [--boot-once d]   # d = boot from the CD once
 uv run wintage text win98se                 # any mode; a graphics one as x,y,w,h <tab> line
 uv run wintage find win98se "OK|Отмена"     # graphics modes: x,y to click <tab> line; 1 = none
-uv run wintage front win98se                # active window, focus, highlighted line: what, x,y,w,h, kind, title
+uv run wintage front win98se                # active window, focus, layout, highlighted line: what, x,y,w,h, kind, title
 uv run wintage text win98se --active        # only the active window and its menus; `find` has it too
 uv run wintage fonts win98se                # once, machine off: fonts to read graphics modes with
 uv run wintage shot win98se /tmp/s.png [--region x,y,w,h]    # any mode
 uv run wintage key win98se alt-f4 ret
-uv run wintage type win98se "dir c:"        # US layout only, for now
+uv run wintage type win98se "dir c:"        # Latin and Russian text
 uv run wintage click win98se "Пуск" --text "Программы"       # on a text; [--right] [--double]
 uv run wintage click win98se --at 300,200   # or at a pixel
 uv run wintage wait win98se "regex" --timeout 100            # any screen
@@ -126,6 +128,16 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `button`, `double`)
 - The first click of a run takes about 5 s more: it looks for the pointer in the guest's memory.
 - After a click the pointer stays there: a tooltip may come up, and a menu item under it lights up.
 - Needs a guest with a mouse driver that is up: Windows, not DOS.
+Typing (`type`; `key` for combinations):
+- The keyboard layout is changed where a letter needs it and stays so, as a person would leave it. A
+  text that cannot be typed is told (exit 1; `act` says `NOT TYPED`).
+- `key alt-ф` opens a menu with a Russian hot key, in the Russian layout. With a menu open the layout
+  is not changed: that would close it. A Latin letter in a combination is only a key of the keyboard.
+- Text goes to the window that has the focus: after an Enter that opens another one, wait for it.
+- Windows loses a combination now and then, just after a ready point or in a window that has just
+  opened: if nothing changed, press it again. (`type` does so itself with those of the layout.)
+- Not known: Caps Lock, and Russian left on in DOS by keys pressed by hand.
+- In Windows setup and while Windows boots the layout cannot be read: Latin only, as on a US keyboard.
 Waiting (`wait`, and `click`/`key`/`type` with the same options):
 - Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys),
   `--stable S` (nothing moves for S seconds: a dialog has finished drawing), `--image PNG`
@@ -164,7 +176,7 @@ What is in front (`front`, and the first lines of an MCP answer):
 - Windows 95 and 98 themselves say which window is active and what has the focus, with the full
   titles. In a full-screen DOS program there are no windows, only the highlighted line is told.
 - The highlighted line is found by its colours, in a graphics mode with the standard ones of Windows
-  only. It is not told in a DOS window or in what `text` cannot read.
+  only, and only in the active window and its menus. It is not told in a DOS window or in what `text` cannot read.
 - The first look at a machine takes 2-5 s more: it finds the lists in the memory and keeps the
   addresses in `var/<name>/windows.json` for all runs. While Windows is still booting each look costs
   that, and the answer is an error (`active window unknown` in MCP).
@@ -174,7 +186,7 @@ prefer them to the commands above: `act` clicks, types, presses, waits and retur
 - Give `act` an `until_text`, `until_window` or `until_highlighted` when you know what comes.
   Without a wait it returns once the screen has changed and stood still for a second: a slow
   machine may pause longer half-way.
-- Results that begin with TIMEOUT, FAILURE SEEN, NOT CLICKED, RECIPE FAILED, NOTHING CHANGED, BAD PATTERN,
+- Results that begin with TIMEOUT, FAILURE SEEN, NOT CLICKED, NOT TYPED, RECIPE FAILED, NOTHING CHANGED, BAD PATTERN,
   SCREEN NOT READ (`fail_text` with no fonts to read the screen with) or MACHINE STOPPED OR HUNG
   are not marked as errors: read the first line.
 - `save_to` (only in `act`; without input it just looks) wants a new file name each time. `save`

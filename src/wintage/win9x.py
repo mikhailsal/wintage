@@ -25,13 +25,14 @@ import re
 import struct
 import time
 from dataclasses import astuple, dataclass
-from functools import cached_property, partial
+from functools import cached_property
 from typing import TYPE_CHECKING, Protocol
 
+from wintage.front import Front, Layer, Window
 from wintage.image import Region
+from wintage.layouts import is_code
 from wintage.pagetables import LinearMemory, UnmappedError
 from wintage.qmp import QmpClosedError, QmpError
-from wintage.screentext import ScreenText
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -46,6 +47,7 @@ KNOWN = "windows.json"  # beside the machine's fonts: where in the memory the li
 SHELL_CLASS, SHELL_TITLE = "Progman", "Program Manager"  # not translated in any language
 SHELL_ENTRY = bytes([len(SHELL_CLASS)]) + SHELL_CLASS.encode()
 TASKBAR = "Shell_TrayWnd"
+DOS_BOX, MENU = "tty", "menu"
 SHARED = 0x80000000  # from here up the memory is the same for every program
 PAGE = 0x1000
 HEAP_SPAN = 0x400000  # the desktop is not farther than this from the start of the heap
@@ -54,7 +56,6 @@ SELECTOR_INDEX = 0xFFF8
 WINDOWS_MAX = 4096  # more in one list means that it changed while it was read
 ATTEMPTS = 4  # Windows goes on while its lists are read, and may change them
 TURNS, TURN_S = 20, 0.02  # looks at the CPU, and the time between them
-TITLE_MAX = 255  # letters of a title to print
 
 RECORD = struct.Struct("<4I8h3H6x3I8xH")
 STYLE_VISIBLE, STYLE_DISABLED = 0x10000000, 0x08000000
@@ -62,6 +63,7 @@ STYLE_CAPTION = 0x00C00000  # a title bar; a menu or an open list has none
 CLASS_ATOM = 6  # in the record of a class
 QUEUE_DATA = 0x10  # in the segment of a queue: where in the heap the rest is
 QUEUE_FOCUS = 0x1C  # there: the window with the focus, then the active one
+QUEUE_LAYOUT = 0x58  # in the segment: the keyboard layout of the thread
 ATOM_NAMED = 0xC000  # smaller atoms are numbers
 ANSI = {
     "cp737": "cp1253",
@@ -75,16 +77,19 @@ ANSI = {
     "cp869": "cp1253",
 }
 """The code page of the windows by that of DOS in the same Windows; cp1252 for the others."""
-NUMBERED = {0x8000: "menu", 0x8001: "desktop", 0x8002: "dialog"}
+NUMBERED = {0x8000: MENU, 0x8001: "desktop", 0x8002: "dialog"}
 
 _CONTROL = re.compile(r"\bCR([03])=([0-9a-fA-F]+)")
 _LDT = re.compile(r"^LDT=\s*[0-9a-fA-F]+ ([0-9a-fA-F]+) ([0-9a-fA-F]+)", re.MULTILINE)
-_BREAKS = re.compile(r"[\x00-\x1f]+")  # the caption of a button may have several lines
 _PAGING = 0x80000001  # CR0: protected mode with paging
 
 
 class WindowsUnreadError(ValueError):
     """The windows cannot be read: it is no Windows 95 or 98, or it has not come up yet."""
+
+
+class TextModeError(WindowsUnreadError):
+    """There are no windows on the screen: DOS has all of it."""
 
 
 class Memory(Protocol):
@@ -115,65 +120,6 @@ class Guest(Memory, Protocol):
     def whole_memory(self) -> bytes:
         """Return all of the guest's physical memory."""
         ...
-
-
-@dataclass(frozen=True)
-class Window:
-    """A window, or a control in one: a button and a list are windows too."""
-
-    kind: str  # the name of its class: Notepad, Button, Edit, SysListView32, dialog, ...
-    title: str
-    region: Region | None  # the part on the screen; None if there is none (minimised)
-    enabled: bool = True
-
-    def describe(self) -> str:
-        """Return the window in words: its title, its place, its kind."""
-        where = "not on the screen" if self.region is None else str(self.region)
-        cut = "..." if len(self.title) > TITLE_MAX else ""
-        named = f"{self.title[:TITLE_MAX] + cut!r} " if self.title else ""
-        return f"{named}{where} ({self.kind}{'' if self.enabled else ', disabled'})"
-
-    def row(self) -> str:
-        """Return its place, kind and title with tabs between: one line."""
-        return f"{self.region or '-'}\t{self.kind}\t{_BREAKS.sub(' ', self.title)}"
-
-
-@dataclass(frozen=True)
-class Layer:
-    """A window that lies on the desktop, or the desktop itself."""
-
-    region: Region
-    inside: Region | None  # where its lists and texts are: not its title, menu bar or frame
-    active: bool  # the active window, or what its program has opened over it: a menu, a list
-
-
-@dataclass(frozen=True)
-class Front:
-    """The active window and what has the focus; either may be missing for a moment."""
-
-    active: Window | None
-    focus: Window | None
-    layers: tuple[Layer, ...] = ()  # the topmost first
-
-    def holds(self, x: int, y: int, *, inside: bool = False) -> bool:
-        """Tell whether the active window shows at a place; ``inside``: not its title or frame."""
-        spot = Region(x, y, 1, 1)
-        layer = next((layer for layer in self.layers if layer.region.contains(spot)), None)
-        if layer is None or not layer.active:
-            return False
-        return not inside or (layer.inside is not None and layer.inside.contains(spot))
-
-    def part_of(self, screen: ScreenText, *, inside: bool = False) -> ScreenText:
-        """Return only the text of the active window; ``inside``: not that of its title or frame."""
-        wanted = partial(self.holds, inside=inside)
-        return ScreenText(tuple(piece for line in screen.lines for piece in line.pieces(wanted)))
-
-    def lines(self) -> list[str]:
-        """Return the two windows in words, for people and agents."""
-        active = self.active.describe() if self.active else "none"
-        return [f"active window: {active}"] + (
-            [f"focus: {self.focus.describe()}"] if self.focus else []
-        )
 
 
 def read_front(guest: Guest, size: Size) -> Front:
@@ -299,6 +245,12 @@ class _Lists:
         focus, active = struct.unpack("<2I", self.heap(data + QUEUE_FOCUS, 8))
         return active, focus
 
+    def layout(self, queue: int) -> int | None:
+        """Return the keyboard layout of a thread; None if there is something else."""
+        start, _size = self.segment(queue)
+        (code,) = struct.unpack("<I", _read(self._memory, start + QUEUE_LAYOUT, 4))
+        return code if is_code(code) else None
+
     def is_windows(self, tops: list[tuple[int, _Record]]) -> bool:
         """Tell whether one of the windows is the shell's: then the titles and names are right."""
         return any(
@@ -338,7 +290,16 @@ def _front(lists: _Lists, size: Size) -> Front:
                 inside = None  # the letters of the keyboard's language look highlighted there
             layers.append(Layer(region, inside, mine))
         above = above and offset != active
-    return Front(_window(lists, active, size), _window(lists, focus, size), tuple(layers))
+    listens = lists.record(focus or active) if focus or active else None
+    in_dos = listens is None or lists.kind(listens) == DOS_BOX
+    return Front(
+        _window(lists, active, size),
+        _window(lists, focus, size),
+        tuple(layers),
+        # threads may share the focus, and each has a layout: that of the window's own counts
+        None if listens is None or in_dos else lists.layout(listens.queue),
+        any(lists.kind(record) == MENU for _, record in shown),
+    )
 
 
 def _window(lists: _Lists, offset: int, size: Size) -> Window | None:

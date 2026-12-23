@@ -13,10 +13,12 @@ from typing import TYPE_CHECKING
 from wintage.clicking import Click, aim
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, diff_box
-from wintage.keys import keys_for_char, parse_combo
+from wintage.keys import parse_combo
+from wintage.layouts import check_text
 from wintage.matching import SlowPatternError
 from wintage.pointer import NOT_CLICKED, NotClickedError
 from wintage.qmp import QmpError
+from wintage.typist import NOT_TYPED, NotTypedError
 from wintage.waiting import (
     FailureSeenError,
     MachineStateError,
@@ -61,8 +63,7 @@ class Step:
 
     def __post_init__(self) -> None:
         """Refuse a key nobody has before the first one is pressed."""
-        for char in self.text:
-            keys_for_char(char)
+        check_text(self.text)
         for combo in self.keys:
             parse_combo(combo)
 
@@ -106,6 +107,8 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
         ok, message, frame = False, f"SCREEN NOT READ: {error}", error.frame
     except NotClickedError as error:
         ok, message, frame = False, f"{NOT_CLICKED}: {error}", None
+    except NotTypedError as error:
+        ok, message, frame = False, f"{NOT_TYPED}: {error}", None
     except SlowPatternError as error:
         ok, message, frame = False, f"BAD PATTERN: {error}", None
     except MachineStateError as error:

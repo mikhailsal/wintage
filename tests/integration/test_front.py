@@ -16,9 +16,9 @@ from wintage.waiting import WaitSpec, WaitTimeoutError
 from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
+    from wintage.front import Window
     from wintage.pytest_plugin import StartRun
     from wintage.vm import Vm
-    from wintage.win9x import Window
 
 pytest_plugins = ["wintage.pytest_plugin"]
 pytestmark = pytest.mark.integration
