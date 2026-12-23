@@ -18,7 +18,14 @@ from wintage.layouts import check_text
 from wintage.matching import SlowPatternError
 from wintage.pointer import NOT_CLICKED, NotClickedError
 from wintage.qmp import QmpError
-from wintage.typist import NOT_TYPED, NotTypedError, check_machine, choose_layout
+from wintage.typist import (
+    NOT_TYPED,
+    NOTHING_DONE,
+    TYPED_BEFORE,
+    NotTypedError,
+    check_machine,
+    choose_layout,
+)
 from wintage.waiting import (
     FailureSeenError,
     MachineStateError,
@@ -129,20 +136,35 @@ def give_input(
 
     Return the step with the failures its wait must know as old ones, and the screen a change
     counts from. The pointer shows on the screen: its way to a click is no change. Nor is the sign
-    of the keyboard layout on the taskbar.
+    of the keyboard layout on the taskbar. A NotTypedError tells if there was no input at all.
     """
+    done: list[str] = []
+    try:
+        return _give(vm, step, before, sleep, done)
+    except NotTypedError as error:
+        if done or TYPED_BEFORE in str(error):
+            raise
+        raise NotTypedError(f"{error}{NOTHING_DONE}") from error
+
+
+def _give(
+    vm: Vm, step: Step, before: RgbImage | None, sleep: Sleep, done: list[str]
+) -> tuple[Step, RgbImage | None]:
     check_machine(vm, step.text, step.keys)
     if step.click:
         before = aim(vm, step.click, before or vm.frame(), sleep)
         vm.press_button(step.click.button, double=step.click.double, sleep=sleep)
+        done.append("click")
     if step.wait and before and step.acts:  # not before the click: reading takes a while
         step = replace(step, wait=_knowing_old_failure(vm, step.wait, before))
     if before and not step.click and (_only_stable(step.wait) or (step.wait and step.wait.change)):
         before = _with_layout(vm, step, before, sleep)
     if step.text:
         vm.type_text(step.text, sleep)
+        done.append("text")
     for combo in step.keys:
         vm.press(combo, sleep)
+        done.append(combo)
     return step, before
 
 

@@ -217,12 +217,19 @@ def test_a_text_that_cannot_be_typed_is_told_and_nothing_follows() -> None:
         def type_text(self, text: str, _sleep: Callable[[float], None]) -> None:
             raise NotTypedError(f"{text[0]!r}: no Russian layout")
 
+        def press(self, combo: str, sleep: Callable[[float], None]) -> None:
+            if "ф" in combo:
+                raise NotTypedError(f"{combo!r}: no Russian layout")
+            super().press(combo, sleep)
+
     vm = LatinVm()
     vm.machine = dataclasses.replace(vm.machine, codepage="cp866")
     outcome = act(vm, Step("да", ("ret",), wait=WaitSpec(text="x")))
     assert not outcome.ok
-    assert outcome.message == "NOT TYPED: 'д': no Russian layout"
-    assert (vm.did, vm.waits) == ([], [])
+    nothing = "NOT TYPED: 'д': no Russian layout; nothing was typed or pressed"
+    assert (outcome.message, vm.did, vm.waits) == (nothing, [], [])
+    assert act(vm, Step(keys=("ret", "alt-ф"))).message == "NOT TYPED: 'alt-ф': no Russian layout"
+    assert vm.did == ["ret"]
 
 
 # Value: protects=the sign of the layout on the taskbar is not taken for the reaction to an input

@@ -18,7 +18,7 @@ from wintage.matching import SlowPatternError, spans
 from wintage.png import read_png
 from wintage.pointer import NOT_CLICKED
 from wintage.recipe import as_pattern, escape_places
-from wintage.typist import NOT_TYPED, TYPED_BEFORE
+from wintage.typist import NOT_TYPED, NOTHING_DONE
 from wintage.vm import reader_of
 
 if TYPE_CHECKING:
@@ -152,21 +152,19 @@ def write_draft(
 
 
 def _refused(entry: Entry) -> bool:
-    """Tell whether the first letter of an input could not be typed; then nothing was."""
-    if not entry.message.startswith(NOT_TYPED) or {"click", "click_at"} & entry.did.keys():
-        return False
-    text, keys = entry.did.get("type"), entry.did.get("keys")
-    first = list(text) if isinstance(text, str) else keys[:1] if isinstance(keys, list) else []
-    begins = tuple(f"{NOT_TYPED}: {what!r}" for what in first)
-    return entry.message.startswith(begins) and TYPED_BEFORE not in entry.message
+    """Tell whether nothing of an input was done."""
+    message = entry.message
+    return message.startswith(NOT_CLICKED) or (
+        message.startswith(NOT_TYPED) and message.endswith(NOTHING_DONE)
+    )
 
 
 def _joined(entries: Sequence[Entry]) -> list[_Drafted | str]:
     """Put a look that followed an input into the input's step."""
     items: list[_Drafted | str] = []
     for entry in entries:
-        if entry.message.startswith(NOT_CLICKED) or _refused(entry):
-            continue  # and nothing after it was done either
+        if _refused(entry):
+            continue
         if "play" in entry.did:
             items.append(_played(entry))
             continue

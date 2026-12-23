@@ -141,7 +141,8 @@ Typing (`type`; `key` for combinations):
   opened: if nothing changed, press it again. (`type` does so itself with those of the layout.)
 - Not known: Caps Lock, and Russian left on in DOS by keys pressed by hand.
 - In Windows setup and while Windows boots the layout cannot be read: Latin only, as on a US keyboard.
-  So it is in a text mode without `keyb ru` in the memory (a boot menu, a DOS from another disk).
+  So it is in a text mode without `keyb ru` in the memory (a boot menu, a DOS from another disk),
+  and where EMM386 has loaded it high.
 Waiting (`wait`, and `click`/`key`/`type` with the same options):
 - Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys),
   `--stable S` (nothing moves for S seconds: a dialog has finished drawing), `--image PNG`

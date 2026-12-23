@@ -42,6 +42,7 @@ DOS_DRIVER = "KEYB"
 # One that is only late must not be pressed again: the second would change the layout back.
 CHANGE_S = 5.0
 TYPED_BEFORE = "typed before it"
+NOTHING_DONE = "; nothing was typed or pressed"  # how the message ends if it is so
 TRIES = 2  # it loses some that come just after a window has opened
 FRONT_S = 1.0  # while a window opens, none has the focus for a moment
 LOOK_S = 0.05
@@ -122,10 +123,8 @@ class _WindowsBoard(_Board):
         super().__init__("")
         self._guest = guest
         self._sleep = sleep
-        self._front = front
         self._thread = front.thread
         self.layout = layout_of(code)
-        self._changes = 0
 
     def change(self, layout: Layout) -> None:
         seen = [self.layout]
@@ -143,36 +142,46 @@ class _WindowsBoard(_Board):
 
     def _changed(self, combo: str, wanted: Layout) -> bool:
         """Press a combination; tell whether another layout is on then."""
-        if self._front.menu:
+        front = self._now()  # the letters so far, or the last combination, may have done something
+        if front.layout != self.layout.code:
+            self.layout = layout_of(front.layout or 0)  # the last combination was late, not lost
+            return True
+        if front.menu:
             raise NotTypedError(
                 f"the {self.layout.name} layout is on, and a change to {wanted.name} would close "
                 "the open menu: choose with the arrows, or press esc first"
             )
         self._guest.press(combo, self._sleep)
-        self._changes += 1
         try:
-            front = _look(self._guest, self._sleep, CHANGE_S, self._turned)
+            turned = _look(self._guest, self._sleep, CHANGE_S, self._turned)
         except WindowsUnreadError as error:
             raise NotTypedError(f"no telling which layout is on after {combo}: {error}") from error
-        if front is None:
+        if turned is None:
             return False
-        self.layout = layout_of(front.layout or 0)
+        self.layout = layout_of(turned.layout or 0)
         return True
 
-    def _turned(self, front: Front) -> bool:
-        """Tell whether the layout is another one; the window must be the same."""
-        self._front = front
-        if front.layout is None:
-            return False
-        if front.thread != self._thread:
+    def _now(self) -> Front:
+        try:
+            front = _look(self._guest, self._sleep, FRONT_S, self._listens)
+        except WindowsUnreadError as error:
+            raise NotTypedError(f"no telling which layout is on: {error}") from error
+        if front is None:
+            raise NotTypedError("no window has the focus any more")
+        return front
+
+    def _listens(self, front: Front) -> bool:
+        """Tell whether the window is there; it must be the same."""
+        if front.thread and front.thread != self._thread:
             window = f"{front.active.title!r}" if front.active else "another window"
             raise NotTypedError(f"{window} came to the front while the layout was being changed")
-        return front.layout != self.layout.code
+        return front.layout is not None
+
+    def _turned(self, front: Front) -> bool:
+        return self._listens(front) and front.layout != self.layout.code
 
     def finish(self) -> None:
         """Look once more: a combination pressed twice may have been late, not lost."""
-        if not self._changes:
-            return
         with contextlib.suppress(WindowsUnreadError):
             front = self._guest.front()
             if front.layout is None or front.thread != self._thread:

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import struct
 
-DOS_SPAN = 1 << 20  # programs can also be loaded high, above 640 KB
+# Physical memory: a program loaded high (LOADHIGH) is found only if the computer has memory there.
+# EMM386 puts other memory at those addresses, and what lies in that is not seen.
+DOS_SPAN = 1 << 20
 PARAGRAPH = 16
 BLOCK = struct.Struct("<cHH3x8s")  # "M", or "Z" for the last; whose it is, its length; the name
 

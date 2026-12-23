@@ -16,7 +16,7 @@ LAST = "Завершение работы"  # Windows draws a menu from the top 
 def open_start(vm: Vm) -> AnyScreen:
     """Press Ctrl+Esc, once more if it was lost, and return the screen with the whole menu.
 
-    A busy computer loses it at times (TODOS.md, "Combinations that Windows loses").
+    A busy computer loses it at times (TODOS.md, "Keys that Windows loses").
     """
     vm.press("ctrl-esc")
     try:

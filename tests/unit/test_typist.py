@@ -41,6 +41,7 @@ class Guest:
         self.menu = False
         self.opens = False  # a menu, once a combination is pressed
         self.error: WindowsUnreadError | None = None
+        self.breaks: WindowsUnreadError | None = None  # the error, once a combination is pressed
         self.unread = 0  # so many looks fail
         self.unfocused = 0  # so many looks find no window
         self.thread = 1
@@ -81,6 +82,7 @@ class Guest:
         assert sleep is not None
         self.pressed.append(combo)
         self.menu = self.menu or self.opens
+        self.error = self.error or self.breaks
         in_dos = self.kind == "tty" or isinstance(self.error, TextModeError)
         if in_dos and combo != "alt-shift":  # Windows was there at the last look
             code = {"ctrl-shift": US.code, "ctrl_r-shift_r": RUSSIAN.code}[combo]
@@ -175,13 +177,16 @@ def test_a_look_that_fails_during_a_change_is_repeated(trouble: str) -> None:
 
 
 @pytest.mark.parametrize("error", [WindowsUnreadError("a full disk"), TextModeError("DOS")])
-def test_a_change_that_cannot_be_seen_is_told(error: WindowsUnreadError) -> None:
+@pytest.mark.parametrize("pressed", [False, True])
+def test_a_change_that_cannot_be_seen_is_told(error: WindowsUnreadError, *, pressed: bool) -> None:
     guest = Guest(US.code, RUSSIAN.code)
     typed = strokes(guest, "abд", guest.sleep)
     assert [next(typed), next(typed)] == [("a",), ("b",)]
-    guest.error = error
-    with pytest.raises(NotTypedError, match=r"after alt-shift: .*\(typed before it: 2 char"):
+    guest.error, guest.breaks = (None, error) if pressed else (error, None)
+    after = " after alt-shift" * pressed
+    with pytest.raises(NotTypedError, match=rf"is on{after}: .*\(typed before it: 2 char"):
         next(typed)
+    assert guest.pressed == ["alt-shift"] * pressed
 
 
 # Value: protects=the rest of a text does not go to a window that came up meanwhile
@@ -193,6 +198,55 @@ def test_another_window_that_comes_up_during_a_change_gets_nothing() -> None:
     next(typed)
     guest.thread = 2
     with pytest.raises(NotTypedError, match=r"'a\.txt' came to the front"):
+        next(typed)
+
+
+def test_a_dos_window_that_comes_up_during_a_change_gets_nothing() -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+    guest.lost = 10
+    typed = strokes(guest, "aд", guest.sleep)
+    next(typed)
+    guest.kind, guest.thread = "tty", 2
+    with pytest.raises(NotTypedError, match="came to the front"):
+        next(typed)
+    assert guest.pressed == []
+
+
+def test_a_menu_that_the_letters_opened_is_not_closed() -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+    typed = strokes(guest, "aд", guest.sleep)
+    next(typed)
+    guest.menu = True
+    with pytest.raises(NotTypedError, match="would close the open menu"):
+        next(typed)
+    assert guest.pressed == []
+
+
+def test_a_window_that_went_away_gets_no_combination() -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+    typed = strokes(guest, "aд", guest.sleep)
+    next(typed)
+    guest.unfocused = 10**6
+    with pytest.raises(NotTypedError, match="no window has the focus any more"):
+        next(typed)
+    assert guest.pressed == []
+
+
+def test_a_change_that_came_by_itself_is_not_undone() -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+    typed = strokes(guest, "aд", guest.sleep)
+    next(typed)
+    guest.codes.reverse()
+    assert next(typed) == RUSSIAN.keys["д"]
+    assert guest.pressed == []
+
+
+def test_a_layout_that_moves_without_a_change_is_told_too() -> None:
+    guest = Guest(RUSSIAN.code, US.code)  # chosen before the typing began
+    typed = strokes(guest, "д", guest.sleep)
+    next(typed)
+    guest.codes.reverse()
+    with pytest.raises(NotTypedError, match="went from Russian to English"):
         next(typed)
 
 

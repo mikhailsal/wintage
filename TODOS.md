@@ -116,7 +116,7 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
-### Combinations that Windows loses
+### Keys that Windows loses
 
 **What:** Find out why Windows 98 now and then does nothing on Ctrl+Esc or Alt+Shift, and press so that it does.
 
@@ -124,7 +124,7 @@ P4 someday.
 
 **Context:** `Vm._press` in `src/wintage/vm.py` holds the keys until the BIOS flags at 0x417 show them, and 0.6 s more; that is not enough. Measured 2026-12-23 with eight machines at once: Ctrl+Esc 2 s after the ready point `desktop` lost 8 times of 16, on `main` and with the typing of Russian text alike. With three machines Alt+Shift in a Notepad that had just opened was lost 3 times of 20 (`typist.py` presses it again). In DOS none of about 70 was lost. The integration tests open the Start menu with `tests/integration/startmenu.py`, which presses once more: take that out when this is solved, or it hides the loss.
 
-The owner's guess (2026-12-23): only combinations are lost, not single keys. Nobody has looked yet; the numbers above are all of combinations. To find out, count under the same load, right after a ready point and in a window that has just opened: single keys (a letter, F10, the Windows key alone) against combinations; keys of a combination sent in one QMP command against one by one with a pause; and for each loss write down what the guest saw: the flags at 0x417 over time, the keyboard state that Windows keeps, the active window before and after.
+The owner's guess (2026-12-23): mostly combinations are lost. Not only they: in one run of `ie-open` with eight machines at once two characters next to each other went missing, and `http://10.0.2.2:42875/` came out as `http://10.0.2.42875/` in the Open window of Internet Explorer, which completes addresses while one types. The numbers above are all of combinations. To find out, count under the same load, right after a ready point and in a window that has just opened: single keys (a letter, F10, the Windows key alone) against combinations; keys of a combination sent in one QMP command against one by one with a pause; and for each loss write down what the guest saw: the flags at 0x417 over time, the keyboard state that Windows keeps, the active window before and after.
 
 **Effort:** M
 **Priority:** P2
