@@ -210,8 +210,9 @@ class Vm:
     def type_text(self, text: str, sleep: Sleep | None = None) -> None:
         """Type Latin and Russian text, one character at a time.
 
-        The keyboard layout is changed where a letter needs it, and stays so; a NotTypedError tells
-        that it cannot be (see :mod:`wintage.typist`).
+        The keyboard layout is changed where a letter needs it. In Windows it stays so; in DOS it
+        goes back to Latin before each Enter and at the end. A NotTypedError tells that it cannot
+        be changed (see :mod:`wintage.typist`).
         """
         sleep = sleep or time.sleep
         check_text(text)  # all of it, or nothing
