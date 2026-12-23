@@ -135,12 +135,13 @@ class Guest98:
         self.write(TABLE + selector, struct.pack("<II", low, high))
         self.write(start, bytes(size))
 
-    def queue(self, active: int = 0, focus: int = 0) -> int:
+    def queue(self, active: int = 0, focus: int = 0, layout: int = 0) -> int:
         """Make the queue of a thread; return its selector."""
         self._queues += 1
         selector, data = 0x1000 + self._queues * 8, 0x8000 + self._queues * 0x40
         self.segment(selector, 0x80700000 + self._queues * 0x100, 0x80)
         self.write(0x80700000 + self._queues * 0x100 + 0x10, struct.pack("<H", data))
+        self.write(0x80700000 + self._queues * 0x100 + 0x58, struct.pack("<I", layout))
         self.write(HEAP + data + 0x1C, struct.pack("<2I", focus, active))
         return selector | 7
 

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 
 import pytest
 
 from wintage import playing, vm
 from wintage.acting import Outcome, Step
+from wintage.machine import parse_machine
 from wintage.playing import RecipeFailedError, play
 from wintage.png import RgbImage, decode_png
 from wintage.qemu import MachinePaths
@@ -61,6 +63,16 @@ def test_wrong_parameters_touch_nothing(done: list[str]) -> None:
     with pytest.raises(ParameterError):
         play(cast("Vm", None), RECIPE, {})
     assert done == []
+
+
+def test_a_recipe_with_a_letter_the_machine_never_types_is_not_begun() -> None:
+    definition = parse_machine("m", {"qemu": {"memory_mb": 16}})
+    machine = SimpleNamespace(machine=definition, frame=lambda: FRAME)  # it cannot press a key
+    recipe = Recipe("r", "a", ("x",), (Step(keys=("ret",)), Step("{x}")))
+    played = play(cast("Vm", machine), recipe, {"x": "ж"})
+    assert not played.ok
+    assert played.end.startswith("RECIPE FAILED: r, step 2 of 2 (type 'ж'): NOT TYPED: 'ж': ")
+    assert played.outcome.frame == FRAME
 
 
 def test_a_test_gets_the_step_the_screen_and_a_picture(

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from letters import PAPER, WHITE, Canvas, make_font
 
+from wintage.front import Front, Layer
 from wintage.highlight import Highlight, highlighted, in_text, in_windows, is_highlighted
 from wintage.image import Region
 from wintage.png import RgbImage
 from wintage.reading import Reader
 from wintage.screentext import ScreenText, TextLine
 from wintage.textscreen import TextScreen, VideoState
-from wintage.win9x import Front, Layer
 
 FONT = make_font()
 WIDTH = 20

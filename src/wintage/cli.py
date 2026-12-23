@@ -4,12 +4,12 @@ wintage machines
 wintage up win98se --boot-once d     # first boot from the CD, later boots from the disk
 wintage text win98se                 # the text on the screen (video memory, or by the fonts)
 wintage find win98se "OK"            # where to click: x,y and the line
-wintage front win98se                # the active window, the focus, the highlighted line
+wintage front win98se                # the active window, focus, layout, highlighted line
 wintage fonts win98se                # once: copy the fonts that graphics modes are read with
 wintage shot win98se screen.png [--region x,y,w,h]
 wintage key win98se ret              # or ctrl-alt-delete, alt-f4, ...
 wintage key win98se ret --change --stable 1 --shot s.png   # act, wait, look: one call
-wintage type win98se "fdisk"
+wintage type win98se "fdisk"         # Russian text too: the layout is changed as needed
 wintage wait win98se "Setup" --timeout 100                 # any screen
 wintage wait win98se --image ok-button.png                 # any screen
 wintage wait win98se --stable 3                            # nothing moves for 3 s
@@ -171,7 +171,7 @@ def cmd_key(workspace: Workspace, args: argparse.Namespace) -> int:
 
 
 def cmd_type(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Type text (US layout); then wait if asked."""
+    """Type text, Latin or Russian; then wait if asked."""
     return _do(workspace, args, Step(args.text, wait=spec_from_args(args)))
 
 
@@ -188,7 +188,7 @@ def cmd_click(workspace: Workspace, args: argparse.Namespace) -> int:
 
 
 def cmd_wait(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Wait for text, a picture, a change or stillness on the screen."""
+    """Wait for text, a window, a highlighted line, a picture, a change or stillness."""
     spec = spec_from_args(args)
     if spec is None:
         print(
@@ -281,7 +281,7 @@ def _add_input_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]
     key.add_argument("combos", nargs="+")
     add_wait_options(key, after_action=True)
     key.set_defaults(handler=cmd_key)
-    typing = sub.add_parser("type", help="type text (US layout)")
+    typing = sub.add_parser("type", help="type Latin or Russian text")
     typing.add_argument("machine")
     typing.add_argument("text")
     add_wait_options(typing, after_action=True)
@@ -294,7 +294,7 @@ def _add_input_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]
     click.add_argument("--double", action="store_true", help="twice")
     add_wait_options(click, after_action=True)
     click.set_defaults(handler=cmd_click)
-    wait = sub.add_parser("wait", help="wait for text, a picture, a change or stillness")
+    wait = sub.add_parser("wait", help="wait for text, a window, a picture, a change, ...")
     wait.add_argument("machine")
     add_wait_options(wait, after_action=False)
     wait.set_defaults(handler=cmd_wait)

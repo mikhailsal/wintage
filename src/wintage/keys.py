@@ -1,9 +1,9 @@
-"""Keyboard input as QEMU key codes ("qcodes"), for a guest with the US layout.
+"""Keyboard input as QEMU key codes ("qcodes").
 
 A key combination is written with dashes: ``ret``, ``esc``, ``ctrl-alt-delete``,
 ``alt-f4``, ``shift-tab``. Names are QEMU's qcodes; a few friendlier aliases are accepted.
-Typing text maps each character to the keys a US keyboard needs for it. Other layouts
-(the Russian one, for example) need the guest switched first and are not mapped here.
+A Russian letter stands for the key that has it: ``alt-ф`` is ``alt-a``, pressed in the Russian
+layout. Which keys type a character is here for both layouts; :mod:`wintage.typist` chooses one.
 """
 
 from __future__ import annotations
@@ -64,6 +64,36 @@ _SHIFTED = {
     "?": "slash",
 }
 
+_RUSSIAN = {
+    **dict(zip("йцукенгшщзфывапролдячсмить", "qwertyuiopasdfghjklzxcvbnm", strict=True)),
+    **{letter: _PLAIN[char] for letter, char in zip("ёхъжэбю", "`[];',.", strict=True)},
+}
+_SAME = dict(zip("0123456789", "0123456789", strict=True)) | {
+    char: _PLAIN[char] for char in " \n\t-=\\"
+}
+_RUSSIAN_SHIFTED = {
+    **{char.upper(): key for char, key in _RUSSIAN.items()},
+    **dict(zip('!"№;%:?*()', "1234567890", strict=True)),
+    "_": "minus",
+    "+": "equal",
+    "/": "backslash",
+    ",": "slash",
+}
+
+
+def _table(plain: dict[str, str], shifted: dict[str, str]) -> dict[str, tuple[str, ...]]:
+    """Return the keys of every character of a layout."""
+    keys: dict[str, tuple[str, ...]] = {char: (key,) for char, key in plain.items()}
+    return keys | {char: ("shift", key) for char, key in shifted.items()}
+
+
+_LATIN = "abcdefghijklmnopqrstuvwxyz"
+US_KEYS = _table(
+    _PLAIN | _SAME | {char: char for char in _LATIN},
+    _SHIFTED | {char.upper(): char for char in _LATIN},
+)
+RUSSIAN_KEYS = _table(_SAME | _RUSSIAN | {".": "slash"}, _RUSSIAN_SHIFTED)
+
 # QEMU's names (QKeyCode) for the keys of a PC keyboard.
 KEYS = frozenset(
     [
@@ -95,7 +125,7 @@ def parse_combo(combo: str) -> tuple[str, ...]:
     names = [part.strip().lower() for part in combo.split("-")]
     if not combo or any(not name for name in names):
         raise ValueError(f"bad key combination: {combo!r}")
-    keys = tuple(ALIASES.get(name, name) for name in names)
+    keys = tuple(_RUSSIAN.get(name) or ALIASES.get(name, name) for name in names)
     if unknown := [key for key in keys if key not in KEYS]:
         raise ValueError(
             f"no key {unknown[0]!r} in {combo!r}; there are: {', '.join(sorted(KEYS))}"
@@ -103,19 +133,9 @@ def parse_combo(combo: str) -> tuple[str, ...]:
     return keys
 
 
-def keys_for_char(char: str) -> tuple[str, ...]:
-    """Return the qcodes that type one character on a US keyboard."""
-    if len(char) != 1:
-        raise ValueError(f"one character expected, got {char!r}")
-    if char.isascii() and (char.islower() or char.isdigit()):
-        return (char,)
-    if char.isascii() and char.isupper():
-        return ("shift", char.lower())
-    if char in _PLAIN:
-        return (_PLAIN[char],)
-    if char in _SHIFTED:
-        return ("shift", _SHIFTED[char])
-    raise ValueError(f"no key on a US keyboard types {char!r}")
+def russian_letter(combo: str) -> bool:
+    """Tell whether a key is named by a Russian letter in a combination."""
+    return any(part.strip().lower() in _RUSSIAN for part in combo.split("-"))
 
 
 def key_events(keys: tuple[str, ...], *, down: bool) -> dict[str, object]:

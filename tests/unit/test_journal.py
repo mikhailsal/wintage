@@ -15,6 +15,7 @@ from wintage.png import RgbImage
 from wintage.qemu import MachinePaths
 from wintage.qmp import QmpClosedError
 from wintage.textscreen import TextScreen, VideoState
+from wintage.typist import NotTypedError
 from wintage.vm import Vm
 from wintage.waiting import FailureSeenError, MachineStateError, WaitSpec, WaitTimeoutError
 
@@ -231,6 +232,16 @@ def test_the_text_on_which_a_failure_was_seen_is_kept(paths: MachinePaths) -> No
     with pytest.raises(FailureSeenError), recording(cast("Vm", screens), {}):
         raise error
     assert [entry.after for entry in read_journal(paths)] == [Shown(text="Error 5")] * 2
+
+
+def test_a_text_that_could_not_be_typed_is_written_down_as_that(paths: MachinePaths) -> None:
+    did = step_fields(Step("да"))
+    error = NotTypedError("'д': no Russian layout")
+    with pytest.raises(NotTypedError), recording(cast("Vm", Screens(paths)), did):
+        raise error
+    (entry,) = read_journal(paths)
+    assert (entry.did, entry.ok) == ({"type": "да"}, False)
+    assert entry.message == "NOT TYPED: 'д': no Russian layout"
 
 
 def test_nothing_is_written_to_a_new_run_of_the_same_name(paths: MachinePaths) -> None:

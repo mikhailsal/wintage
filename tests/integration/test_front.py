@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
+from startmenu import open_start
 
 from wintage.cli_text import print_front
 from wintage.throwaway import ready_names
@@ -16,9 +17,9 @@ from wintage.waiting import WaitSpec, WaitTimeoutError
 from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
+    from wintage.front import Window
     from wintage.pytest_plugin import StartRun
     from wintage.vm import Vm
-    from wintage.win9x import Window
 
 pytest_plugins = ["wintage.pytest_plugin"]
 pytestmark = pytest.mark.integration
@@ -48,8 +49,7 @@ def test_windows_tells_what_is_in_front(
     assert named(vm.front().active) == ("Progman", "Program Manager")
     assert highlighted(vm, capsys) == []
 
-    vm.press("ctrl-esc")
-    vm.wait_for_text("Завершение работы")
+    open_start(vm)
     vm.press("up")
     vm.wait(WaitSpec(highlighted="^Завершение работы"))
     assert highlighted(vm, capsys) == ["Завершение работы..."]

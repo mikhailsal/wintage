@@ -10,6 +10,7 @@ import pytest
 
 from wintage import matching
 from wintage.fontfiles import FontsMissingError
+from wintage.front import Front, Layer, Window
 from wintage.health import Probe, parse_registers
 from wintage.image import Region
 from wintage.png import RgbImage
@@ -23,7 +24,7 @@ from wintage.waiting import (
     WaitTimeoutError,
     wait,
 )
-from wintage.win9x import Front, Layer, Window, WindowsUnreadError
+from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
     from collections.abc import Callable

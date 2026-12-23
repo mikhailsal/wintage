@@ -21,6 +21,7 @@ from wintage.png import RgbImage, decode_png, encode_png
 from wintage.pointer import NOT_CLICKED, NotClickedError
 from wintage.qmp import QmpError
 from wintage.textscreen import TextScreen
+from wintage.typist import NOT_TYPED, NotTypedError
 from wintage.waiting import FailureSeenError, UnwatchedError, WaitSpec, WaitTimeoutError
 
 if TYPE_CHECKING:
@@ -130,8 +131,9 @@ def recording(vm: Vm, did: Fields) -> Iterator[Result]:
         if isinstance(error, FailureSeenError):
             result.screen = error.screen
         raise
-    except NotClickedError as error:
-        result.message = f"{NOT_CLICKED}: {error}"
+    except (NotClickedError, NotTypedError) as error:
+        begins = NOT_CLICKED if isinstance(error, NotClickedError) else NOT_TYPED
+        result.message = f"{begins}: {error}"
         raise
     except BaseException as error:
         alive = False  # or its answer to another question may be on its way

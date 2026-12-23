@@ -21,10 +21,10 @@ from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
     from wintage.acting import Outcome
+    from wintage.front import Front
     from wintage.png import RgbImage
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen
-    from wintage.win9x import Front
 
 
 def string(arguments: JsonObject, name: str) -> str | None:

@@ -8,12 +8,13 @@ from typing import TYPE_CHECKING
 
 from wintage.acting import Outcome, perform
 from wintage.fontfiles import FontsMissingError
+from wintage.typist import NotTypedError, check_machine
 from wintage.waiting import MachineStateError, telling_loss
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from wintage.acting import Sleep
+    from wintage.acting import Sleep, Step
     from wintage.recipe import Recipe
     from wintage.vm import Vm
 
@@ -50,6 +51,8 @@ def play(
 ) -> Played:
     """Do the steps of a recipe. ``tell`` gets each line at once, ``sleep`` may raise to end it."""
     steps = recipe.fill(values)
+    numbered = list(enumerate(steps, 1))
+    refused = [(number, step) for number, step in numbered if not _possible(vm, step)]
     lines: list[str] = []
 
     def say(line: str) -> None:
@@ -57,7 +60,7 @@ def play(
         tell(line)
 
     outcome = Outcome(ok=True, message="", frame=None)
-    for number, step in enumerate(steps, 1):
+    for number, step in refused[:1] or numbered:  # one that is refused fails before any other
         outcome = perform(vm, step, sleep)
         if not outcome.ok:
             where = f"step {number} of {len(steps)} ({step.describe()})"
@@ -66,6 +69,14 @@ def play(
         say(f"{number}/{len(steps)} {step.describe()}: {outcome.message}")
     say(f"played {recipe.name}")
     return Played(ok=True, lines=tuple(lines), outcome=outcome)
+
+
+def _possible(vm: Vm, step: Step) -> bool:
+    try:
+        check_machine(vm, step.text, step.keys)
+    except NotTypedError:
+        return False
+    return True
 
 
 def words_on_screen(vm: Vm, outcome: Outcome) -> str:

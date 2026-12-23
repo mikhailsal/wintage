@@ -55,11 +55,11 @@ timeout = 90
 | `click` | a regular expression: click on the text it matches on the screen, before the rest |
 | `click_at` | `"x,y"`: or click at this place, in pixels |
 | `button`, `double` | `"right"` for the right button; `true` for a double click |
-| `type` | text to type (US layout; `\n` is Enter) |
-| `keys` | combinations to press after the text, one after another |
+| `type` | text to type, Latin or Russian; `\n` is Enter. The keyboard layout is changed as the letters need it |
+| `keys` | combinations to press after the text, one after another; `alt-ф` is the hot key of a Russian menu |
 | `until_text` | a regular expression that must show |
 | `until_window` | a regular expression that must match the title of the active window (Windows 95 and 98) |
-| `until_highlighted` | a regular expression that must match a highlighted line of a menu or a list |
+| `until_highlighted` | a regular expression that must match a highlighted line of a menu or a list; in a graphics mode only the active window and its menus are looked at |
 | `until_image` | a PNG next to the recipe that must show exactly (never one of Windows in git) |
 | `until_change` | `true`: the screen must change |
 | `stable` | seconds without a change; alone, or after what is above |

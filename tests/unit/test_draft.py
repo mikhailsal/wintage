@@ -18,6 +18,7 @@ from wintage.journal import Entry, Shown
 from wintage.png import RgbImage, encode_png
 from wintage.qemu import MachinePaths
 from wintage.recipe import parse_recipe
+from wintage.typist import NOTHING_DONE
 
 if TYPE_CHECKING:
     from wintage.machine import Machine
@@ -215,6 +216,15 @@ def test_a_played_recipe_is_a_remark() -> None:
     text, steps = draft(entry(played), entry({"until_text": "x"}))
     assert "# Here ie-open url=a b was played" in text
     assert steps == [{"until_text": "x"}]
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_input_that_was_refused_whole_is_no_step(*, whole: bool) -> None:
+    did: dict[str, object] = {"type": "dir", "keys": ["alt-ф"]}
+    message = "NOT TYPED: 'alt-ф': no layout" + NOTHING_DONE * whole
+    _text, steps = draft(entry(did, failed=message), entry({"until_text": "x"}))
+    assert len(steps) == 1  # the look after an input becomes its wait
+    assert ("type" in steps[0]) is not whole
 
 
 @pytest.mark.parametrize("entries", [[], [entry({})], [entry({"play": "ie-open", "params": {}})]])

@@ -17,6 +17,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unit"))
 from letters import fnt, fon
+from startmenu import open_start
 
 from wintage.fontfiles import fetch_fonts
 from wintage.machine import Disk, load_machine
@@ -97,9 +98,7 @@ def test_a_windows_98_menu_is_found_by_its_words(wintage_run: StartRun) -> None:
         pytest.skip("needs win98se with a ready point `desktop` and its fonts")
     vm = wintage_run("win98se", ready="desktop")
     vm.wait(WaitSpec(stable=2))  # Windows can lose a key pressed right after a ready point
-    vm.press("ctrl-esc")
-    # The last item: Windows draws a menu from the top down, and a look may come half-way.
-    screen = vm.wait_for_text("Завершение работы", timeout=60)
+    screen = open_start(vm)
     assert isinstance(screen, ScreenText)
     assert screen.contains(r"Выполнить\.\.\.")
     (item,) = screen.find("Завершение работы")

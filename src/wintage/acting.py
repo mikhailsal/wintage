@@ -13,10 +13,19 @@ from typing import TYPE_CHECKING
 from wintage.clicking import Click, aim
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, diff_box
-from wintage.keys import keys_for_char, parse_combo
+from wintage.keys import parse_combo
+from wintage.layouts import check_text
 from wintage.matching import SlowPatternError
 from wintage.pointer import NOT_CLICKED, NotClickedError
 from wintage.qmp import QmpError
+from wintage.typist import (
+    NOT_TYPED,
+    NOTHING_DONE,
+    HalfTypedError,
+    NotTypedError,
+    check_machine,
+    choose_layout,
+)
 from wintage.waiting import (
     FailureSeenError,
     MachineStateError,
@@ -38,6 +47,7 @@ if TYPE_CHECKING:
 REACT_S = 5.0  # a menu of Windows 98 on a busy host opens 1-5 s after its key
 SETTLE_S = 1.0  # the Start button goes down 0.5-1 s before its menu is there
 SETTLE_LIMIT_S = 5.0
+SIGN_S = 2.0  # the sign of the layout on the taskbar changes at once; it counts after a second
 
 
 @dataclass(frozen=True)
@@ -61,8 +71,7 @@ class Step:
 
     def __post_init__(self) -> None:
         """Refuse a key nobody has before the first one is pressed."""
-        for char in self.text:
-            keys_for_char(char)
+        check_text(self.text)
         for combo in self.keys:
             parse_combo(combo)
 
@@ -106,6 +115,8 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
         ok, message, frame = False, f"SCREEN NOT READ: {error}", error.frame
     except NotClickedError as error:
         ok, message, frame = False, f"{NOT_CLICKED}: {error}", None
+    except NotTypedError as error:
+        ok, message, frame = False, f"{NOT_TYPED}: {error}", None
     except SlowPatternError as error:
         ok, message, frame = False, f"BAD PATTERN: {error}", None
     except MachineStateError as error:
@@ -124,18 +135,45 @@ def give_input(
     """Click, type and press.
 
     Return the step with the failures its wait must know as old ones, and the screen a change
-    counts from. The pointer shows on the screen: its way to a click is no change.
+    counts from. The pointer shows on the screen: its way to a click is no change. Nor is the sign
+    of the keyboard layout on the taskbar. A NotTypedError tells if there was no input at all.
     """
+    done: list[str] = []
+    try:
+        return _give(vm, step, before, sleep, done)
+    except NotTypedError as error:
+        if done or isinstance(error, HalfTypedError):
+            raise
+        raise NotTypedError(f"{error}{NOTHING_DONE}") from error
+
+
+def _give(
+    vm: Vm, step: Step, before: RgbImage | None, sleep: Sleep, done: list[str]
+) -> tuple[Step, RgbImage | None]:
+    check_machine(vm, step.text, step.keys)
     if step.click:
         before = aim(vm, step.click, before or vm.frame(), sleep)
         vm.press_button(step.click.button, double=step.click.double, sleep=sleep)
+        done.append("click")
     if step.wait and before and step.acts:  # not before the click: reading takes a while
         step = replace(step, wait=_knowing_old_failure(vm, step.wait, before))
+    if before and not step.click and (_only_stable(step.wait) or (step.wait and step.wait.change)):
+        before = _with_layout(vm, step, before, sleep)
     if step.text:
         vm.type_text(step.text, sleep)
+        done.append("text")
     for combo in step.keys:
         vm.press(combo, sleep)
+        done.append(combo)
     return step, before
+
+
+def _with_layout(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> RgbImage:
+    """Choose the layout that the input begins with; return the screen with the sign of it."""
+    if not choose_layout(vm, step.text, step.keys, sleep):
+        return before
+    _reaction(vm, before, WaitSpec(change=True, timeout=SIGN_S), sleep)
+    return vm.frame()
 
 
 def _knowing_old_failure(vm: Vm, spec: WaitSpec, before: RgbImage) -> WaitSpec:

@@ -15,6 +15,7 @@ import pytest
 from wintage import mcp_tools
 from wintage.acting import Outcome
 from wintage.fontfiles import FontsMissingError
+from wintage.front import Front, Layer, Window
 from wintage.health import Probe, Registers
 from wintage.image import Region
 from wintage.mcp_server import Cancel, JsonObject
@@ -27,7 +28,7 @@ from wintage.screentext import ScreenText, TextLine
 from wintage.targets import UsageError
 from wintage.textscreen import TextScreen, VideoState
 from wintage.waiting import WaitSpec
-from wintage.win9x import Front, Layer, Window, WindowsUnreadError
+from wintage.win9x import WindowsUnreadError
 from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:

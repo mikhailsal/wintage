@@ -6,6 +6,30 @@ P4 someday.
 
 ## Machines
 
+### True Color on `win98se`
+
+**What:** Set the display of `win98se` to "True Color (24 бита)" at 800x600 and make its ready points anew.
+
+**Why:** Sites are looked at in 16 bits now. Pictures are right, but each colour is rounded: in a screenshot white is `f8f8f8` and `c0c0c0` is `b8b8b8`, up to 15 off per channel. A test that compares colours of a page with those in its CSS has to allow for that.
+
+**Context:** Checked 2026-12-23 with a gradient and a transparent GIF in Internet Explorer: `screen.colorDepth` is 16, no palette of 256 colours. The driver offers 24 bits at 800x600; Windows wants a restart for it, which was not done, so whether the mode works in QEMU is not known. Try it on a throwaway run first (speed, `text` and the highlighted line, whose colours change too). It changes the base machine: only when the owner says so. Pictures cut for `--image` must be cut again.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** the owner's word
+
+### Dark icons next to the Start button
+
+**What:** Find out why the Quick Launch icons are too dark in the ready points, and make the points without it.
+
+**Why:** It looks like a palette of 256 colours and makes one doubt the colours of everything else. If the fault is in the emulated video card, it may show in other programs too.
+
+**Context:** Each of the 256 pixels of the Internet Explorer icon there equals the right colour (the same icon in the Programs menu) AND `b8b8b8`, the grey of the taskbar: the icon was laid over the grey, not over an area cleared for it. Once the mouse has been over the icon, Windows draws it anew, right in all 256 pixels, and it stays so. Not known: whether the driver, QEMU's Cirrus or Windows itself does it. To try: "Аппаратное ускорение" (Display, Advanced, Performance) at none, then a restart; another QEMU. Pictures on web pages, transparent ones too, were right.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
 ### Unattended Windows 98 install
 
 **What:** `wintage build win98se`: rebuild the installed disk from the CD with no human (msbatch.inf answers, the product key from `local.toml`, `wait`/`key` steps for what msbatch cannot answer).
@@ -50,7 +74,7 @@ P4 someday.
 
 **Why:** `up` holds the shared lock and waits for QEMU's one monitor connection; `ready` in that moment holds the connection and waits for the lock. After a timeout `up` fails and the run is deleted, so nothing is lost but the start.
 
-**Context:** `cmd_ready` in `src/wintage/cli_runs.py` connects before `save_ready` takes the lock. The connection should be opened under the lock. It needs two commands on one run within the 1-3 s of its start. Found by the Codex review of PR #3.
+**Context:** `cmd_ready` in `src/wintage/cli.py` connects before `save_ready` takes the lock. The connection should be opened under the lock. It needs two commands on one run within the 1-3 s of its start. Found by the Codex review of PR #3.
 
 **Effort:** S
 **Priority:** P4
@@ -116,16 +140,42 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
-### Typing Russian text
+### Keys that Windows loses
 
-**What:** `type` for Cyrillic characters (the guest's Russian layout and its switch key).
+**What:** Find out why Windows 98 now and then does nothing on Ctrl+Esc or Alt+Shift, and press so that it does.
 
-**Why:** Russian software and sites need Russian input.
+**Why:** A step or a recipe then waits in vain; the answer is only "nothing changed" or a timeout.
 
-**Context:** `keys.py` maps US characters only. Add a layout table for the ЙЦУКЕН layout and the guest's switch combination (Ctrl+Shift or Alt+Shift). Seen 2026-12-21: the graphical part of the Russian Windows 98 setup has only the Russian layout and no switch key, so Latin letters cannot be typed there at all (the US key W gives Ц); a lone Alt press moves the focus to the window menu and eats the next keys.
+**Context:** `Vm._press` in `src/wintage/vm.py` holds the keys until the BIOS flags at 0x417 show them, and 0.6 s more; that is not enough. Measured 2026-12-23 with eight machines at once: Ctrl+Esc 2 s after the ready point `desktop` lost 8 times of 16, on `main` and with the typing of Russian text alike. With three machines Alt+Shift in a Notepad that had just opened was lost 3 times of 20 (`typist.py` presses it again). In DOS none of about 70 was lost. The integration tests open the Start menu with `tests/integration/startmenu.py`, which presses once more: take that out when this is solved, or it hides the loss.
+
+The owner's guess (2026-12-23): mostly combinations are lost. Not only they: in one run of `ie-open` with eight machines at once two characters next to each other went missing, and `http://10.0.2.2:42875/` came out as `http://10.0.2.42875/` in the Open window of Internet Explorer, which completes addresses while one types. The numbers above are all of combinations. To find out, count under the same load, right after a ready point and in a window that has just opened: single keys (a letter, F10, the Windows key alone) against combinations; keys of a combination sent in one QMP command against one by one with a pause; and for each loss write down what the guest saw: the flags at 0x417 over time, the keyboard state that Windows keeps, the active window before and after.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** None
+
+### Caps Lock and the layout left on in DOS
+
+**What:** Look at Caps Lock before typing; in DOS, find out which layout is on.
+
+**Why:** With Caps Lock on, all letters come out in the wrong case. In DOS typing begins as if the Latin layout were on; when keys pressed by hand left the Russian one on, Latin text comes out in Russian letters.
+
+**Context:** `src/wintage/typist.py`. The BIOS keeps Caps Lock in bit 6 of 0x417 (not checked in Windows 98). In DOS a Latin text could begin with the combination of the Latin layout, but then every text would have an extra one, and programs may see it. Not seen in practice.
 
 **Effort:** S
-**Priority:** P3
+**Priority:** P4
+**Depends on:** None
+
+### "Nothing was typed or pressed" after a try to change the layout
+
+**What:** When the layout cannot be changed, say that its key combinations were pressed.
+
+**Why:** `type "ж"` in a Windows with the English layout only ends with "nothing was typed or pressed", though Alt+Shift and Ctrl+Shift were pressed to find the Russian one. Nothing of the step reached the guest, so `draft` is right to leave it out; only the words are wrong.
+
+**Context:** `NOTHING_DONE` in `src/wintage/typist.py`, added by `give_input` in `src/wintage/acting.py`; `draft.py` looks for the same words. "no text or key of the step reached the guest" would be true. Found by the last review of PR #11.
+
+**Effort:** XS
+**Priority:** P4
 **Depends on:** None
 
 ### Boot device of a running machine
@@ -252,7 +302,7 @@ P4 someday.
 
 **Why:** When the write fails (a full disk), the unfinished file is deleted after a check that it is still the same file. Another program that replaces it between the check and the deletion, within microseconds, loses its file.
 
-**Context:** `_save` in `src/wintage/mcp_tools.py`. Found by the last review of PR #5; the owner decided on 2026-12-22 to ship with it written down. A hard link (`os.link`) gives the name without overwriting, but FAT disks have none.
+**Context:** `_save` in `src/wintage/mcp_view.py`. Found by the last review of PR #5; the owner decided on 2026-12-22 to ship with it written down. A hard link (`os.link`) gives the name without overwriting, but FAT disks have none.
 
 **Effort:** S
 **Priority:** P4
@@ -461,6 +511,14 @@ P4 someday.
 **Depends on:** None
 
 ## Completed
+
+### Typing Russian text
+
+**What:** `type` for Cyrillic characters (the guest's Russian layout and its switch key), and `key alt-ф`.
+
+**Why:** Russian software and sites need Russian input.
+
+**Completed:** 2026-12-23 (`layouts.py`, `typist.py`). The layout is read from the memory of Windows and changed where a letter needs it, so Latin text comes out right in a window with the Russian layout too. Not in the graphical part of the Windows setup: it has only the Russian layout and nothing to read it from.
 
 ### Wait for a window or a highlighted line
 
