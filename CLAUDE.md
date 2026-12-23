@@ -18,7 +18,7 @@ interface.
   `health.py` (hang check),
   `pointer.py` (the mouse to a pixel), `clicking.py` (what to click),
   `win9x.py` (the active window and the focus, out of Windows' memory), `front.py` (what it
-  tells), `pagetables.py`,
+  tells), `pagetables.py`, `dosmemory.py` (programs that DOS keeps in memory),
   `highlight.py` (the chosen line of a menu or a list),
   `targets.py` (`name@run`, start, stop), `acting.py` (click, type, press, wait, look), `tables.py`
   (checked TOML tables), `recipe.py` (format), `playing.py`, `journal.py` (what was done with a
@@ -131,13 +131,17 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `button`, `double`)
 Typing (`type`; `key` for combinations):
 - The keyboard layout is changed where a letter needs it and stays so, as a person would leave it. A
   text that cannot be typed is told (exit 1; `act` says `NOT TYPED`).
-- `key alt-ф` opens a menu with a Russian hot key, in the Russian layout. With a menu open the layout
-  is not changed: that would close it. A Latin letter in a combination is only a key of the keyboard.
-- Text goes to the window that has the focus: after an Enter that opens another one, wait for it.
+- `key alt-ф` opens a menu with a Russian hot key, in the Russian layout. With a menu open, the Start
+  menu too, the layout is not changed: that would close it (`NOT TYPED`). A Latin letter in a
+  combination is only a key of the keyboard.
+- Text goes to the window that has the focus: after an Enter or a click that brings another one, wait
+  for it before you type (in `act`: a step of its own). If another one comes up while the layout is
+  being changed, the rest is `NOT TYPED`, and the message says how much was typed before it.
 - Windows loses a combination now and then, just after a ready point or in a window that has just
   opened: if nothing changed, press it again. (`type` does so itself with those of the layout.)
 - Not known: Caps Lock, and Russian left on in DOS by keys pressed by hand.
 - In Windows setup and while Windows boots the layout cannot be read: Latin only, as on a US keyboard.
+  So it is in a text mode without `keyb ru` in the memory (a boot menu, a DOS from another disk).
 Waiting (`wait`, and `click`/`key`/`type` with the same options):
 - Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys),
   `--stable S` (nothing moves for S seconds: a dialog has finished drawing), `--image PNG`

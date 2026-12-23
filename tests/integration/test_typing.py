@@ -10,6 +10,7 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
+from startmenu import open_start
 
 from wintage.layouts import RUSSIAN, US
 from wintage.throwaway import ready_names
@@ -51,6 +52,13 @@ def test_text_comes_out_as_given_in_windows_and_in_dos(wintage_run: StartRun) ->
     vm.press("esc")
     vm.wait(WaitSpec(stable=1))
 
+    open_start(vm)
+    with pytest.raises(NotTypedError, match="would close the open menu"):
+        vm.type_text("в")
+    assert vm.front().menu
+    vm.press("esc")
+    vm.wait(WaitSpec(stable=1))
+
     vm.press("meta_l-r")  # another program, with a layout of its own
     vm.wait(WaitSpec(window="^Запуск программы$", stable=1))
     assert vm.front().layout == US.code
@@ -61,3 +69,6 @@ def test_text_comes_out_as_given_in_windows_and_in_dos(wintage_run: StartRun) ->
     vm.wait(WaitSpec(text="(?m)>rem Мир, World №5$"))
     vm.type_text("echo Ёж dir/w\n")
     vm.wait(WaitSpec(text="(?m)^Ёж dir/w$"))
+    vm.type_text("rem Ж")
+    vm.type_text("x\n")  # Latin again, though DOS does not tell its layout
+    vm.wait(WaitSpec(text="(?m)>rem Жx$"))

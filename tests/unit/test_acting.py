@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from wintage.acting import Outcome, Step, perform
+from wintage.clicking import Click
 from wintage.fontfiles import FontsMissingError
+from wintage.front import Front
 from wintage.image import Region
+from wintage.layouts import RUSSIAN, US
+from wintage.machine import parse_machine
 from wintage.matching import SlowPatternError
 from wintage.png import RgbImage
 from wintage.qmp import QmpClosedError
@@ -22,6 +27,7 @@ from wintage.waiting import (
     WaitSpec,
     WaitTimeoutError,
 )
+from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -46,9 +52,17 @@ class FakeVm:
         self.after = after
         self.did: list[str] = []
         self.waits: list[tuple[WaitSpec, RgbImage | None]] = []
+        self.machine = parse_machine("m", {"qemu": {"memory_mb": 16}})
+        self.layouts: list[int] = []  # of its Windows, the one that is on first
+        self.sign = BLACK  # the screen with the sign of the other layout
+
+    def front(self) -> Front:
+        if not self.layouts:
+            raise WindowsUnreadError("no Windows")
+        return Front(None, None, layout=self.layouts[0])
 
     def frame(self) -> RgbImage:
-        frame = self.after if self.did or self.waits else self.before
+        frame = self.after if self.did or (self.waits and not self.layouts) else self.before
         if isinstance(frame, Exception):
             raise frame
         return frame
@@ -61,6 +75,10 @@ class FakeVm:
 
     def press(self, combo: str, sleep: Callable[[float], None]) -> None:
         sleep(0)
+        if combo == "alt-shift":
+            self.layouts.reverse()
+            self.before = self.sign
+            return
         self.did.append(combo)
         if combo == "pull-the-plug":
             raise QmpClosedError("gone")
@@ -200,9 +218,33 @@ def test_a_text_that_cannot_be_typed_is_told_and_nothing_follows() -> None:
             raise NotTypedError(f"{text[0]!r}: no Russian layout")
 
     vm = LatinVm()
+    vm.machine = dataclasses.replace(vm.machine, codepage="cp866")
     outcome = act(vm, Step("да", ("ret",), wait=WaitSpec(text="x")))
     assert not outcome.ok
     assert outcome.message == "NOT TYPED: 'д': no Russian layout"
+    assert (vm.did, vm.waits) == ([], [])
+
+
+# Value: protects=the sign of the layout on the taskbar is not taken for the reaction to an input
+# Value: fails_when=a change counts from the screen before the change of the layout
+# Value: why_new=found by two reviewers with a fake; seam=none; no_claim=a real taskbar
+@pytest.mark.parametrize("spec", [WaitSpec(change=True), WaitSpec(stable=1), None])
+@pytest.mark.parametrize(("text", "keys"), [("да", ()), ("", ("alt-ф",))])
+def test_the_sign_of_the_layout_is_no_reaction(
+    text: str, keys: tuple[str, ...], spec: WaitSpec | None
+) -> None:
+    vm = FakeVm(SEEN, SEEN, SEEN)
+    vm.machine = dataclasses.replace(vm.machine, codepage="cp866")
+    vm.layouts = [US.code, RUSSIAN.code]
+    vm.sign = RgbImage(4, 2, b"\xff" + bytes(23))
+    act(vm, Step(text, keys, spec))
+    assert [reference for _spec, reference in vm.waits[:2]] == [BLACK, vm.sign]
+
+
+def test_russian_is_refused_before_a_click_where_it_is_never_typed() -> None:
+    vm = FakeVm()
+    outcome = act(vm, Step("", ("ret", "alt-ф"), click=Click(at=(1, 1))))
+    assert "NOT TYPED: 'alt-ф': the Russian layout cannot be chosen" in outcome.message
     assert (vm.did, vm.waits) == ([], [])
 
 

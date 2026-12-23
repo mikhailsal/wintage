@@ -281,7 +281,7 @@ def _add_input_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]
     key.add_argument("combos", nargs="+")
     add_wait_options(key, after_action=True)
     key.set_defaults(handler=cmd_key)
-    typing = sub.add_parser("type", help="type text (US layout)")
+    typing = sub.add_parser("type", help="type Latin or Russian text")
     typing.add_argument("machine")
     typing.add_argument("text")
     add_wait_options(typing, after_action=True)

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from wintage.acting import Outcome, perform
 from wintage.fontfiles import FontsMissingError
+from wintage.typist import check_machine
 from wintage.waiting import MachineStateError, telling_loss
 
 if TYPE_CHECKING:
@@ -50,6 +51,8 @@ def play(
 ) -> Played:
     """Do the steps of a recipe. ``tell`` gets each line at once, ``sleep`` may raise to end it."""
     steps = recipe.fill(values)
+    for step in steps:  # all of them before the first is done
+        check_machine(vm, step.text, step.keys)
     lines: list[str] = []
 
     def say(line: str) -> None:

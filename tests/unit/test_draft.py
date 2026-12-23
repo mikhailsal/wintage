@@ -217,6 +217,26 @@ def test_a_played_recipe_is_a_remark() -> None:
     assert steps == [{"until_text": "x"}]
 
 
+@pytest.mark.parametrize(
+    ("did", "why", "kept"),
+    [
+        ({"type": "да", "keys": ["ret"]}, "'д': no layout", False),
+        ({"type": "aд"}, "'д': no layout (typed before it: 1 characters)", True),
+        ({"type": "да"}, "the layout went from Russian to English", True),
+        ({"keys": ["alt-ф", "ret"]}, "'alt-ф': no layout", False),
+        ({"keys": ["ret", "alt-ф"]}, "'alt-ф': no layout", True),
+        ({"type": "a", "keys": ["alt-ф"]}, "'alt-ф': no layout", True),
+        ({"click": "OK", "type": "да"}, "'д': no layout", True),
+    ],
+)
+def test_input_that_was_refused_whole_is_no_step(
+    did: dict[str, object], why: str, *, kept: bool
+) -> None:
+    _text, steps = draft(entry(did, failed=f"NOT TYPED: {why}"), entry({"until_text": "x"}))
+    assert len(steps) == 1  # the look after an input becomes its wait
+    assert (set(did) <= set(steps[0])) is kept
+
+
 @pytest.mark.parametrize("entries", [[], [entry({})], [entry({"play": "ie-open", "params": {}})]])
 def test_without_a_step_there_is_no_draft(entries: list[Entry]) -> None:
     with pytest.raises(ValueError, match="no step to write down in m@r"):

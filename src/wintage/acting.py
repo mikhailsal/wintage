@@ -18,7 +18,7 @@ from wintage.layouts import check_text
 from wintage.matching import SlowPatternError
 from wintage.pointer import NOT_CLICKED, NotClickedError
 from wintage.qmp import QmpError
-from wintage.typist import NOT_TYPED, NotTypedError
+from wintage.typist import NOT_TYPED, NotTypedError, check_machine, choose_layout
 from wintage.waiting import (
     FailureSeenError,
     MachineStateError,
@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 REACT_S = 5.0  # a menu of Windows 98 on a busy host opens 1-5 s after its key
 SETTLE_S = 1.0  # the Start button goes down 0.5-1 s before its menu is there
 SETTLE_LIMIT_S = 5.0
+SIGN_S = 2.0  # the sign of the layout on the taskbar changes at once; it counts after a second
 
 
 @dataclass(frozen=True)
@@ -127,18 +128,30 @@ def give_input(
     """Click, type and press.
 
     Return the step with the failures its wait must know as old ones, and the screen a change
-    counts from. The pointer shows on the screen: its way to a click is no change.
+    counts from. The pointer shows on the screen: its way to a click is no change. Nor is the sign
+    of the keyboard layout on the taskbar.
     """
+    check_machine(vm, step.text, step.keys)
     if step.click:
         before = aim(vm, step.click, before or vm.frame(), sleep)
         vm.press_button(step.click.button, double=step.click.double, sleep=sleep)
     if step.wait and before and step.acts:  # not before the click: reading takes a while
         step = replace(step, wait=_knowing_old_failure(vm, step.wait, before))
+    if before and not step.click and (_only_stable(step.wait) or (step.wait and step.wait.change)):
+        before = _with_layout(vm, step, before, sleep)
     if step.text:
         vm.type_text(step.text, sleep)
     for combo in step.keys:
         vm.press(combo, sleep)
     return step, before
+
+
+def _with_layout(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> RgbImage:
+    """Choose the layout that the input begins with; return the screen with the sign of it."""
+    if not choose_layout(vm, step.text, step.keys, sleep):
+        return before
+    _reaction(vm, before, WaitSpec(change=True, timeout=SIGN_S), sleep)
+    return vm.frame()
 
 
 def _knowing_old_failure(vm: Vm, spec: WaitSpec, before: RgbImage) -> WaitSpec:

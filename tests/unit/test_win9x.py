@@ -9,7 +9,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from guest98 import ATOMS, CAPTION, DESKTOP, DISABLED, HEAP, SIZE, TITLES, VISIBLE, Guest98
+from guest98 import (
+    ATOMS,
+    CAPTION,
+    DESKTOP,
+    DISABLED,
+    HEAP,
+    SIZE,
+    TABLE,
+    TITLES,
+    VISIBLE,
+    Guest98,
+)
 
 from wintage.front import Front, Window
 from wintage.image import Region
@@ -19,7 +30,7 @@ from wintage.qemu import machine_paths
 from wintage.qmp import QmpClosedError, QmpError
 from wintage.throwaway import run_paths
 from wintage.vm import Vm
-from wintage.win9x import KNOWN, WindowsUnreadError, read_front
+from wintage.win9x import KNOWN, TextModeError, WindowsUnreadError, read_front
 
 if TYPE_CHECKING:
     from wintage.qmp import QmpClient
@@ -65,10 +76,41 @@ def test_the_layout_is_that_of_the_window_with_the_focus(guest: Guest98) -> None
     for one in (other, queue):  # threads that share their input
         guest.bring_up(one, box, edit)
     front = read_front(guest, SIZE)
-    assert (front.layout, front.menu) == (0x04190419, False)
+    assert (front.layout, front.menu, front.thread) == (0x04190419, False, queue)
     assert front.lines()[-1] == "keyboard layout: Russian"
+    guest.add("#32768", "", (0, 20, 50, 90), queue=queue, style=0)  # hidden
+    guest.add("BaseBar", "", (0, 20, 50, 90), queue=other)  # a toolbar of the shell
+    assert not read_front(guest, SIZE).menu
     guest.add("#32768", "", (0, 20, 50, 90), queue=queue)
     assert read_front(guest, SIZE).menu
+    guest.bring_up(other, box)  # no focus: the window's own thread
+    guest.bring_up(queue, box)
+    assert read_front(guest, SIZE).layout == 0x04190419
+    foreign = guest.add("Edit", "", (1, 1, 9, 9), queue=other, parent=box)
+    guest.bring_up(queue, box, foreign)
+    guest.bring_up(other, box, foreign)
+    front = read_front(guest, SIZE)
+    assert (front.layout, front.thread) == (0x04090409, other)
+
+
+# Value: protects=a change of the layout does not close the Start menu, and lose the letter
+# Value: fails_when=only the menus of programs count as open ones
+# Value: why_new=seen in a real Windows 98: its class is another; seam=none; no_claim=the change
+def test_the_start_menu_is_an_open_menu(guest: Guest98) -> None:
+    queue = guest.queue(layout=0x04090409)
+    bar = guest.add("Shell_TrayWnd", "", (-2, 540, 802, 602), queue=queue)
+    guest.bring_up(queue, bar)
+    assert not read_front(guest, SIZE).menu
+    guest.add("BaseBar", "", (2, 234, 250, 574), queue=queue)
+    assert read_front(guest, SIZE).menu
+
+
+def test_a_segment_too_short_for_a_layout_has_none(guest: Guest98) -> None:
+    queue = guest.queue(layout=0x04090409)
+    guest.bring_up(queue, guest.add("Notepad", "", (0, 0, 99, 99), queue=queue))
+    start = 0x80700000 + ((queue & ~7) - 0x1000) // 8 * 0x100
+    guest.write(TABLE + (queue & ~7), struct.pack("<II", (start & 0xFFFF) << 16 | 0x59, 0x8000F370))
+    assert read_front(guest, SIZE).layout is None
 
 
 @pytest.mark.parametrize(("kind", "layout"), [("tty", 0x04190419), ("Notepad", 0x51480904)])
@@ -374,7 +416,7 @@ def test_a_text_mode_shows_no_windows_though_the_memory_has_them(guest: Guest98)
     guest.memory[0x449:0x44C] = bytes([3, 80, 0])
     guest.memory[0x484] = 24
     vm = Vm(guest.machine, guest.paths, cast("QmpClient", GuestQmp(guest)))
-    with pytest.raises(WindowsUnreadError, match="text mode"):
+    with pytest.raises(TextModeError, match="text mode"):
         vm.front(RgbImage(720, 400, bytes(720 * 400 * 3)))
     assert vm.front(RgbImage(*SIZE, bytes(SIZE[0] * SIZE[1] * 3))).active is not None
 

@@ -5,8 +5,10 @@ changed with the keys a person uses, and each change is seen before the next let
 layout stays as the last letter needed it: a person leaves it so too, and by then another window
 may be in front.
 
-DOS does not tell its layout, but its driver has a combination for each of the two. There the text
-begins in the layout that is on, taken for the Latin one, and ends in the Latin one.
+DOS does not tell its layout, but its driver KEYB has a combination for each of the two. There the
+text begins in the layout that is on, taken for the Latin one, and ends in the Latin one, also when
+the typing is given up half-way. Without KEYB in the memory there are only Latin letters: so it is
+in a boot menu, or in the first part of a Windows setup.
 
 Only a machine with the Russian DOS code page has two layouts here. On the others the keys are
 pressed as for a US keyboard, whatever the guest makes of them.
@@ -15,15 +17,18 @@ pressed as for a US keyboard, whatever the guest makes of them.
 from __future__ import annotations
 
 import codecs
+import contextlib
 import time
 from typing import TYPE_CHECKING, Protocol
 
+from wintage.dosmemory import DOS_SPAN, has_resident
 from wintage.keys import russian_letter
 from wintage.layouts import RUSSIAN, SWITCHES, US, Layout, layout_of
+from wintage.qmp import QmpError
 from wintage.win9x import DOS_BOX, TextModeError, WindowsUnreadError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator, Iterator, Sequence
 
     from wintage.front import Front
     from wintage.machine import Machine
@@ -32,7 +37,11 @@ if TYPE_CHECKING:
 
 NOT_TYPED = "NOT TYPED"  # how the message about it begins, in results and in the journal
 RUSSIAN_CODEPAGE = "cp866"
-CHANGE_S = 1.5  # Windows changes the layout within 0.3 s of the keys
+DOS_DRIVER = "KEYB"
+# Windows changes the layout within 0.3 s of the keys, but a busy host can hold a key up for 5 s.
+# One that is only late must not be pressed again: the second would change the layout back.
+CHANGE_S = 5.0
+TYPED_BEFORE = "typed before it"
 TRIES = 2  # it loses some that come just after a window has opened
 FRONT_S = 1.0  # while a window opens, none has the focus for a moment
 LOOK_S = 0.05
@@ -54,6 +63,10 @@ class Keyboard(Protocol):
         """Return the active window and what has the focus."""
         ...
 
+    def read_memory(self, address: int, size: int) -> bytes:
+        """Return bytes of the physical memory."""
+        ...
+
     def press(self, combo: str, sleep: Sleep | None = None) -> None:
         """Press a key combination."""
         ...
@@ -73,7 +86,10 @@ class _Board:
         raise NotTypedError(f"the {layout.name} layout cannot be chosen: {self._why}")
 
     def finish(self) -> None:
-        """Leave the keyboard as the next one to type expects it."""
+        """See that the text came out, and leave the keyboard as the next one to type expects it."""
+
+    def give_up(self) -> None:
+        """Leave the keyboard so after a failure too, as well as it can be done."""
 
 
 class _DosBoard(_Board):
@@ -85,12 +101,18 @@ class _DosBoard(_Board):
         self._sleep = sleep
 
     def change(self, layout: Layout) -> None:
+        self.layout = layout  # first: if the press is given up, the keys may have done it already
         self._guest.press(layout.dos, self._sleep)
-        self.layout = layout
 
     def finish(self) -> None:
         if self.layout != US:
-            self.change(US)
+            # not with a sleep that may end it: nothing tells of the layout later
+            self._guest.press(US.dos, time.sleep)
+            self.layout = US
+
+    def give_up(self) -> None:
+        with contextlib.suppress(QmpError, OSError):
+            self.finish()
 
 
 class _WindowsBoard(_Board):
@@ -101,17 +123,14 @@ class _WindowsBoard(_Board):
         self._guest = guest
         self._sleep = sleep
         self._front = front
+        self._thread = front.thread
         self.layout = layout_of(code)
+        self._changes = 0
 
     def change(self, layout: Layout) -> None:
-        if self._front.menu:
-            raise NotTypedError(
-                f"the {self.layout.name} layout is on, and a change to {layout.name} would close "
-                "the open menu: choose with the arrows, or press esc first"
-            )
         seen = [self.layout]
         for combo in SWITCHES * TRIES:
-            while self._changed(combo):
+            while self._changed(combo, layout):
                 if self.layout == layout:
                     return
                 if self.layout in seen:  # once round all of them
@@ -122,38 +141,133 @@ class _WindowsBoard(_Board):
             f"the {self.layout.name} layout stays on: neither {' nor '.join(SWITCHES)} changes it"
         )
 
-    def _changed(self, combo: str) -> bool:
+    def _changed(self, combo: str, wanted: Layout) -> bool:
+        """Press a combination; tell whether another layout is on then."""
+        if self._front.menu:
+            raise NotTypedError(
+                f"the {self.layout.name} layout is on, and a change to {wanted.name} would close "
+                "the open menu: choose with the arrows, or press esc first"
+            )
         self._guest.press(combo, self._sleep)
-        deadline = time.monotonic() + CHANGE_S
-        while True:
+        self._changes += 1
+        try:
+            front = _look(self._guest, self._sleep, CHANGE_S, self._turned)
+        except WindowsUnreadError as error:
+            raise NotTypedError(f"no telling which layout is on after {combo}: {error}") from error
+        if front is None:
+            return False
+        self.layout = layout_of(front.layout or 0)
+        return True
+
+    def _turned(self, front: Front) -> bool:
+        """Tell whether the layout is another one; the window must be the same."""
+        self._front = front
+        if front.layout is None:
+            return False
+        if front.thread != self._thread:
+            window = f"{front.active.title!r}" if front.active else "another window"
+            raise NotTypedError(f"{window} came to the front while the layout was being changed")
+        return front.layout != self.layout.code
+
+    def finish(self) -> None:
+        """Look once more: a combination pressed twice may have been late, not lost."""
+        if not self._changes:
+            return
+        with contextlib.suppress(WindowsUnreadError):
             front = self._guest.front()
-            if front.layout not in (None, self.layout.code):
-                self._front, self.layout = front, layout_of(front.layout or 0)
-                return True
-            if time.monotonic() >= deadline:
-                return False
-            self._sleep(LOOK_S)
+            if front.layout is None or front.thread != self._thread:
+                return  # the text itself may have opened another window
+            if front.layout != self.layout.code:
+                raise NotTypedError(
+                    f"the layout went from {self.layout.name} to {layout_of(front.layout).name} "
+                    "while the text was typed: some of it may have come out in the wrong one"
+                )
+
+
+def _look(
+    guest: Keyboard, sleep: Sleep, limit: float, done: Callable[[Front], bool]
+) -> Front | None:
+    """Look at Windows until something holds; None if it does not in time.
+
+    A look may fail while Windows changes its lists. If the last one does, this is its error.
+    """
+    deadline = time.monotonic() + limit
+    while True:
+        unread: WindowsUnreadError | None = None
+        try:
+            front = guest.front()
+            if done(front):
+                return front
+        except TextModeError:
+            raise
+        except WindowsUnreadError as error:
+            unread = error
+        if time.monotonic() >= deadline:
+            if unread:
+                raise unread
+            return None
+        sleep(LOOK_S)
 
 
 def _board(guest: Keyboard, sleep: Sleep) -> _Board:
     """Find out who listens to the keyboard, and which layout is on there."""
-    if codecs.lookup(guest.machine.codepage).name != RUSSIAN_CODEPAGE:
-        return _Board(f"the machine's code page is {guest.machine.codepage}")
-    deadline = time.monotonic() + FRONT_S
-    while True:
-        try:
-            front = guest.front()
-        except TextModeError:
-            return _DosBoard(guest, sleep)
-        except WindowsUnreadError as error:
-            return _Board(str(error))
-        if front.active is not None and front.active.kind == DOS_BOX:
-            return _DosBoard(guest, sleep)
-        if front.layout is not None:
-            return _WindowsBoard(guest, sleep, front, front.layout)
-        if time.monotonic() >= deadline:
-            return _Board("Windows does not tell which layout is on")
-        sleep(LOOK_S)
+    if not _has_russian(guest.machine):
+        return _Board(_only_latin(guest.machine))
+
+    def tells(front: Front) -> bool:
+        return front.layout is not None or _in_dos_box(front)
+
+    try:
+        front = _look(guest, sleep, FRONT_S, tells)
+    except TextModeError:
+        return _dos_board(guest, sleep)
+    except WindowsUnreadError as error:
+        return _Board(str(error))
+    if front is None:
+        return _Board("Windows does not tell which layout is on")
+    if front.layout is None:
+        return _dos_board(guest, sleep)
+    return _WindowsBoard(guest, sleep, front, front.layout)
+
+
+def _in_dos_box(front: Front) -> bool:
+    return front.active is not None and front.active.kind == DOS_BOX
+
+
+def _dos_board(guest: Keyboard, sleep: Sleep) -> _Board:
+    if has_resident(guest.read_memory(0, DOS_SPAN), DOS_DRIVER):
+        return _DosBoard(guest, sleep)
+    return _Board(f"no keyboard driver {DOS_DRIVER} in the memory of DOS")
+
+
+def _has_russian(machine: Machine) -> bool:
+    return codecs.lookup(machine.codepage).name == RUSSIAN_CODEPAGE
+
+
+def _only_latin(machine: Machine) -> str:
+    return f"the machine's code page is {machine.codepage}"
+
+
+def check_machine(guest: Keyboard, text: str, combos: Sequence[str]) -> None:
+    """Refuse Russian letters on a machine that never has them, before any input is given."""
+    wanted = [char for char in text if char not in US.keys]
+    wanted += [combo for combo in combos if russian_letter(combo)]
+    if wanted and not _has_russian(guest.machine):
+        _change(_Board(_only_latin(guest.machine)), RUSSIAN, wanted[0])
+
+
+def choose_layout(guest: Keyboard, text: str, combos: Sequence[str], sleep: Sleep) -> bool:
+    """Bring the layout that an input begins with, in Windows; tell whether it was another one."""
+    line = text.partition("\n")[0]  # after it another window may listen
+    letter = next((char for char in line if US.keys.get(char) != RUSSIAN.keys.get(char)), None)
+    if letter is None and (text or not combos or not russian_letter(combos[0])):
+        return False
+    board = _board(guest, sleep)
+    fits = board.layout == RUSSIAN if letter is None else letter in board.layout.keys
+    if fits or not isinstance(board, _WindowsBoard):
+        return False
+    _change(board, US if letter in US.keys else RUSSIAN, letter or combos[0])
+    return True
 
 
 def _change(board: _Board, layout: Layout, what: str, typed: int = 0) -> None:
@@ -161,34 +275,57 @@ def _change(board: _Board, layout: Layout, what: str, typed: int = 0) -> None:
     try:
         board.change(layout)
     except NotTypedError as error:
-        before = f" (typed before it: {typed} characters)" if typed else ""
+        before = f" ({TYPED_BEFORE}: {typed} characters)" if typed else ""
         raise NotTypedError(f"{what!r}: {error}{before}") from error
 
 
-def strokes(guest: Keyboard, text: str, sleep: Sleep) -> Iterator[tuple[str, ...]]:
+def strokes(guest: Keyboard, text: str, sleep: Sleep) -> Generator[tuple[str, ...]]:
     """Return the keys of each character, and change the layout between them where it takes that.
 
     What is the same in all layouts, such as digits, is typed without a look at the guest.
     """
-    board: _Board | None = None
-    russian = next((char for char in text if char not in US.keys), None)
-    if russian is not None:
-        board = _board(guest, sleep)
-        if not board.changes:  # before the first letter is typed
-            _change(board, RUSSIAN, russian)
-    for count, char in enumerate(text):
-        keys = US.keys.get(char)
-        if keys is None or keys != RUSSIAN.keys.get(char):
-            board = board or _board(guest, sleep)
-            if char not in board.layout.keys:
-                _change(board, US if char in US.keys else RUSSIAN, char, count)
-            keys = board.layout.keys[char]
-        if char == "\n" and board:  # another window may come
-            board.finish()
-            board = None
-        yield keys
-    if board:
-        board.finish()
+    typing = _Typing(guest, sleep)
+    try:
+        yield from typing.strokes(text)
+    except BaseException:  # also when no more keys are asked for
+        if typing.board:
+            typing.board.give_up()
+        raise
+
+
+class _Typing:
+    """A text on its way to the guest."""
+
+    def __init__(self, guest: Keyboard, sleep: Sleep) -> None:
+        self._guest = guest
+        self._sleep = sleep
+        self.board: _Board | None = None
+
+    def strokes(self, text: str) -> Iterator[tuple[str, ...]]:
+        russian = next((char for char in text if char not in US.keys), None)
+        if russian is not None:
+            self.board = _board(self._guest, self._sleep)
+            if not self.board.changes:  # before the first letter is typed
+                _change(self.board, RUSSIAN, russian)
+        for count, char in enumerate(text):
+            keys = US.keys.get(char)
+            if keys is None or keys != RUSSIAN.keys.get(char):
+                keys = self._keys(char, count)
+            if char == "\n":  # another window may come
+                self._finish()
+            yield keys
+        self._finish()
+
+    def _keys(self, char: str, count: int) -> tuple[str, ...]:
+        self.board = self.board or _board(self._guest, self._sleep)
+        if char not in self.board.layout.keys:
+            _change(self.board, US if char in US.keys else RUSSIAN, char, count)
+        return self.board.layout.keys[char]
+
+    def _finish(self) -> None:
+        if self.board:
+            self.board.finish()
+        self.board = None
 
 
 def press_letter(guest: Keyboard, combo: str, sleep: Sleep, press: Callable[[], None]) -> None:
@@ -197,7 +334,11 @@ def press_letter(guest: Keyboard, combo: str, sleep: Sleep, press: Callable[[], 
         press()
         return
     board = _board(guest, sleep)
-    if board.layout != RUSSIAN:
-        _change(board, RUSSIAN, combo)
-    press()
+    try:
+        if board.layout != RUSSIAN:
+            _change(board, RUSSIAN, combo)
+        press()
+    except BaseException:
+        board.give_up()
+        raise
     board.finish()

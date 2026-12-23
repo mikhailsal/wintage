@@ -51,10 +51,12 @@
     machines whose DOS code page is cp866. Windows keeps a layout for each thread, 0x58 bytes into the
     segment of its message queue; that of the window with the focus counts. It is changed with
     Alt+Shift (or Ctrl+Shift), and seen to have changed before the next letter: Windows loses some of
-    these keys in a window that has just opened, so they are pressed again. DOS does not tell
-    its layout, but `keyb ru` has a combination for each: right Ctrl+Shift for Russian, left for
-    Latin. Where neither is known (setup, a booting Windows), Latin letters go out as on a US
-    keyboard and Russian ones are refused;
+    these keys in a window that has just opened, so they are pressed again after 5 s: a late one
+    pressed twice would change the layout back. Nothing is changed while a menu is open (class
+    `#32768`, or `BaseBar` for the Start menu). DOS does not tell its layout, but `keyb ru` has a
+    combination for each: right Ctrl+Shift for Russian, left for Latin; whether the driver is there
+    is seen by its block in the memory (`dosmemory.py`). Where neither is known (setup, a boot
+    menu, a booting Windows), Latin letters go out as on a US keyboard and Russian ones are refused;
   - the highlighted line (`highlight.py`): in a text mode a strip whose background differs from the
     cells above and below it; in a graphics mode a line on the selection colour inside the active
     window or a menu of it;

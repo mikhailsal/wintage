@@ -56,6 +56,7 @@ class Front:
     layers: tuple[Layer, ...] = ()  # the topmost first
     layout: int | None = None  # the code of the keyboard layout; DOS has its own, not told here
     menu: bool = False  # one is open
+    thread: int = 0  # which one listens to the keyboard: its queue
 
     def holds(self, x: int, y: int, *, inside: bool = False) -> bool:
         """Tell whether the active window shows at a place; ``inside``: not its title or frame."""

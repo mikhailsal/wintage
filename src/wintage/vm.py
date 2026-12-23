@@ -215,12 +215,13 @@ class Vm:
         """
         sleep = sleep or time.sleep
         check_text(text)  # all of it, or nothing
-        for keys in strokes(self, text, sleep):
-            sleep(0)
-            with self._held(keys):
-                sleep(TYPE_HOLD_S)
-            # The keyboard's buffer holds 16 bytes: a shifted character gets twice the time.
-            sleep(TYPE_HOLD_S * (2 * len(keys) - 1))
+        with contextlib.closing(strokes(self, text, sleep)) as all_keys:
+            for keys in all_keys:
+                sleep(0)
+                with self._held(keys):
+                    sleep(TYPE_HOLD_S)
+                # The keyboard's buffer holds 16 bytes: a shifted character gets twice the time.
+                sleep(TYPE_HOLD_S * (2 * len(keys) - 1))
 
     def move_mouse(self, dx: int, dy: int) -> None:
         """Move the mouse by so many of its own units; Windows makes pixels of them its own way."""

@@ -47,7 +47,8 @@ def is_code(code: int) -> bool:
     language, layout = code & 0xFFFF, code >> 16
     if not 0 < language & LANGUAGE < LANGUAGES:
         return False
-    return layout == language or layout >> 12 in (0xE, 0xF)  # another layout than its own
+    # its own layout, that of another language, or a special one
+    return 0 < layout & LANGUAGE < LANGUAGES or layout >> 12 in (0xE, 0xF)
 
 
 def check_text(text: str) -> None:

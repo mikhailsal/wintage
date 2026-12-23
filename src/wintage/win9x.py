@@ -47,6 +47,7 @@ KNOWN = "windows.json"  # beside the machine's fonts: where in the memory the li
 SHELL_CLASS, SHELL_TITLE = "Progman", "Program Manager"  # not translated in any language
 SHELL_ENTRY = bytes([len(SHELL_CLASS)]) + SHELL_CLASS.encode()
 TASKBAR = "Shell_TrayWnd"
+SHELL_MENU = "BaseBar"  # the Start menu and what opens out of it
 DOS_BOX, MENU = "tty", "menu"
 SHARED = 0x80000000  # from here up the memory is the same for every program
 PAGE = 0x1000
@@ -247,7 +248,9 @@ class _Lists:
 
     def layout(self, queue: int) -> int | None:
         """Return the keyboard layout of a thread; None if there is something else."""
-        start, _size = self.segment(queue)
+        start, size = self.segment(queue)
+        if size < QUEUE_LAYOUT + 4:
+            return None
         (code,) = struct.unpack("<I", _read(self._memory, start + QUEUE_LAYOUT, 4))
         return code if is_code(code) else None
 
@@ -298,7 +301,12 @@ def _front(lists: _Lists, size: Size) -> Front:
         tuple(layers),
         # threads may share the focus, and each has a layout: that of the window's own counts
         None if listens is None or in_dos else lists.layout(listens.queue),
-        any(lists.kind(record) == MENU for _, record in shown),
+        # the menus of the Start button are windows of the taskbar's thread
+        any(
+            kind == MENU or (kind == SHELL_MENU and record.queue == front_queue)
+            for kind, record in ((lists.kind(record), record) for _, record in shown)
+        ),
+        0 if listens is None else listens.queue,
     )
 
 

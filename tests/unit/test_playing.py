@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 
 import pytest
 
 from wintage import playing, vm
 from wintage.acting import Outcome, Step
+from wintage.machine import parse_machine
 from wintage.playing import RecipeFailedError, play
 from wintage.png import RgbImage, decode_png
 from wintage.qemu import MachinePaths
 from wintage.recipe import ParameterError, Recipe
+from wintage.typist import NotTypedError
 from wintage.vm import Vm
 from wintage.waiting import WaitSpec
 
@@ -60,6 +63,13 @@ def test_a_failure_ends_the_recipe(done: list[str]) -> None:
 def test_wrong_parameters_touch_nothing(done: list[str]) -> None:
     with pytest.raises(ParameterError):
         play(cast("Vm", None), RECIPE, {})
+    assert done == []
+
+
+def test_a_recipe_with_a_letter_the_machine_never_types_is_not_begun(done: list[str]) -> None:
+    machine = cast("Vm", SimpleNamespace(machine=parse_machine("m", {"qemu": {"memory_mb": 16}})))
+    with pytest.raises(NotTypedError, match="'ж'"):
+        play(machine, RECIPE, {"x": "ж"})
     assert done == []
 
 

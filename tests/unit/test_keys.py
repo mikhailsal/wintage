@@ -64,6 +64,13 @@ def test_no_two_characters_have_the_same_keys(table: dict[str, tuple[str, ...]])
     assert len(set(table.values())) == len(table)
 
 
+def test_the_russian_signs_lie_where_they_are_printed() -> None:
+    signs = {'"': "2", "№": "3", ";": "4", ":": "6", "?": "7", "/": "backslash", ",": "slash"}
+    assert {sign: RUSSIAN_KEYS[sign] for sign in signs} == {
+        sign: ("shift", key) for sign, key in signs.items()
+    }
+
+
 def test_the_russian_letters_lie_where_they_are_printed() -> None:
     row = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./"
     typed = "".join(
