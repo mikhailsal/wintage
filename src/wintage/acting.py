@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from wintage.clicking import Click, place_of
+from wintage.clicking import Click, aim
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, diff_box
 from wintage.keys import keys_for_char, parse_combo
@@ -38,7 +38,6 @@ if TYPE_CHECKING:
 REACT_S = 5.0  # a menu of Windows 98 on a busy host opens 1-5 s after its key
 SETTLE_S = 1.0  # the Start button goes down 0.5-1 s before its menu is there
 SETTLE_LIMIT_S = 5.0
-DRAWN_S = 0.15  # the pointer is drawn at its new place, and what it points at has lit up
 
 
 @dataclass(frozen=True)
@@ -95,7 +94,8 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
     screen = None
     try:
         with telling_loss():
-            step, before = give_input(vm, step, before, sleep)
+            step, start = give_input(vm, step, before, sleep)
+            before = start or before
         ok, message, frame = _wait(vm, step, before, sleep)
     except WaitTimeoutError as error:
         ok, message, frame = False, f"TIMEOUT: {error.reason}", error.frame
@@ -119,19 +119,18 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
 
 
 def give_input(
-    vm: Vm, step: Step, before: RgbImage, sleep: Sleep = time.sleep
-) -> tuple[Step, RgbImage]:
+    vm: Vm, step: Step, before: RgbImage | None, sleep: Sleep = time.sleep
+) -> tuple[Step, RgbImage | None]:
     """Click, type and press.
 
     Return the step with the failures its wait must know as old ones, and the screen a change
     counts from. The pointer shows on the screen: its way to a click is no change.
     """
-    if step.wait and step.acts:
+    if step.click:
+        before = aim(vm, step.click, before or vm.frame(), sleep)
+    if step.wait and before and step.acts:
         step = replace(step, wait=_knowing_old_failure(vm, step.wait, before))
     if step.click:
-        vm.move_to(place_of(vm, step.click, before), sleep)
-        sleep(DRAWN_S)
-        before = vm.frame()
         vm.press_button(step.click.button, double=step.click.double, sleep=sleep)
     if step.text:
         vm.type_text(step.text, sleep)

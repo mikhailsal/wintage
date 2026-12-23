@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from wintage.acting import Step, perform
-from wintage.clicking import Click, place_of
+from wintage.acting import Step, give_input, perform
+from wintage.clicking import Click, aim
 from wintage.draft import Words, write_draft
+from wintage.fontfiles import FontsMissingError
 from wintage.image import Region
 from wintage.journal import Entry, step_fields
 from wintage.png import RgbImage
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen
 
-BEFORE, POINTED, AFTER = (RgbImage(1, 1, bytes([shade] * 3)) for shade in (0, 1, 2))
+BEFORE, POINTED, AFTER = (RgbImage(200, 60, bytes([shade] * 36_000)) for shade in (0, 1, 2))
 
 
 def line(text: str, x: int, y: int) -> TextLine:
@@ -46,6 +47,7 @@ class FakeVm:
     def __init__(self, screen: AnyScreen = SCREEN) -> None:
         self.screen = screen
         self.did: list[str] = []
+        self.at = (-1, -1)
         self.reference: RgbImage | None = None
 
     def frame(self) -> RgbImage:
@@ -55,6 +57,7 @@ class FakeVm:
         return self.screen
 
     def move_to(self, place: tuple[int, int], _sleep: object) -> None:
+        self.at = place
         self.did.append(f"to {place[0]},{place[1]}")
 
     def press_button(self, button: str, *, double: bool, sleep: Callable[[float], None]) -> None:
@@ -73,7 +76,9 @@ class FakeVm:
 
 
 def place(pattern: str, screen: AnyScreen = SCREEN) -> tuple[int, int]:
-    return place_of(cast("Vm", FakeVm(screen)), Click(pattern), BEFORE)
+    vm = FakeVm(screen)
+    aim(cast("Vm", vm), Click(pattern), BEFORE, lambda _seconds: None)
+    return vm.at
 
 
 def test_a_text_is_clicked_in_its_lowest_row() -> None:
@@ -90,11 +95,89 @@ def test_a_line_of_its_own_wins_over_a_part_of_another() -> None:
         ("Paste", "'Paste' is not on the screen"),
         ("Copy", "2 times: 22,52 'Copy', 102,52 'Copy'"),
         ("Open\nOpen", "across lines"),
+        ("^", "is not on the screen"),
+        ("e", "2 times"),
     ],
 )
 def test_no_place_or_several_are_refused(pattern: str, words: str) -> None:
     with pytest.raises(NotClickedError, match=words):
         place(pattern)
+
+
+def test_a_text_twice_in_a_line_is_in_two_places() -> None:
+    with pytest.raises(NotClickedError, match="2 times: 16,12 'OK OK', 34,12 'OK OK'"):
+        place("OK", ScreenText((line("OK OK", 10, 0),)))
+
+
+def test_a_pattern_may_name_a_whole_line() -> None:
+    assert place("^Open$") == (22, 12)
+
+
+def test_a_slow_pattern_is_given_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its first match comes at once, and then it would search for years."""
+    monkeypatch.setattr("wintage.matching.MATCH_LIMIT_S", 0.3)
+    screen = ScreenText((line("OK", 10, 0), line("a" * 40 + "!", 10, 20)))
+    with pytest.raises(NotClickedError, match="takes too long"):
+        place("OK|(a+)+$", screen)
+
+
+class ChangingVm(FakeVm):
+    """Shows another screen each time the pointer has come somewhere."""
+
+    def __init__(self, *screens: AnyScreen) -> None:
+        super().__init__(screens[0])
+        self.screens = screens
+
+    def frame(self) -> RgbImage:
+        shade = min(len(self.did), len(self.screens) - 1)
+        return RgbImage(200, 60, bytes([shade] * 36_000))
+
+    def read_screen(self, frame: RgbImage) -> AnyScreen:
+        return self.screens[frame.pixels[0]]
+
+
+HERE, THERE, GONE = (
+    ScreenText((found,)) for found in (line("OK", 10, 0), line("OK", 50, 20), line("Delete", 10, 0))
+)
+
+
+@pytest.mark.parametrize(
+    ("screens", "did", "message"),
+    [
+        ((HERE, GONE), ["to 16,12"], "'OK' is not on the screen"),
+        ((HERE, THERE), ["to 16,12", "to 56,32", "left False", "x"], ""),
+        ((HERE, THERE, HERE, THERE), ["to 16,12", "to 56,32", "to 16,12"], "does not stay"),
+    ],
+)
+def test_a_text_that_left_while_the_pointer_was_on_its_way_is_not_clicked(
+    screens: tuple[AnyScreen, ...], did: list[str], message: str
+) -> None:
+    vm = ChangingVm(*screens)
+    outcome = perform(cast("Vm", vm), Step("x", click=Click("OK")), lambda _seconds: None)
+    assert vm.did == did
+    assert message in outcome.message
+    assert outcome.message.startswith("NOT CLICKED") == bool(message)
+
+
+def test_a_failure_that_went_away_before_the_click_is_a_new_one_after_it() -> None:
+    error, ready = ScreenText((line("Error", 10, 0),)), ScreenText((line("Ready", 10, 0),))
+    vm = ChangingVm(error, ready)
+    step = Step(click=Click(at=(1, 1)), wait=WaitSpec(change=True, fail_text="Error"))
+    given, _ = give_input(cast("Vm", vm), step, vm.frame(), lambda _seconds: None)
+    assert given.wait is not None
+    assert given.wait.old_failures == frozenset()
+
+
+def test_a_screen_nobody_can_read_is_not_clicked() -> None:
+    """So a draft leaves the step out: nothing after the click was typed either."""
+
+    class Unread(FakeVm):
+        def read_screen(self, _frame: RgbImage) -> AnyScreen:
+            raise FontsMissingError("no fonts")
+
+    vm = Unread()
+    outcome = perform(cast("Vm", vm), Step("x", click=Click("OK")), lambda _seconds: None)
+    assert (outcome.message, vm.did) == ("NOT CLICKED: no fonts", [])
 
 
 def test_a_text_mode_has_nothing_to_click_at() -> None:
@@ -112,6 +195,8 @@ def test_a_text_mode_has_nothing_to_click_at() -> None:
         (None, "-1,2", None, False, "x,y in pixels"),
         ("", None, None, False, "empty"),
         ("(", None, None, False, "bad regular expression"),
+        ("x{999999999999}", None, None, False, "bad regular expression"),
+        ("a", None, "", False, "no mouse button ''"),
         ("a", None, "middle", False, "no mouse button 'middle'"),
     ],
 )

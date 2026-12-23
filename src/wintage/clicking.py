@@ -3,19 +3,25 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from wintage.fontfiles import FontsMissingError
+from wintage.image import Region, crop
+from wintage.matching import SlowPatternError
 from wintage.pointer import NotClickedError
 from wintage.textscreen import TextScreen
 
 if TYPE_CHECKING:
     from wintage.png import RgbImage
-    from wintage.pointer import Place
+    from wintage.pointer import Place, Sleep
     from wintage.screentext import Match
     from wintage.vm import Vm
 
 BUTTONS = ("left", "right")
+DRAWN_S = 0.15  # the pointer is drawn at its new place, and what it points at has lit up
+AIMS = 3  # times to go after a text that moves away
 SHOWN = 8  # places to name when a text is there several times
 _PLACE = re.compile(r"\s*(\d{1,5})\s*,\s*(\d{1,5})\s*\Z")
 
@@ -40,7 +46,7 @@ class Click:
                 raise ValueError("click on what? The text is empty")
             try:
                 re.compile(self.text)
-            except re.error as error:
+            except (re.error, OverflowError, RecursionError) as error:
                 raise ValueError(f"bad regular expression {self.text!r}: {error}") from error
 
     @classmethod
@@ -58,7 +64,7 @@ class Click:
             if match is None:
                 raise ValueError(f"a place is x,y in pixels, not {at!r}")
             place = int(match[1]), int(match[2])
-        return cls(text, place, button or "left", double)
+        return cls(text, place, "left" if button is None else button, double)
 
     def describe(self) -> str:
         """Return the click in words, for messages."""
@@ -69,24 +75,48 @@ class Click:
         return f"{how} click {what}".strip()
 
 
-def place_of(vm: Vm, click: Click, frame: RgbImage) -> Place:
-    """Return the place to click on this frame of the screen."""
-    if click.text is None:
-        if click.at is None:  # a Click has one of the two
-            raise AssertionError("a click on nothing")
-        return click.at
-    screen = vm.read_screen(frame)
-    if isinstance(screen, TextScreen):
-        raise NotClickedError("the screen is in a text mode, it has no pixels to click at")
-    if not any(True for _ in screen.matching(click.text)):  # this one has a time limit
-        raise NotClickedError(f"{click.text!r} is not on the screen")
-    return _spot(_only(screen.find(click.text), click.text))
+def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> RgbImage:
+    """Bring the pointer to what is to be clicked; return the screen as it is then.
+
+    The way takes a second or more. So a text is looked for again if the picture of its line has
+    changed: another one may have come to its place.
+    """
+    place, line = _target(vm, click, frame)
+    for _ in range(AIMS):
+        vm.move_to(place, sleep)
+        sleep(DRAWN_S)
+        now = vm.frame()
+        if line is None or crop(now, line) == crop(frame, line):
+            return now
+        aimed_at, frame = place, now
+        place, line = _target(vm, click, frame)
+        if place == aimed_at:  # lit up under the pointer
+            return now
+    raise NotClickedError(f"{click.text!r} does not stay in one place")
+
+
+def _target(vm: Vm, click: Click, frame: RgbImage) -> tuple[Place, Region | None]:
+    """Return the place to click on this frame, and its line without the row the pointer is on."""
+    if click.at is not None:
+        return click.at, None
+    pattern = click.text or ""
+    try:
+        screen = vm.read_screen(frame)
+        if isinstance(screen, TextScreen):
+            raise NotClickedError("the screen is in a text mode, it has no pixels to click at")
+        matches = [match for match in screen.find(pattern) if match.text]
+        if not matches:
+            across = " in one line, only across lines" if screen.contains(pattern) else ""
+            raise NotClickedError(f"{pattern!r} is not on the screen{across}")
+    except (FontsMissingError, SlowPatternError) as error:
+        raise NotClickedError(str(error)) from error
+    match = _only(matches, pattern)
+    region = match.line.region
+    return _spot(match), replace(region, height=max(1, region.height - 1))
 
 
 def _only(matches: list[Match], pattern: str) -> Match:
     """Return the match that is meant: the only one, or the only one that is a whole line."""
-    if not matches:
-        raise NotClickedError(f"{pattern!r} is on the screen only across lines: name one line")
     whole = [match for match in matches if match.text == match.line.text]
     for candidates in (matches, whole):
         if len(candidates) == 1:

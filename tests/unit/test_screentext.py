@@ -84,6 +84,8 @@ def test_a_match_points_at_its_own_part_of_the_line() -> None:
     assert end.region == Region(140, 50, 30, 10)
     assert [found.region for found in screen.find("$")] == [Region(0, 0, 25, 10), line.region]
     assert screen.find("next") == []
+    assert len(screen.find("q*")) == 2  # no characters: each line once
+    assert [found.text for found in screen.find("[Nx]")] == ["N", "x"]
     assert screen.contains("Title\n< Back")
     assert screen.listing() == "0,0,25,10\tTitle\n100,50,70,10\t< Back  Next >"
 

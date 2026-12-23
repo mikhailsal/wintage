@@ -18,7 +18,7 @@ from itertools import accumulate, groupby
 from typing import TYPE_CHECKING
 
 from wintage.image import Region
-from wintage.matching import spans
+from wintage.matching import spans, spans_in
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -115,16 +115,26 @@ class ScreenText:
         return {id(line.twins) for line in self.lines[first:end]}
 
     def find(self, pattern: str) -> list[Match]:
-        """Return every line a regular expression matches in."""
-        compiled = {
-            key: re.compile(with_twins(pattern, twins)) for key, twins in self._fonts.items()
-        }
-        matches = ((line, compiled[id(line.twins)].search(line.text)) for line in self.lines)
+        """Return every place a regular expression matches at, each line searched on its own.
+
+        A line where it matches no characters (``$``) is there once, as a whole.
+        """
+        found: dict[int, list[tuple[int, int]]] = {}
+        for key, twins in self._fonts.items():
+            numbers = [at for at, line in enumerate(self.lines) if id(line.twins) == key]
+            texts = [self.lines[number].text for number in numbers]
+            for at, start, end in spans_in(with_twins(pattern, twins), texts):
+                found.setdefault(numbers[at], []).append((start, end))
         return [
-            Match(match.group(), line, _part(line, *match.span()))
-            for line, match in matches
-            if match
+            Match(line.text[start:end], line, _part(line, start, end))
+            for number, line in enumerate(self.lines)
+            for start, end in _letters(found.get(number, []))
         ]
+
+
+def _letters(places: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Leave out the matches of no characters; one of them if there are no others."""
+    return [(start, end) for start, end in places if end > start] or places[:1]
 
 
 def _part(line: TextLine, start: int, end: int) -> Region:

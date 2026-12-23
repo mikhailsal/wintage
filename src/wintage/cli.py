@@ -149,7 +149,7 @@ def _do(workspace: Workspace, args: argparse.Namespace, step: Step) -> int:
         done, reference = step, None
         with recording(vm, step_fields(step)) as result:
             if step.acts:
-                done, reference = give_input(vm, step, vm.frame())
+                done, reference = give_input(vm, step, vm.frame() if step.wait else None)
             code = run_wait(vm, done.wait, args, reference)
             result.ok, result.message = True, "done"
         return code

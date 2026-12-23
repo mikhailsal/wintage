@@ -37,8 +37,11 @@ class FakeVm:
     def __init__(self, folder: Path) -> None:
         self.paths = MachinePaths(folder, folder.parent)
         self.did: list[str] = []
+        self.has_picture = True
 
     def frame(self) -> RgbImage:
+        if not self.has_picture:
+            raise OSError("no space left")
         return FRAME
 
     def text_screen(self) -> None:
@@ -143,6 +146,14 @@ def test_what_is_done_at_the_command_line_comes_back_as_a_draft(
     assert 'type = "dir"' in out
     assert 'keys = ["ret", "alt-f4"]' in out
     assert "# Here go x=1 was played" in out
+
+
+def test_keys_are_pressed_without_a_picture_nobody_asked_for(
+    workspace: Workspace, vm: FakeVm
+) -> None:
+    vm.has_picture = False
+    assert command(workspace, "key", "m@r", "ret") == 0
+    assert vm.did == ["ret"]
 
 
 def test_an_agent_plays_a_recipe(workspace: Workspace, vm: FakeVm) -> None:

@@ -74,7 +74,9 @@
     once for each start) and kept in `pointer.json` of the run. An address is believed only after
     it has followed a move, so one of an earlier start does no harm. No driver, no guest agent;
   - `clicking.py` finds the text to click on, and clicks in its lowest row of pixels: the arrow
-    hangs down from there and hides no letter from the next look;
+    hangs down from there and hides no letter from the next look. If the picture of the line has
+    changed while the pointer was on its way, the text is looked for again before the button goes
+    down: another one may have taken its place;
   - the pointer shows in the picture, so for a click a change counts from the moment the pointer
     has arrived: a button that does nothing is not taken for one that did.
 - **Interfaces**: the `wintage` command (`cli.py`, `cli_text.py`, `cli_wait.py`, `cli_recipe.py`), a pytest

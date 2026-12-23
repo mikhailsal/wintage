@@ -29,6 +29,7 @@ class Guest:
         self.moves = 0
         self.searches = 0
         self.dead = False
+        self.hole = -1  # a column it jumps over
         self.memory = bytearray(400)
         self.memory[STALE : STALE + 4] = struct.pack("<HH", WIDTH - 1, HEIGHT - 1)
         self.put(WIDTH // 2, HEIGHT // 2)
@@ -39,6 +40,7 @@ class Guest:
         return x, y
 
     def put(self, x: int, y: int) -> None:
+        x += x == self.hole
         struct.pack_into("<HH", self.memory, PLACE, x, y)
         struct.pack_into("<II", self.memory, WIDE, x, y)
 
@@ -113,8 +115,68 @@ def test_a_guest_without_a_mouse_is_said_so(paths: MachinePaths) -> None:
     assert not (paths.folder / KNOWN).exists()
 
 
+def test_a_guest_too_slow_for_the_first_search_is_searched_once_more(paths: MachinePaths) -> None:
+    guest = Guest(paths)
+    guest.dead = True
+
+    def sleep(_seconds: float) -> None:
+        guest.dead = guest.searches == 0
+
+    Pointer(guest, sleep).move_to((10, 20))
+    assert guest.place == (10, 20)
+    assert guest.searches == 2
+
+
 def test_a_place_outside_the_screen_moves_nothing(paths: MachinePaths) -> None:
     guest = Guest(paths)
     with pytest.raises(NotClickedError, match="320,10 is outside the 320x200 screen"):
         go(guest, WIDTH, 10)
     assert guest.moves == 0
+
+
+def test_a_pointer_that_cannot_get_there_is_said_so(paths: MachinePaths) -> None:
+    guest = Guest(paths)
+    guest.hole = 300
+    with pytest.raises(NotClickedError, match="is at 301,10 and does not come to 300,10"):
+        go(guest, 300, 10)
+    assert not (paths.folder / KNOWN).exists()
+
+
+@pytest.mark.parametrize("x", [10, WIDTH - 1])
+def test_a_pointer_that_is_there_already_is_moved_and_brought_back(
+    paths: MachinePaths, x: int
+) -> None:
+    """Only a place that follows a move is believed."""
+    guest = Guest(paths)
+    go(guest, x, 10)
+    moves = guest.moves
+    go(guest, x, 10)
+    assert guest.place == (x, 10)
+    assert guest.moves > moves
+    assert guest.searches == 1
+
+
+def test_a_known_address_that_turns_into_nonsense_is_not_followed(paths: MachinePaths) -> None:
+    """Else the way to it would be billions of moves long."""
+    guest = Guest(paths)
+    (paths.folder / KNOWN).write_text(json.dumps([[STALE, 1]]), encoding="utf-8")
+    struct.pack_into("<II", guest.memory, STALE, 5, 5)
+
+    def sleep(_seconds: float) -> None:
+        struct.pack_into("<II", guest.memory, STALE, 0xFFFFFFFF, 0xFFFFFFFF)
+
+    Pointer(guest, sleep).move_to((40, 50))
+    assert guest.place == (40, 50)
+    assert guest.moves < 200
+
+
+def test_a_pointer_that_does_not_stand_still_has_not_arrived(paths: MachinePaths) -> None:
+    guest = Guest(paths)
+    go(guest, 10, 10)
+
+    def drift(_seconds: float) -> None:
+        guest.put((guest.place[0] + 1) % WIDTH, 10)
+
+    for x in range(100, 150):  # at some of these it passes by just when it is looked at
+        with pytest.raises(NotClickedError):
+            Pointer(guest, drift).move_to((x, 10))

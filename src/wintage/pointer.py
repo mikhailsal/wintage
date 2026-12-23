@@ -36,7 +36,7 @@ FAST_ROUNDS = 4  # then only slow moves: a guest set up otherwise would jump to 
 ROUNDS = 12
 LOOK_S = 0.03
 LOOKS = 20  # after so many without a move, the guest did not follow
-CORNER_S = 0.4
+CORNER_S = (0.4, 2.0)  # to get into a corner; the second for a guest slowed down by others
 NOT_CLICKED = "NOT CLICKED"  # how the message about it begins, in results and in the journal
 
 
@@ -114,21 +114,22 @@ class Pointer:
         What was known of an earlier start may hold the right place by chance: so it is believed
         only after it has followed a move.
         """
-        now, moved = _where(self.guest, known), False
-        if not _inside(now, size):
-            return False
+        now, moved, still = _where(self.guest, known), False, True
         for attempt in range(ROUNDS):
-            if now == place:
-                if moved:
-                    return True
+            if not _inside(now, size):  # not the pointer's place at all
+                return False
+            if now == place and moved and still:
+                return True
+            if now == place and still:
                 self._send(1 if place[0] < size[0] - 1 else -1, 0)
-            else:
+            elif still:  # else it is on its way: look again
                 self._approach(place[0] - now[0], place[1] - now[1], fast=attempt < FAST_ROUNDS)
-            before, now = now, self._settled(known, now)
+            before = now
+            now, still = self._settled(known, now)
             moved = moved or now != before
             if not moved:
                 return False
-        return now == place
+        return now == place and still
 
     def _approach(self, dx: int, dy: int, *, fast: bool) -> None:
         """Go most of a long way, or all of a short one."""
@@ -147,33 +148,39 @@ class Pointer:
         self.guest.move_mouse(dx, dy)
         self.sleep(PACKET_S)
 
-    def _settled(self, known: list[Spot], before: Place) -> Place:
-        """Return the place once it holds still after a move, or after a while without one."""
-        last = before
+    def _settled(self, known: list[Spot], before: Place) -> tuple[Place, bool]:
+        """Look until the place holds still after a move, or for a while; tell if it does."""
+        last, still = before, False
         for _ in range(LOOKS):
             self.sleep(LOOK_S)
             now = _where(self.guest, known)
-            if now == last != before:
+            still, last = now == last, now
+            if still and now != before:
                 break
-            last = now
-        return last
+        return last, still
 
     def _locate(self, size: Place) -> list[Spot]:
-        """Find where the guest keeps the place: go to corners, see what in the memory follows."""
+        """Find where the guest keeps the place, with more patience if it takes its time."""
+        for pause in CORNER_S:
+            spots = self._followers(size, pause)
+            if spots:
+                return spots[:KEEP]
+        raise NotClickedError("no mouse pointer: the guest has none, or is too busy to move it")
+
+    def _followers(self, size: Place, pause: float) -> list[Spot]:
+        """Go to corners, and see what in the memory follows."""
         right, bottom = size[0] - 1, size[1] - 1
-        self._slam(1, 1, size)
+        self._slam(1, 1, size, pause)
         spots = list(_search(self.guest.whole_memory(), (right, bottom)))
         for corner in ((0, 0), (right, 0)):
-            self._slam(1 if corner[0] else -1, -1, size)
+            self._slam(1 if corner[0] else -1, -1, size, pause)
             spots = [spot for spot in spots if spot.read(self.guest) == corner]
-        if not spots:
-            raise NotClickedError("no mouse pointer: the guest has none, or is too busy to move it")
-        return spots[:KEEP]
+        return spots
 
-    def _slam(self, x: int, y: int, size: Place) -> None:
+    def _slam(self, x: int, y: int, size: Place, pause: float) -> None:
         for _ in range(2 + max(size) // SLAM):
             self._send(x * SLAM, y * SLAM)
-        self.sleep(CORNER_S)
+        self.sleep(pause)
 
     def _load(self) -> list[Spot]:
         try:

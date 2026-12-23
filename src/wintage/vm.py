@@ -11,7 +11,7 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from wintage.clicking import Click, place_of
+from wintage.clicking import Click, aim
 from wintage.fontfiles import FontsMissingError
 from wintage.fonts import load_fonts
 from wintage.health import BIOS_TICKS, Probe, parse_registers
@@ -215,8 +215,7 @@ class Vm:
         double: bool = False,
     ) -> None:
         """Click on a text (a regular expression) or at a place; NotClickedError if it cannot."""
-        click = Click(text, at, button, double)
-        self.move_to(place_of(self, click, self.frame()))
+        aim(self, Click(text, at, button, double), self.frame())
         self.press_button(button, double=double)
 
     def _held(self, keys: tuple[str, ...]) -> contextlib.AbstractContextManager[None]:
