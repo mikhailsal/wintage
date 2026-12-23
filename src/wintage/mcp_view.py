@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.clicking import Click
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, crop
 from wintage.mcp_server import JsonObject, text
@@ -54,6 +55,13 @@ def _png_path(arguments: JsonObject, name: str) -> Path | None:
     if not path.is_absolute() or path.suffix.lower() != ".png" or "\0" in value:
         raise UsageError(f"{name} must be the absolute path of a .png file, not {value!r}")
     return path
+
+
+def click_of(arguments: JsonObject) -> Click | None:
+    """Build the click the arguments ask for, or None."""
+    names = ("click", "click_at", "button")
+    text_, place, button = (string(arguments, name) for name in names)
+    return Click.of(text_, place, button, double=arguments.get("double") is True)
 
 
 def wait_spec(arguments: JsonObject) -> WaitSpec | None:

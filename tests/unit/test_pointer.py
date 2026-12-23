@@ -1,0 +1,120 @@
+"""Bringing the pointer to a place, with a guest that treats the moves as Windows does."""
+
+from __future__ import annotations
+
+import json
+import struct
+from typing import TYPE_CHECKING
+
+import pytest
+
+from wintage.png import RgbImage
+from wintage.pointer import KNOWN, NotClickedError, Pointer
+from wintage.qemu import MachinePaths, machine_paths
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+WIDTH, HEIGHT = 320, 200
+PLACE, WIDE, STALE = 100, 203, 300  # addresses: the place twice, and what only looks like it
+
+
+class Guest:
+    """Keeps the pointer's place in its memory; doubles fast moves, and may lose some."""
+
+    def __init__(self, paths: MachinePaths, *, gain: int = 2, loses: int = 0) -> None:
+        self.paths = paths
+        self.gain = gain
+        self.loses = loses  # every so many-th move
+        self.moves = 0
+        self.searches = 0
+        self.dead = False
+        self.memory = bytearray(400)
+        self.memory[STALE : STALE + 4] = struct.pack("<HH", WIDTH - 1, HEIGHT - 1)
+        self.put(WIDTH // 2, HEIGHT // 2)
+
+    @property
+    def place(self) -> tuple[int, int]:
+        x, y = struct.unpack_from("<HH", self.memory, PLACE)
+        return x, y
+
+    def put(self, x: int, y: int) -> None:
+        struct.pack_into("<HH", self.memory, PLACE, x, y)
+        struct.pack_into("<II", self.memory, WIDE, x, y)
+
+    def frame(self) -> RgbImage:
+        return RgbImage(WIDTH, HEIGHT, bytes(3 * WIDTH * HEIGHT))
+
+    def read_memory(self, address: int, size: int) -> bytes:
+        return bytes(self.memory[address : address + size])
+
+    def whole_memory(self) -> bytes:
+        self.searches += 1
+        return bytes(self.memory)
+
+    def move_mouse(self, dx: int, dy: int) -> None:
+        self.moves += 1
+        if self.dead or (self.loses and self.moves % self.loses == 0):
+            return
+        gain = self.gain if max(abs(dx), abs(dy)) > 3 else 1
+        x, y = self.place
+        self.put(
+            max(0, min(WIDTH - 1, x + dx * gain)),
+            max(0, min(HEIGHT - 1, y + dy * gain)),
+        )
+
+
+@pytest.fixture
+def paths(tmp_path: Path) -> MachinePaths:
+    paths = machine_paths(tmp_path, "m")
+    paths.folder.mkdir()
+    return paths
+
+
+def go(guest: Guest, x: int, y: int) -> None:
+    Pointer(guest, lambda _seconds: None).move_to((x, y))
+
+
+@pytest.mark.parametrize("gain", [1, 2, 8])
+@pytest.mark.parametrize("loses", [0, 7])
+def test_the_pointer_comes_exactly_whatever_the_guest_makes_of_the_moves(
+    paths: MachinePaths, gain: int, loses: int
+) -> None:
+    guest = Guest(paths, gain=gain, loses=loses)
+    for place in ((300, 180), (3, 5), (150, 100), (151, 100), (0, 0), (WIDTH - 1, HEIGHT - 1)):
+        go(guest, *place)
+        assert guest.place == place
+    assert guest.searches == 1  # the memory is searched once
+
+
+def test_a_guest_started_anew_is_searched_again(paths: MachinePaths) -> None:
+    """The old address holds just the place that is asked for: it must not be believed."""
+    guest = Guest(paths)
+    (paths.folder / KNOWN).write_text(json.dumps([[STALE, 0]]), encoding="utf-8")
+    guest.memory[STALE : STALE + 4] = struct.pack("<HH", 40, 50)
+    go(guest, 40, 50)
+    assert guest.place == (40, 50)
+    assert guest.searches == 1
+
+
+@pytest.mark.parametrize("known", ["", "[[1", "{}", "[[1, 9]]", "[]", '[["x", 0]]'])
+def test_a_damaged_note_of_the_address_is_no_obstacle(paths: MachinePaths, known: str) -> None:
+    guest = Guest(paths)
+    (paths.folder / KNOWN).write_text(known, encoding="utf-8")
+    go(guest, 10, 20)
+    assert guest.place == (10, 20)
+
+
+def test_a_guest_without_a_mouse_is_said_so(paths: MachinePaths) -> None:
+    guest = Guest(paths)
+    guest.dead = True
+    with pytest.raises(NotClickedError, match="no mouse pointer"):
+        go(guest, 10, 20)
+    assert not (paths.folder / KNOWN).exists()
+
+
+def test_a_place_outside_the_screen_moves_nothing(paths: MachinePaths) -> None:
+    guest = Guest(paths)
+    with pytest.raises(NotClickedError, match="320,10 is outside the 320x200 screen"):
+        go(guest, WIDTH, 10)
+    assert guest.moves == 0

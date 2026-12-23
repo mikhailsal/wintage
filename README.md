@@ -34,8 +34,8 @@ their own tests.
    layer and is gone afterwards. An installed system is built once and reused.
 5. **One observation per call.** For an agent, a screenshot or a text screen is one tool call,
    and so is each key press or click.
-6. **Precise input.** The keyboard comes first. For the mouse: absolute pointing where the
-   guest supports it, and calibrated relative moves where it does not.
+6. **Precise input.** The keyboard comes first. The mouse goes to an exact pixel, or to a
+   text on the screen, and nothing is clicked if it cannot get there.
 7. **Several emulators, one interface.** QEMU first. VMware (through VNC and its parallel-port
    file) and others later, behind the same commands.
 
@@ -46,7 +46,7 @@ their own tests.
   pid file, LPT1 file.
 - The `wintage` command: `machines`, `up`, `down`, `status`, `text` (the text on the
   screen), `find` (where a text is, to click on it), `shot` (PNG, whole or a region), `key`, `type`,
-  `wait`, `health`, `save`/`load` (the whole machine state).
+  `click`, `wait`, `health`, `save`/`load` (the whole machine state).
 - Text in every mode. A text screen comes from video memory. A Windows 9x desktop is read by the
   bitmap fonts that `wintage fonts win98se` copies once from the machine's own disk into `var/`
   (never into git): every line with its place, menus, bold titles and disabled buttons too, in
@@ -54,9 +54,12 @@ their own tests.
   names that command. What cannot be read, such as a letter under the mouse pointer, shows as "�". TrueType
   text (web pages, WordPad, often a DOS window) is not read yet.
 - Waiting on the screen instead of sleeping: for text, a picture, a change or
-  stillness; `key` and `type` wait the same way after acting and can save a screenshot, so
+  stillness; `click`, `key` and `type` wait the same way after acting and can save a screenshot, so
   "act, wait, look" is one command. Blinking cursors are ignored. A wait fails fast when the
   machine stops or hangs (the BIOS timer stands still in real mode); `health` reports the same.
+- The mouse in Windows 98: `wintage click win98se@try1 "Пуск"` finds the text and clicks on it;
+  `--at x,y`, `--right`, `--double`. It needs no driver in the guest. The first click of a run
+  takes some 5 s more.
 - Throwaway runs: `wintage up win98se@try1` runs the machine on a temporary layer over its disk,
   and `down` deletes it. `wintage ready` freezes a run (disk layer and memory) into a ready point,
   and `up name@run --ready TAG` goes on from there: a Windows 98 desktop in about 1-3 s instead
@@ -69,7 +72,7 @@ their own tests.
   opening a page in it. See [docs/recipes.md](docs/recipes.md).
 - A QMP client, a text-screen decoder, PPM-to-PNG and PNG reading, standard library only.
 - An MCP server for AI agents, `wintage mcp`: copy `.mcp.example.json` to `.mcp.json`
-  (gitignored) and set the paths. Its tool `act` types, presses keys, waits for a text, a picture,
+  (gitignored) and set the paths. Its tool `act` clicks, types, presses keys, waits for a text, a picture,
   a change or stillness, and returns the screen as text or as an image, all in one call.
   `play` and `draft` are for recipes; `look`, `health`, `machines`, `up`, `down`, `ready`, `save`
   and `load` do the rest. It reaches

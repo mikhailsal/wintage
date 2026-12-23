@@ -1,4 +1,4 @@
-"""Control of a running machine: screen, keyboard and saved states, all over QMP."""
+"""Control of a running machine: screen, keyboard, mouse and saved states, all over QMP."""
 
 from __future__ import annotations
 
@@ -11,13 +11,23 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.clicking import Click, place_of
 from wintage.fontfiles import FontsMissingError
 from wintage.fonts import load_fonts
 from wintage.health import BIOS_TICKS, Probe, parse_registers
 from wintage.image import Region, crop
-from wintage.keys import BIOS_SHIFT_FLAGS, key_events, keys_for_char, parse_combo, seen_down
+from wintage.keys import (
+    BIOS_SHIFT_FLAGS,
+    button_events,
+    key_events,
+    keys_for_char,
+    move_events,
+    parse_combo,
+    seen_down,
+)
 from wintage.playing import RecipeFailedError, play, words_on_screen
 from wintage.png import RgbImage, encode_png, parse_ppm
+from wintage.pointer import Pointer
 from wintage.qmp import QmpClient, QmpClosedError, QmpError
 from wintage.reading import Reader
 from wintage.recipe import find_recipe
@@ -50,6 +60,8 @@ PRESS_PAUSE_S = 0.04
 COMBO_HOLD_S = 0.6
 COMBO_SEEN_S = 2.0  # wait no longer than this for the guest to see the keys
 TYPE_HOLD_S = 0.04
+BUTTON_HOLD_S = 0.1
+DOUBLE_PAUSE_S = 0.08  # Windows takes two clicks within 0.5 s as a double one
 SAVE_MEMORY_TIMEOUT = 120.0
 WRITER_TIMEOUT = 10.0  # s for the last piece of the memory to reach the disk
 _STATE_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")  # it goes into a command line
@@ -93,6 +105,10 @@ class Vm:
     def read_memory(self, address: int, size: int) -> bytes:
         """Bytes of the guest's physical memory."""
         return self._dump(".bin", "pmemsave", val=address, size=size)
+
+    def whole_memory(self) -> bytes:
+        """Return all of the guest's physical memory."""
+        return self.read_memory(0, self.machine.qemu.memory_mb << 20)
 
     def text_screen(self) -> TextScreen | None:
         """Return the text screen, or None when the BIOS says a graphics mode is on."""
@@ -172,15 +188,49 @@ class Vm:
             # The keyboard's buffer holds 16 bytes: a shifted character gets twice the time.
             sleep(TYPE_HOLD_S * (2 * len(keys) - 1))
 
-    @contextlib.contextmanager
-    def _held(self, keys: tuple[str, ...]) -> Iterator[None]:
+    def move_mouse(self, dx: int, dy: int) -> None:
+        """Move the mouse by so many of its own units; Windows makes pixels of them its own way."""
+        self.qmp.execute("input-send-event", move_events(dx, dy))
+
+    def move_to(self, place: tuple[int, int], sleep: Sleep | None = None) -> None:
+        """Bring the mouse pointer to a place of the screen, x and y in pixels."""
+        Pointer(self, sleep or time.sleep).move_to(place)
+
+    def press_button(
+        self, button: str = "left", *, double: bool = False, sleep: Sleep | None = None
+    ) -> None:
+        """Press a mouse button where the pointer is, once or twice, and release it."""
+        sleep = sleep or time.sleep
+        for pause in (0, DOUBLE_PAUSE_S) if double else (0,):
+            sleep(pause)
+            with self._down(button_events(button, down=True), button_events(button, down=False)):
+                sleep(BUTTON_HOLD_S)
+
+    def click(
+        self,
+        text: str | None = None,
+        *,
+        at: tuple[int, int] | None = None,
+        button: str = "left",
+        double: bool = False,
+    ) -> None:
+        """Click on a text (a regular expression) or at a place; NotClickedError if it cannot."""
+        click = Click(text, at, button, double)
+        self.move_to(place_of(self, click, self.frame()))
+        self.press_button(button, double=double)
+
+    def _held(self, keys: tuple[str, ...]) -> contextlib.AbstractContextManager[None]:
         """Keep keys down together.
 
         Not QMP's ``send-key``: it waits after every key of a combination, going down and up.
         """
-        up = key_events(keys[::-1], down=False)
+        return self._down(key_events(keys, down=True), key_events(keys[::-1], down=False))
+
+    @contextlib.contextmanager
+    def _down(self, down: dict[str, object], up: dict[str, object]) -> Iterator[None]:
+        """Keep keys or a mouse button down."""
         try:
-            self.qmp.execute("input-send-event", key_events(keys, down=True))
+            self.qmp.execute("input-send-event", down)
             yield
             self.qmp.execute("input-send-event", up)
         except BaseException:  # a key left down would spoil everything typed later
@@ -188,7 +238,7 @@ class Vm:
             raise
 
     def _release(self, up: dict[str, object]) -> None:
-        """Let keys go after a failure, as well as it can be done."""
+        """Let keys or a button go after a failure, as well as it can be done."""
         if not self.qmp.unanswered:
             with contextlib.suppress(OSError, QmpError):
                 self.qmp.execute("input-send-event", up)

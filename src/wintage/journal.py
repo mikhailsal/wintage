@@ -1,4 +1,4 @@
-"""The journal of a throwaway run: what was typed, pressed and waited for, and the screens.
+"""The journal of a throwaway run: what was clicked, typed, pressed and waited for, and the screens.
 
 ``wintage draft`` makes a recipe of it. It lies in the run's folder and is deleted with the run.
 It holds everything typed, passwords too, so the folder is closed to other users. A base
@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
 from wintage.png import RgbImage, decode_png, encode_png
+from wintage.pointer import NOT_CLICKED, NotClickedError
 from wintage.qmp import QmpError
 from wintage.textscreen import TextScreen
 from wintage.waiting import FailureSeenError, UnwatchedError, WaitSpec, WaitTimeoutError
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
     from wintage.acting import Outcome, Step
+    from wintage.clicking import Click
     from wintage.qemu import MachinePaths
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen
@@ -75,6 +77,8 @@ class Result:
 def step_fields(step: Step) -> Fields:
     """Return a step as a recipe has it, without the fields that say nothing new."""
     fields: Fields = {}
+    if step.click:
+        fields = _click_fields(step.click)
     if step.text:
         fields["type"] = step.text
     if step.keys:
@@ -92,6 +96,15 @@ def step_fields(step: Step) -> Fields:
         "timeout": spec.timeout if spec.timeout != DEFAULT_TIMEOUT else None,
     }
     return {**fields, **{name: value for name, value in said.items() if value is not None}}
+
+
+def _click_fields(click: Click) -> Fields:
+    fields: Fields = {"click": click.text}
+    if click.at is not None:
+        fields = {"click_at": f"{click.at[0]},{click.at[1]}"}
+    if click.button != "left":
+        fields["button"] = click.button
+    return {**fields, "double": True} if click.double else fields
 
 
 @contextmanager
@@ -114,6 +127,9 @@ def recording(vm: Vm, did: Fields) -> Iterator[Result]:
         result.message, result.frame = error.reason, error.frame
         if isinstance(error, FailureSeenError):
             result.screen = error.screen
+        raise
+    except NotClickedError as error:
+        result.message = f"{NOT_CLICKED}: {error}"
         raise
     except BaseException as error:
         alive = False  # or its answer to another question may be on its way

@@ -36,7 +36,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from wintage.acting import Step, knowing_old_failure
+from wintage.acting import Step, give_input
 from wintage.cli_recipe import add_recipe_commands
 from wintage.cli_text import checked_pattern, cmd_fonts, print_places, print_text
 from wintage.cli_wait import (
@@ -50,6 +50,7 @@ from wintage.cli_wait import (
     run_wait,
     spec_from_args,
 )
+from wintage.clicking import Click
 from wintage.journal import recording, step_fields
 from wintage.mcp_tools import serve_stdio
 from wintage.qemu import LaunchError
@@ -142,19 +143,14 @@ def cmd_shot(workspace: Workspace, args: argparse.Namespace) -> int:
 
 
 def _do(workspace: Workspace, args: argparse.Namespace, step: Step) -> int:
-    """Type, press, then wait; a change counts from before the input."""
+    """Click, type, press, then wait; a change counts from before the input."""
 
     def run(vm: Vm) -> int:
-        spec, reference = step.wait, None
+        done, reference = step, None
         with recording(vm, step_fields(step)) as result:
-            if spec is not None and (step.text or step.keys):
-                reference = vm.frame()
-                spec = knowing_old_failure(vm, spec, reference)
-            if step.text:
-                vm.type_text(step.text)
-            for combo in step.keys:
-                vm.press(combo)
-            code = run_wait(vm, spec, args, reference)
+            if step.acts:
+                done, reference = give_input(vm, step, vm.frame())
+            code = run_wait(vm, done.wait, args, reference)
             result.ok, result.message = True, "done"
         return code
 
@@ -169,6 +165,18 @@ def cmd_key(workspace: Workspace, args: argparse.Namespace) -> int:
 def cmd_type(workspace: Workspace, args: argparse.Namespace) -> int:
     """Type text (US layout); then wait if asked."""
     return _do(workspace, args, Step(args.text, wait=spec_from_args(args)))
+
+
+def cmd_click(workspace: Workspace, args: argparse.Namespace) -> int:
+    """Click on a text or at a place; then wait if asked."""
+    button = "right" if args.right else None
+    try:
+        click = Click.of(args.what, args.at, button, double=args.double)
+    except ValueError as error:
+        raise UsageError(str(error)) from error
+    if click is None:
+        raise UsageError("click on what? Give a text, or --at X,Y")
+    return _do(workspace, args, Step(wait=spec_from_args(args), click=click))
 
 
 def cmd_wait(workspace: Workspace, args: argparse.Namespace) -> int:
@@ -263,6 +271,14 @@ def _add_input_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]
     typing.add_argument("text")
     add_wait_options(typing, after_action=True)
     typing.set_defaults(handler=cmd_type)
+    click = sub.add_parser("click", help="click on a text of the screen, or at a place")
+    click.add_argument("machine")
+    click.add_argument("what", nargs="?", help="regular expression for the text to click on")
+    click.add_argument("--at", metavar="X,Y", help="click here, in pixels")
+    click.add_argument("--right", action="store_true", help="with the right button")
+    click.add_argument("--double", action="store_true", help="twice")
+    add_wait_options(click, after_action=True)
+    click.set_defaults(handler=cmd_click)
     wait = sub.add_parser("wait", help="wait for text, a picture, a change or stillness")
     wait.add_argument("machine")
     add_wait_options(wait, after_action=False)

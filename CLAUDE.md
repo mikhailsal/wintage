@@ -14,7 +14,8 @@ interface.
   (regular expressions with a time limit), `fonts.py`, `keys.py`, `png.py`,
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
   `waiting.py` (waits on the screen), `image.py` (picture templates), `health.py` (hang check),
-  `targets.py` (`name@run`, start, stop), `acting.py` (type, press, wait, look), `tables.py`
+  `pointer.py` (the mouse to a pixel), `clicking.py` (what to click),
+  `targets.py` (`name@run`, start, stop), `acting.py` (click, type, press, wait, look), `tables.py`
   (checked TOML tables), `recipe.py` (format), `playing.py`, `journal.py` (what was done with a
   run), `draft.py` (a recipe out of it), `mcp_server.py` (protocol), `mcp_tools.py` (tools),
   `mcp_view.py` (screens as answers), `cli.py`, `cli_*.py`.
@@ -77,6 +78,8 @@ uv run wintage fonts win98se                # once, machine off: fonts to read g
 uv run wintage shot win98se /tmp/s.png [--region x,y,w,h]    # any mode
 uv run wintage key win98se alt-f4 ret
 uv run wintage type win98se "dir c:"        # US layout only, for now
+uv run wintage click win98se "Пуск" --text "Программы"       # on a text; [--right] [--double]
+uv run wintage click win98se --at 300,200   # or at a pixel
 uv run wintage wait win98se "regex" --timeout 100            # any screen
 uv run wintage wait win98se --image ok.png  # or --change, or --stable 2: any screen
 uv run wintage key win98se ret --change --stable 1 --shot /tmp/s.png   # act, wait, look
@@ -108,7 +111,14 @@ uv run wintage down win98se@try1            # stop and delete
   that is typed until `down`. Read a draft before it goes into git.
 - Windows draws a menu or a window from the top down: wait for the last thing drawn, or add
   `--stable 1`, before you look for something else on the same screen.
-Waiting (`wait`, and `key`/`type` with the same options):
+Mouse (`click`; in `act` and in recipes `click`, `click_at`, `button`, `double`):
+- The text must be in one place, or be a whole line in only one; else nothing is clicked (exit 1;
+  `act` says `NOT CLICKED`) and the message lists the places. It is matched line by line: the name of an icon
+  may take two lines, and either will do.
+- The first click of a run takes about 5 s more: it looks for the pointer in the guest's memory.
+- After a click the pointer stays there: a tooltip may come up, and a menu item under it lights up.
+- Needs a guest with a mouse driver that is up: Windows, not DOS.
+Waiting (`wait`, and `click`/`key`/`type` with the same options):
 - Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys),
   `--stable S` (nothing moves for S seconds: a dialog has finished drawing), `--image PNG`
   (exact match; cut templates with `shot --region`, in the same video mode and colour depth),
@@ -136,11 +146,11 @@ Text in graphics modes (`text`, `find`, `wait`):
   `var/<name>/fonts` holds anything but plain `.fon` files; the old fonts stay then.
 - Left idle for a while, Windows 98 blanks the screen and `text` prints nothing: press `ctrl`.
 MCP: `.mcp.json` (gitignored, from `.mcp.example.json`) starts `wintage mcp`. If you have its tools,
-prefer them to the commands above: `act` types, presses, waits and returns the screen in one call;
+prefer them to the commands above: `act` clicks, types, presses, waits and returns the screen in one call;
 `play` and `draft` are the recipe commands.
 - Give `act` an `until_text` when you know what comes. Without a wait it returns once the screen
   has changed and stood still for a second: a slow machine may pause longer half-way.
-- Results that begin with TIMEOUT, FAILURE SEEN, RECIPE FAILED, NOTHING CHANGED, BAD PATTERN,
+- Results that begin with TIMEOUT, FAILURE SEEN, NOT CLICKED, RECIPE FAILED, NOTHING CHANGED, BAD PATTERN,
   SCREEN NOT READ (`fail_text` with no fonts to read the screen with) or MACHINE STOPPED OR HUNG
   are not marked as errors: read the first line.
 - `save_to` (only in `act`; without input it just looks) wants a new file name each time. `save`
@@ -148,7 +158,7 @@ prefer them to the commands above: `act` types, presses, waits and returns the s
 - With `stable` after input, `timeout` covers the reaction and the stillness together.
 - A tool or parameter added to `mcp_tools.py` is seen by a client only after it restarts the server.
 - The vnc-controller in the same file looks at 127.0.0.1:5900 with no password. It is for VMware
-  machines; for `win98se` the wintage tools do all it does except the mouse.
+  machines; for `win98se` the wintage tools do all it does.
 
 ## Follow-ups (TODOS.md)
 Anything noticed but not done goes into `TODOS.md` in gstack's format
