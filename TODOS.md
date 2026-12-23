@@ -166,6 +166,18 @@ The owner's guess (2026-12-23): mostly combinations are lost. Not only they: in 
 **Priority:** P4
 **Depends on:** None
 
+### "Nothing was typed or pressed" after a try to change the layout
+
+**What:** When the layout cannot be changed, say that its key combinations were pressed.
+
+**Why:** `type "ж"` in a Windows with the English layout only ends with "nothing was typed or pressed", though Alt+Shift and Ctrl+Shift were pressed to find the Russian one. Nothing of the step reached the guest, so `draft` is right to leave it out; only the words are wrong.
+
+**Context:** `NOTHING_DONE` in `src/wintage/typist.py`, added by `give_input` in `src/wintage/acting.py`; `draft.py` looks for the same words. "no text or key of the step reached the guest" would be true. Found by the last review of PR #11.
+
+**Effort:** XS
+**Priority:** P4
+**Depends on:** None
+
 ### Boot device of a running machine
 
 **What:** `wintage boot <machine> d|c`: the device for the next guest reboot.

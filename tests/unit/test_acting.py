@@ -272,6 +272,29 @@ def test_a_failure_after_the_input_does_not_say_that_nothing_was_done(step: Step
     assert act(vm, step).message == "NOT TYPED: the layout went away"
 
 
+# Value: protects=a click or a text before the refused key is not said to be missing
+# Value: fails_when=the input that was given is not recorded: `draft` would leave it out
+# Value: why_new=only a pressed key before the refusal had a test; seam=none; no_claim=the layout
+@pytest.mark.parametrize(
+    "step", [Step(click=Click(at=(1, 1)), keys=("alt-ф",)), Step("a", ("alt-ф",))]
+)
+def test_a_refused_key_after_other_input_does_not_say_that_nothing_was_done(step: Step) -> None:
+    class RefusingVm(FakeVm):
+        def move_to(self, _place: tuple[int, int], _sleep: Callable[[float], None]) -> None:
+            """Pretend that there is a mouse."""
+
+        def press_button(self, button: str, **_how: object) -> None:
+            self.did.append(button)
+
+        def press(self, _combo: str, _sleep: Callable[[float], None]) -> None:
+            raise NotTypedError("no layout")
+
+    vm = RefusingVm()
+    vm.machine = dataclasses.replace(vm.machine, codepage="cp866")
+    assert act(vm, step).message == "NOT TYPED: no layout"
+    assert vm.did
+
+
 def test_a_cancelled_step_presses_no_more_keys() -> None:
     vm = FakeVm()
 
