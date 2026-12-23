@@ -187,6 +187,48 @@ def test_the_text_of_the_old_window_does_not_count_for_the_new_one(late: int) ->
         run(machine, WaitSpec(window="Run", text="Open", timeout=4))
 
 
+@pytest.mark.parametrize("late", range(20))
+def test_a_window_that_becomes_readable_does_not_take_the_text_of_before(late: int) -> None:
+    turn = 1 + late / 20
+    machine = Drawn(
+        title=lambda t: None if t < turn else "Run",
+        screen=lambda t: frame((0, 0, 8, 8)) if t < turn else frame(),
+    )
+    with pytest.raises(WaitTimeoutError, match="active window: 'Run'"):
+        run(machine, WaitSpec(window="Run", text="Open", timeout=4))
+
+
+@pytest.mark.parametrize("late", range(20))
+def test_a_line_highlighted_before_its_window_was_active_does_not_count(late: int) -> None:
+    turn = 1 + late / 20
+
+    class Raised(Drawn):
+        def front(self, frame: RgbImage | None = None) -> Front:
+            front = super().front(frame)
+            return replace(front, layers=(replace(front.layers[0], active=self.t >= turn),))
+
+    navy, white = (
+        RgbImage(WIDTH, HEIGHT, bytes(colour) * (WIDTH * HEIGHT))
+        for colour in ((0, 0, 128), (255, 255, 255))
+    )
+    machine = Raised(title=lambda _t: "Files", screen=lambda t: navy if t < turn else white)
+    with pytest.raises(WaitTimeoutError, match="nothing is highlighted"):
+        run(machine, WaitSpec(highlighted="Open", timeout=4))
+
+
+def test_unread_windows_are_looked_for_once_in_a_look() -> None:
+    looks = []
+
+    class Booting(Drawn):
+        def front(self, frame: RgbImage | None = None) -> Front:
+            looks.append(self.t)
+            return super().front(frame)
+
+    with pytest.raises(WaitTimeoutError):
+        run(Booting(), WaitSpec(window="Run", text="Open", timeout=2))
+    assert len(set(looks)) == len(looks) > 2
+
+
 def test_a_highlighted_line_of_a_window_is_waited_for() -> None:
     def screen(t: float) -> RgbImage:
         lit = (0, 0, 128) if t >= 1 else (255, 255, 255)

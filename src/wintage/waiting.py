@@ -278,7 +278,8 @@ class _Run:
             self.frame, self.frame_at = self.source.frame(), self.now()
         frame = self.frame if need_frame else None
         if windows:  # before the text: that is slow
-            self.front = self._windows(frame)
+            blind = with_picture and before is None  # once is enough: it may search all the memory
+            self.front = None if blind else self._windows(frame)
         if with_picture and self.front is not None and before != self.front:
             self.front, self.no_front = (
                 None,
