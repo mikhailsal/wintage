@@ -1,11 +1,13 @@
 # Pages come over the network; from the guest, 10.0.2.2 is this computer's 127.0.0.1.
 # The title must differ from the one of the page before: the old one would pass for the new one.
-# Give the whole title, from its first character on; a page without one shows its address there.
-# Internet Explorer shows the first 95 characters or so of a title: give no more than it shows.
-# An error page is a failure, and so is any page whose title begins like one ("HTTP 404 ..."): to
-# open it on purpose takes a recipe of its own. After an error page, the next one with the same
-# title is told only by the timeout: Internet Explorer keeps the old title until the page comes.
-about = "Open a page in the Internet Explorer that is in front; ends when its title shows (give all of it)"
+# Give the title as the title bar shows it: from its first character on, and only the first 95 or so
+# of a longer one. A page without a title shows its address there.
+# Failures are the browser's own error pages, and every page whose title begins with "HTTP 4xx " or
+# "HTTP 5xx ", also one opened on purpose: that takes a recipe of its own. A site's own error page is
+# not known as one: it ends in a timeout, or passes if it has the title asked for.
+# After an error page, the next one with the same title is told only by the timeout: Internet
+# Explorer keeps the old title until the page comes.
+about = "Open a page in the Internet Explorer that is in front; ends when its title shows (give it as the title bar does)"
 params = ["url", "title"]
 
 [[step]]
