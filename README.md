@@ -58,8 +58,8 @@ their own tests.
   text modes too. `text --active` and `find --active` leave out the windows behind, and a click on a
   text that is in several places, not a whole line in just one of them, goes to the one in the active
   window.
-- Waiting on the screen instead of sleeping: for text, a picture, a change or
-  stillness; `click`, `key` and `type` wait the same way after acting and can save a screenshot, so
+- Waiting on the screen instead of sleeping: for text, the title of the active window, the
+  highlighted line of a menu or a list, a picture, a change or stillness; `click`, `key` and `type` wait the same way after acting and can save a screenshot, so
   "act, wait, look" is one command. Blinking cursors are ignored. A wait fails fast when the
   machine stops or hangs (the BIOS timer stands still in real mode); `health` reports the same.
 - The mouse in Windows 98: `wintage click win98se@try1 "Пуск"` finds the text and clicks on it;
@@ -77,8 +77,8 @@ their own tests.
   opening a page in it. See [docs/recipes.md](docs/recipes.md).
 - A QMP client, a text-screen decoder, PPM-to-PNG and PNG reading, standard library only.
 - An MCP server for AI agents, `wintage mcp`: copy `.mcp.example.json` to `.mcp.json`
-  (gitignored) and set the paths. Its tool `act` clicks, types, presses keys, waits for a text, a picture,
-  a change or stillness, and returns the screen as text or as an image, all in one call.
+  (gitignored) and set the paths. Its tool `act` clicks, types, presses keys, waits for a text, a
+  window, a highlighted line, a picture, a change or stillness, and returns the screen as text or as an image, all in one call.
   `play` and `draft` are for recipes; `look`, `health`, `machines`, `up`, `down`, `ready`, `save`
   and `load` do the rest. It reaches
   every machine and run; the vnc-controller in the same file is for VMware machines.

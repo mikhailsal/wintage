@@ -30,8 +30,9 @@ if TYPE_CHECKING:
     from wintage.waiting import AnyScreen
 
 INPUT = ("click", "click_at", "button", "double", "type", "keys")
-PATTERNS = ("click", "until_text", "fail_text")
-SURE = ("until_text", "until_image")  # these name what should come
+SAID = ("until_text", "until_window", "until_highlighted")  # looked for on the whole screen
+PATTERNS = ("click", *SAID, "fail_text")
+SURE = (*SAID, "until_image")  # these name what should come
 MORE = 3  # other new texts to mention
 LONGEST = 60  # characters of a suggested text
 _BREAKS = re.compile(r"[\u2500-\u259f|]+|\s{3,}")  # frames and columns of text screens
@@ -86,8 +87,9 @@ class _Drafted:
         if "until_change" in own and "until_change" in look:
             return None  # two changes, one after the other
         if "stable" in own:
-            by_text = "until_text" in look and "stable" not in look  # then the region is free
-            if not by_text and look.get("region") != own.get("region"):
+            said = any(name in look for name in SAID)
+            free = said and "stable" not in look  # the region is for the stillness alone
+            if not free and look.get("region") != own.get("region"):
                 return None  # one region would have to do for both
             kept |= {name: own[name] for name in ("stable", "region") if name in own}
         joined = {**typed, **kept, **look}

@@ -12,7 +12,7 @@ import pytest
 
 from wintage.cli_text import print_front
 from wintage.throwaway import ready_names
-from wintage.waiting import WaitSpec
+from wintage.waiting import WaitSpec, WaitTimeoutError
 from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
@@ -51,7 +51,7 @@ def test_windows_tells_what_is_in_front(
     vm.press("ctrl-esc")
     vm.wait_for_text("Завершение работы")
     vm.press("up")
-    vm.wait(WaitSpec(stable=1))
+    vm.wait(WaitSpec(highlighted="^Завершение работы"))
     assert highlighted(vm, capsys) == ["Завершение работы..."]
     vm.press("up")
     vm.wait(WaitSpec(stable=1))
@@ -65,18 +65,17 @@ def test_windows_tells_what_is_in_front(
         (chosen,) = highlighted(vm, capsys)
     assert chosen.startswith("Выполнить")
     vm.press("ret")
-    vm.wait_for_text("Открыть:")
-    vm.wait(WaitSpec(stable=1))
+    vm.wait(WaitSpec(window="^Запуск программы$", text="Открыть:"))
     front = vm.front()
     assert named(front.active) == ("dialog", "Запуск программы")
     assert named(front.focus)[0] == "Edit"
 
     vm.type_text("notepad\n")
-    vm.wait_for_text("Безымянный - Блокнот")
-    vm.wait(WaitSpec(stable=1))
+    vm.wait(WaitSpec(window="Блокнот$", stable=1))
     assert named(vm.front().active) == ("Notepad", "Безымянный - Блокнот")
     vm.press("f10")
     vm.press("down")
-    vm.wait_for_text("Открыть")
-    vm.wait(WaitSpec(stable=1))
+    vm.wait(WaitSpec(window="Блокнот$", highlighted="^Создать$"))
     assert highlighted(vm, capsys) == ["Создать"]
+    with pytest.raises(WaitTimeoutError, match="active window: 'Безымянный - Блокнот'"):
+        vm.wait(WaitSpec(window="Запуск программы", timeout=1))

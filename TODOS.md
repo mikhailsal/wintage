@@ -186,16 +186,16 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
-### Wait for a window or a highlighted line
+### The draft knows nothing of windows
 
-**What:** `wait --window "regex"` (the title of the active window) and `wait --highlighted "regex"`, in `act` and in recipes too.
+**What:** `draft` could suggest `until_window` when an input brought another active window, and say so if the window or the highlighted line it waited for was there before the input, as it does for a text.
 
-**Why:** A recipe that walks a menu with the arrow keys, or waits for a dialog, now waits for a text anywhere on the screen; the same text may stand in a window behind.
+**Why:** A window's title is a surer sign than a text that was new on the screen, which is what is suggested now.
 
-**Context:** `Vm.front()` and `highlight.py` tell both for one frame; `waiting.py` needs them as conditions of a `WaitSpec`. A look costs 0.1 s for the window, 1-2 s for the highlighted line in a graphics mode (the text must be read).
+**Context:** The journal keeps the screen before and after a step as a picture or a text, not the active window (`Shown` in `journal.py`); reading it costs some 0.1 s a step, and 2-5 s while Windows is starting.
 
 **Effort:** S
-**Priority:** P3
+**Priority:** P4
 **Depends on:** None
 
 ### The active window: known gaps
@@ -461,6 +461,14 @@ P4 someday.
 **Depends on:** None
 
 ## Completed
+
+### Wait for a window or a highlighted line
+
+**What:** `wait --window "regex"` (the title of the active window) and `wait --highlighted "regex"`, in `act` and in recipes too.
+
+**Why:** A recipe that walks a menu with the arrow keys, or waits for a dialog, waited for a text anywhere on the screen; the same text may stand in a window behind.
+
+**Completed:** 2026-12-23 (`waiting.py`). They go together with a text, and then all must hold at once; a timeout tells which window is active and what is highlighted instead.
 
 ### Which window is active, which control has the focus
 

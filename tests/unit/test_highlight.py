@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from letters import PAPER, WHITE, Canvas, make_font
 
-from wintage.highlight import Highlight, in_text, in_windows
+from wintage.highlight import Highlight, highlighted, in_text, in_windows, is_highlighted
 from wintage.image import Region
 from wintage.png import RgbImage
 from wintage.reading import Reader
@@ -51,6 +51,14 @@ def test_the_open_menu_of_a_full_screen_program() -> None:
     ) == ["File", "Open"]
 
 
+def test_each_highlighted_line_is_searched_on_its_own() -> None:
+    menu = text(("File", "hhhh"), ("Edit", "."), ("Open", "hhhh"))
+    frame = RgbImage(1, 1, bytes(3))  # a text mode is not looked at in pixels
+    assert [line.text for line in highlighted(menu, None, frame)] == ["File", "Open"]
+    assert is_highlighted("^Open$", menu, None, frame)
+    assert not is_highlighted("Edit|File\\sOpen", menu, None, frame)
+
+
 def test_the_names_of_the_function_keys_are_a_bar() -> None:
     assert found(("C:>", "."), ("1Help 2Menu 3View 4E", ".cccc.cccccc.cccc.cc")) == []
 
@@ -70,7 +78,13 @@ def test_only_what_is_inside_the_active_window_counts() -> None:
     whole = Region(0, 0, frame.width, frame.height)
     active = Layer(Region(0, 0, 108, 80), Region(2, 20, 104, 58), active=True)
     front = Front(None, None, (active, Layer(whole, whole, active=False)))
-    (line,) = in_windows(Reader([FONT]).read(frame), front, frame)
+    screen = Reader([FONT]).read(frame)
+    (line,) = in_windows(screen, front, frame)
+    assert highlighted(screen, front, frame) == [line]
+    for alphabet in ("KOPA", "КОРА"):  # the same pictures
+        assert is_highlighted(f"^{alphabet}$", screen, front, frame)
+    assert not is_highlighted("PYO|KAPA|DOCKA", screen, front, frame)
+    assert not is_highlighted("KOPA", screen, None, frame)  # it may be in any window
     assert line.text in ("KOPA", "КОРА")
     assert line.region is not None
     assert (line.region.x, line.region.y) == (10, 45)

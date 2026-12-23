@@ -54,6 +54,17 @@ def test_a_step_that_knew_what_to_wait_for_stays_as_it_is() -> None:
     assert "[[step]]\ntype" in text  # nothing to say about it
 
 
+@pytest.mark.parametrize("name", ["until_window", "until_highlighted"])
+def test_a_window_or_a_highlighted_line_is_enough_to_wait_for(name: str) -> None:
+    did: dict[str, object] = {"keys": ["ret"], name: r"^\{a} C:\\"}
+    _, steps = draft(entry(did, "Old", "New text"))
+    assert parse_recipe("r", {"about": "a", "step": steps}, Path()).steps[0].wait is not None
+    assert steps == [{"keys": ["ret"], name: r"^\{{a}} C:\\"}]  # not a place for a parameter
+    pressed: dict[str, object] = {"keys": ["ret"], "stable": 1.0, "region": "0,0,1,1"}
+    _, steps = draft(entry(pressed), entry({name: "a"}))
+    assert steps == [{**pressed, name: "a"}]
+
+
 def test_a_text_that_was_there_before_the_input_is_doubted() -> None:
     did: dict[str, object] = {"keys": ["ret"], "until_text": "Ready"}
     assert "proves nothing" in draft(entry(did, "Ready", "Ready"))[0]

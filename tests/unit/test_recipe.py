@@ -23,6 +23,7 @@ from wintage.recipe import (
 )
 from wintage.screentext import ScreenText, TextLine
 from wintage.tables import DefinitionError
+from wintage.waiting import WaitSpec
 from wintage.workspace import Workspace, default_root
 
 HEAD = 'about = "a"\n'
@@ -92,6 +93,17 @@ def test_parameters_are_typed_as_they_are_and_searched_for_as_plain_text() -> No
     assert recipe.signature() == "r url=… title=…"
 
 
+def test_a_window_and_a_highlighted_line_take_parameters_too() -> None:
+    recipe = parse(
+        "about = 'a'\nparams = ['title', 'item']\n"
+        "[[step]]\nuntil_window = '^{title}$'\nuntil_highlighted = '^{item}'"
+    )
+    (step,) = recipe.fill({"title": "a (1)", "item": "Open..."})
+    assert step.wait == WaitSpec(window=r"^a \(1\)$", highlighted=r"^Open\.\.\.")
+    with pytest.raises(ParameterError, match="item is empty"):
+        recipe.fill({"title": "a", "item": ""})
+
+
 def test_only_what_is_typed_may_be_empty() -> None:
     assert parse(OPEN).fill({"url": "", "title": "t"})[1].text == "\n"
 
@@ -142,6 +154,8 @@ def test_a_text_with_braces_can_be_written_down(text: str) -> None:
         (HEAD + "[[step]]\nstable = 1\ntimeout = " + "9" * 400, "0 or more"),
         (HEAD + "[[step]]\nuntil_text = ''", "on every screen"),
         (HEAD + "[[step]]\nuntil_text = 'x'\nuntil_change = true", "not several"),
+        (HEAD + "[[step]]\nuntil_window = 'x'\nuntil_change = true", "not several"),
+        (HEAD + "[[step]]\nuntil_highlighted = '('", "bad regular expression"),
         (HEAD + "[[step]]\nstable = 1\nregion = '1,2'", "1,2"),
         (HEAD + "[[step]]\nuntil_image = 'gone.png'", "gone.png"),
         (HEAD + "[[step]]\nuntil_text = '{ulr}'", "{ulr} is not in params"),

@@ -22,6 +22,7 @@ from wintage.waiting import (
     WaitTimeoutError,
     wait,
 )
+from wintage.win9x import Front, Window, WindowsUnreadError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -51,6 +52,8 @@ class Machine:
 
     screen: Callable[[float], RgbImage] = lambda _t: frame()
     text: Callable[[float], str | None] = lambda _t: None
+    title: Callable[[float], str | None] = lambda _t: None
+    chosen: Callable[[float], int] = lambda _t: -1  # the row of the highlighted line
     status: str = "running"
     ticks: Callable[[float], int] = lambda t: int(t * 18.2)
     dump: str = REAL_MODE
@@ -76,7 +79,20 @@ class Machine:
         if text is None:
             raise FontsMissingError("a graphics mode without fonts")
         state = VideoState(3, 80, 25, 0, 0, 0)
-        return TextScreen(state, tuple(text.splitlines()), ())
+        lines = tuple(line.ljust(80) for line in text.splitlines())
+        chosen = self.chosen(self.t)
+        colours = tuple(
+            (b"\x70" * 40 if row == chosen else b"\x07" * 40) + b"\x07" * 40
+            for row in range(len(lines))
+        )
+        return TextScreen(state, lines, colours)
+
+    def front(self, frame: RgbImage | None = None) -> Front:
+        assert frame is not None
+        title = self.title(self.t)
+        if title is None:
+            raise WindowsUnreadError("this is not Windows 95 or 98")
+        return Front(Window("dialog", title, None) if title else None, None)
 
     def probe(self) -> Probe:
         return Probe(self.t, self.status, self.ticks(self.t), parse_registers(self.dump))
@@ -92,6 +108,71 @@ def test_text_wait_reads_no_pictures() -> None:
     machine = Machine(text=lambda t: "Setup is ready" if t >= 1.5 else "Loading...")
     assert 1.5 <= run(machine, WaitSpec(text="ready")) < 1.8
     assert machine.frames_taken == []
+
+
+def test_a_window_is_waited_for_by_its_title_and_reads_no_text() -> None:
+    titles = {0: None, 1: "", 2: "Notepad", 3: "Run"}  # Windows starts, then nothing is active
+    machine = Machine(title=lambda t: titles[min(int(t), 3)])
+    assert 3 <= run(machine, WaitSpec(window="^Run$")) < 3.3
+    assert machine.read_frames == []
+
+
+def test_a_highlighted_line_is_waited_for() -> None:
+    machine = Machine(text=lambda _t: "New\nOpen\nSave", chosen=lambda t: min(int(t), 2))
+    assert 1 <= run(machine, WaitSpec(highlighted="Open")) < 1.3
+
+
+def test_all_that_the_screen_should_say_must_hold_at_once() -> None:
+    machine = Machine(
+        title=lambda t: "Files" if t < 2 or t >= 5 else "Other",
+        text=lambda t: "New\nOpen" if t >= 1 else "New\nWait",
+        chosen=lambda t: 1 if t >= 4 else 0,
+    )
+    spec = WaitSpec(text="Open", window="Files", highlighted="Open")
+    assert 5 <= run(machine, spec) < 5.3
+
+
+def test_a_window_then_stillness_and_failures() -> None:
+    def machine() -> Machine:
+        return Machine(
+            title=lambda t: "Run" if t >= 1 else "Old",
+            text=lambda t: "Error 5" if t >= 4 else "x",
+            screen=lambda t: frame((0, 0, 30, min(int(t * 4), 8))),  # drawn until t = 2
+        )
+
+    assert 3 <= run(machine(), WaitSpec(window="Run", stable=1)) < 3.6
+    with pytest.raises(FailureSeenError):
+        run(machine(), WaitSpec(window="Never", fail_text="Error"))
+
+
+@pytest.mark.parametrize(
+    ("machine", "spec", "words"),
+    [
+        (
+            Machine(title=lambda _t: "Old"),
+            WaitSpec(window="Run", timeout=1),
+            "the active window 'Run': not seen in 1 s; active window: 'Old' not on the screen",
+        ),
+        (Machine(title=lambda _t: ""), WaitSpec(window="Run", timeout=1), "active window: none"),
+        (Machine(), WaitSpec(window="Run", timeout=1), "no window: this is not Windows"),
+        (
+            Machine(text=lambda _t: "New\nOpen", chosen=lambda _t: 0),
+            WaitSpec(highlighted="Open", timeout=1),
+            "the highlighted line 'Open': not seen in 1 s; highlighted: 'New'",
+        ),
+        (
+            Machine(text=lambda _t: "New"),
+            WaitSpec(highlighted="Open", timeout=1),
+            "nothing is highlighted",
+        ),
+    ],
+)
+def test_a_timeout_tells_what_is_there_instead(
+    machine: Machine, spec: WaitSpec, words: str
+) -> None:
+    with pytest.raises(WaitTimeoutError) as told:
+        run(machine, spec)
+    assert words in told.value.reason
 
 
 def test_a_text_wait_outlasts_a_picture_without_fonts() -> None:
@@ -325,6 +406,11 @@ def test_a_paused_machine_fails_at_once() -> None:
     ("spec", "words"),
     [
         (WaitSpec(text="Setup"), "text 'Setup'"),
+        (
+            WaitSpec(text="a", window="b", highlighted="c", stable=1),
+            "text 'a' and the active window 'b' and the highlighted line 'c' "
+            "then 1 s without a change",
+        ),
         (WaitSpec(change=True, stable=2), "a change then 2 s without a change"),
         (WaitSpec(image=frame(), stable=0.5), "the 40x30 image then 0.5 s without a change"),
         (WaitSpec(stable=3, region=None), "3 s without a change"),
@@ -338,8 +424,13 @@ def test_describe(spec: WaitSpec, words: str) -> None:
     ("arguments", "message"),
     [
         ({}, "nothing to wait for"),
-        ({"text": "a", "change": True}, "one of"),
-        ({"image": frame(), "text": "a"}, "one of"),
+        ({"text": "a", "change": True}, "not several"),
+        ({"image": frame(), "text": "a"}, "not several"),
+        ({"window": "a", "image": frame()}, "not several"),
+        ({"highlighted": "a", "change": True}, "not several"),
+        ({"window": "("}, "bad regular expression"),
+        ({"highlighted": ""}, "an empty text is on every screen"),
+        ({"window": "a", "region": Region(0, 0, 5, 5)}, "region looks at pictures"),
         ({"text": "Setup ("}, "bad regular expression 'Setup \\(': missing \\)"),
         ({"text": "a", "region": Region(0, 0, 5, 5)}, "region looks at pictures"),
         ({"text": ""}, "an empty text is on every screen"),

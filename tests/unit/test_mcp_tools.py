@@ -26,6 +26,7 @@ from wintage.qmp import QmpClosedError
 from wintage.screentext import ScreenText, TextLine
 from wintage.targets import UsageError
 from wintage.textscreen import TextScreen, VideoState
+from wintage.waiting import WaitSpec
 from wintage.win9x import Front, Layer, Window, WindowsUnreadError
 from wintage.workspace import Workspace, default_root
 
@@ -244,6 +245,9 @@ def test_a_wait_is_built_from_the_arguments(tmp_path: Path) -> None:
     spec = wait_spec({"until_image": str(template), "stable": 2, "region": "0,0,4,2", "timeout": 5})
     assert spec is not None
     assert (spec.image, spec.stable, spec.region, spec.timeout) == (FRAME, 2, Region(0, 0, 4, 2), 5)
+    spec = wait_spec({"until_window": "a", "until_highlighted": "b"})
+    assert spec == WaitSpec(window="a", highlighted="b")
+    assert wait_spec({"until_text": "a"}) == WaitSpec(text="a")
 
 
 @pytest.mark.parametrize(
@@ -252,6 +256,8 @@ def test_a_wait_is_built_from_the_arguments(tmp_path: Path) -> None:
         ({"timeout": 5}, "need until_text"),
         ({"region": "0,0,1,1"}, "need until_text"),
         ({"until_text": "("}, "bad regular expression"),
+        ({"until_window": "("}, "bad regular expression"),
+        ({"until_highlighted": "a", "until_change": True}, "not several"),
         ({"until_image": "ok.png"}, "absolute path"),
         ({"save_to": "/x/s.jpg"}, "absolute path of a .png"),
         ({"save_to": "/x/\0.png"}, "absolute path of a .png"),

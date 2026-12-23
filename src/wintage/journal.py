@@ -88,6 +88,8 @@ def step_fields(step: Step) -> Fields:
         return fields
     said: Fields = {
         "until_text": spec.text,
+        "until_window": spec.window,
+        "until_highlighted": spec.highlighted,
         "until_image": str(spec.image_file.absolute()) if spec.image_file else None,
         "until_change": spec.change or None,
         "stable": spec.stable or None,

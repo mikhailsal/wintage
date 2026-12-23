@@ -46,8 +46,8 @@ wintage drives old operating systems (Windows 98, DOS) in an emulator.
 (such as "desktop"); `down` deletes it. Always `down` what you started. A plain name ("win98se") \
 is the base machine: starting it changes its disk, so do that only when the user asks.
 - `act` is the main tool: it clicks, types, presses keys, waits and returns the screen. Give \
-it something to wait for (`until_text`) whenever you know what should come; no separate sleeping \
-or looking.
+it something to wait for (`until_text`, `until_window`, `until_highlighted`) whenever you know \
+what should come; no separate sleeping or looking.
 - `play` does a whole known sequence in one call (`machines` lists the recipes). Did you find a \
 new one by hand? `draft` writes it down as a recipe.
 - `click` takes a text on the screen (a regular expression), `click_at` a place; "Пуск" is the \
@@ -70,6 +70,18 @@ _WAIT: dict[str, JsonObject] = {
         "type": "string",
         "description": "Wait until this regular expression matches the text on the screen "
         "(case matters; use (?i) if it should not)",
+    },
+    "until_window": {
+        "type": "string",
+        "description": "Wait until this regular expression matches the title of the active window "
+        "(Windows 95 and 98; the full title, its real letters). Windows makes a window active "
+        "before it has drawn it: add stable if you need what is in it. Goes with until_text and "
+        "until_highlighted: all must hold at once",
+    },
+    "until_highlighted": {
+        "type": "string",
+        "description": "Wait until this regular expression matches a highlighted line of a menu "
+        "or a list, in the active window or in a text mode",
     },
     "until_image": {
         "type": "string",

@@ -105,7 +105,9 @@ def test_main_maps_failures_to_exit_codes(
         (["wait", "m", "Setup", "--region", "0,0,8,8"], 2, "region looks at pictures"),
         (["wait", "m", "x", "--fail-text", "("], 2, "bad regular expression"),
         (["key", "m", "ret", "--fail-text", "x"], 2, "goes with a wait"),
-        (["wait", "m", "--change", "--image", "{tmp}/ok.png"], 2, "one of"),
+        (["wait", "m", "--change", "--image", "{tmp}/ok.png"], 2, "not several"),
+        (["wait", "m", "--window", "("], 2, "bad regular expression"),
+        (["key", "m", "ret", "--highlighted", "a", "--change"], 2, "not several"),
         (["type", "m", "x", "--image", "{tmp}/not.png"], 1, "not a PNG"),
     ],
 )

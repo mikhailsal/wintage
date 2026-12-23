@@ -50,8 +50,11 @@
   - the highlighted line (`highlight.py`): in a text mode a strip whose background differs from the
     cells above and below it; in a graphics mode a line on the selection colour inside the active
     window or a menu of it;
-  - waiting (`waiting.py`): polls the text or the pixels (`screendump` read in memory)
-    until text, a template picture (`image.py`, exact match), a change or stillness shows;
+  - waiting (`waiting.py`): polls the text, the pixels (`screendump` read in memory) or the active
+    window until text, a window's title, a highlighted line, a template picture (`image.py`, exact
+    match), a change or stillness shows. Text, title and highlighted line may be asked for together:
+    then one look must show them all. Windows that cannot be read (it is starting, or a text mode is
+    on) count as "not yet", and the timeout tells why;
     a cursor-sized change counts only after it has lasted a second, so blinking cursors do not;
   - health (`health.py`): run state, CPU mode from `info registers`, the BIOS tick count at
     0x46C; a count standing still in real mode means interrupts no longer arrive (a hang);

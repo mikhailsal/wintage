@@ -70,19 +70,26 @@ def click_of(arguments: JsonObject) -> Click | None:
 def wait_spec(arguments: JsonObject) -> WaitSpec | None:
     """Build the wait the arguments ask for, or None when they ask for none."""
     template = _png_path(arguments, "until_image")
-    spec_text = string(arguments, "until_text")
+    said = {name: string(arguments, f"until_{name}") for name in ("text", "window", "highlighted")}
     change = arguments.get("until_change") is True
     stable = number(arguments, "stable", 0.0)
     region = _region(arguments, "region")
     fail_text = string(arguments, "fail_text")
-    if spec_text is None and template is None and not change and stable <= 0:
+    if (
+        not any(each is not None for each in (*said.values(), template))
+        and not change
+        and stable <= 0
+    ):
         if region is not None or fail_text is not None or "timeout" in arguments:
             raise UsageError(
-                "region, timeout and fail_text need until_text, until_image, until_change, stable"
+                "region, timeout and fail_text need until_text, until_window, until_highlighted, "
+                "until_image, until_change or stable"
             )
         return None
     return WaitSpec(
-        text=spec_text,
+        text=said["text"],
+        window=said["window"],
+        highlighted=said["highlighted"],
         image=read_png(template) if template else None,
         change=change,
         stable=stable,
