@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 BUTTONS = ("left", "right")
 DRAWN_S = 0.15  # the pointer is drawn at its new place, and what it points at has lit up
-AIMS = 3  # times to go after a text that moves away
+AIMS = 5  # looks at a text that lights up under the pointer, or moves away
 SHOWN = 8  # places to name when a text is there several times
 _PLACE = re.compile(r"\s*(\d{1,5})\s*,\s*(\d{1,5})\s*\Z")
 
@@ -82,17 +82,24 @@ def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> Rgb
     changed: another one may have come to its place.
     """
     place, line = _target(vm, click, frame)
+    pointer: Place | None = None
     for _ in range(AIMS):
-        vm.move_to(place, sleep)
-        sleep(DRAWN_S)
-        now = vm.frame()
-        if line is None or crop(now, line) == crop(frame, line):
+        if place != pointer:
+            vm.move_to(place, sleep)
+            sleep(DRAWN_S)
+            pointer = place
+        now = vm.frame()  # reading takes a second too: the last thing before the click is a look
+        if line is None or _same(frame, now, line):
             return now
-        aimed_at, frame = place, now
+        frame = now
         place, line = _target(vm, click, frame)
-        if place == aimed_at:  # lit up under the pointer
-            return now
     raise NotClickedError(f"{click.text!r} does not stay in one place")
+
+
+def _same(frame: RgbImage, now: RgbImage, part: Region) -> bool:
+    """Tell whether a part of the screen looks the same on both."""
+    sizes = (frame.width, frame.height), (now.width, now.height)
+    return sizes[0] == sizes[1] and crop(frame, part) == crop(now, part)
 
 
 def _target(vm: Vm, click: Click, frame: RgbImage) -> tuple[Place, Region | None]:
@@ -106,7 +113,8 @@ def _target(vm: Vm, click: Click, frame: RgbImage) -> tuple[Place, Region | None
             raise NotClickedError("the screen is in a text mode, it has no pixels to click at")
         matches = [match for match in screen.find(pattern) if match.text]
         if not matches:
-            across = " in one line, only across lines" if screen.contains(pattern) else ""
+            spread = any("\n" in text for text in screen.matching(pattern))
+            across = " in one line, only across lines" if spread else ""
             raise NotClickedError(f"{pattern!r} is not on the screen{across}")
     except (FontsMissingError, SlowPatternError) as error:
         raise NotClickedError(str(error)) from error

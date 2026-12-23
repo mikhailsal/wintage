@@ -156,18 +156,24 @@ def test_a_pointer_that_is_there_already_is_moved_and_brought_back(
     assert guest.searches == 1
 
 
-def test_a_known_address_that_turns_into_nonsense_is_not_followed(paths: MachinePaths) -> None:
-    """Else the way to it would be billions of moves long."""
-    guest = Guest(paths)
+@pytest.mark.parametrize("later", [0xFFFFFFFF, 0])  # it stays nonsense, or only passes by
+def test_a_known_address_that_turns_into_nonsense_is_not_followed(
+    paths: MachinePaths, later: int
+) -> None:
+    """Else the way to it is billions of moves long, or it is taken for the pointer at 0,0."""
+    readings = iter([10, 0xFFFFFFFF])
+
+    class Misled(Guest):
+        def read_memory(self, address: int, size: int) -> bytes:
+            if address == STALE:
+                return struct.pack("<II", *[next(readings, later)] * 2)[:size]
+            return super().read_memory(address, size)
+
+    guest = Misled(paths)
     (paths.folder / KNOWN).write_text(json.dumps([[STALE, 1]]), encoding="utf-8")
-    struct.pack_into("<II", guest.memory, STALE, 5, 5)
-
-    def sleep(_seconds: float) -> None:
-        struct.pack_into("<II", guest.memory, STALE, 0xFFFFFFFF, 0xFFFFFFFF)
-
-    Pointer(guest, sleep).move_to((40, 50))
-    assert guest.place == (40, 50)
-    assert guest.moves < 200
+    go(guest, 0, 0)
+    assert guest.place == (0, 0)
+    assert guest.moves < 500
 
 
 def test_a_pointer_that_does_not_stand_still_has_not_arrived(paths: MachinePaths) -> None:

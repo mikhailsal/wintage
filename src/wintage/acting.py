@@ -128,10 +128,9 @@ def give_input(
     """
     if step.click:
         before = aim(vm, step.click, before or vm.frame(), sleep)
-    if step.wait and before and step.acts:
-        step = replace(step, wait=_knowing_old_failure(vm, step.wait, before))
-    if step.click:
         vm.press_button(step.click.button, double=step.click.double, sleep=sleep)
+    if step.wait and before and step.acts:  # not before the click: reading takes a while
+        step = replace(step, wait=_knowing_old_failure(vm, step.wait, before))
     if step.text:
         vm.type_text(step.text, sleep)
     for combo in step.keys:
@@ -140,7 +139,7 @@ def give_input(
 
 
 def _knowing_old_failure(vm: Vm, spec: WaitSpec, before: RgbImage) -> WaitSpec:
-    """Look, before an input, which texts that mean failure are there from an earlier one."""
+    """Look which texts that mean failure were there before an input, from an earlier one."""
     if spec.fail_text is None:
         return spec
     try:

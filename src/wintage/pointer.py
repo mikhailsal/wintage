@@ -125,7 +125,7 @@ class Pointer:
             elif still:  # else it is on its way: look again
                 self._approach(place[0] - now[0], place[1] - now[1], fast=attempt < FAST_ROUNDS)
             before = now
-            now, still = self._settled(known, now)
+            now, still = self._settled(known, now, size)
             moved = moved or now != before
             if not moved:
                 return False
@@ -148,13 +148,18 @@ class Pointer:
         self.guest.move_mouse(dx, dy)
         self.sleep(PACKET_S)
 
-    def _settled(self, known: list[Spot], before: Place) -> tuple[Place, bool]:
-        """Look until the place holds still after a move, or for a while; tell if it does."""
+    def _settled(self, known: list[Spot], before: Place, size: Place) -> tuple[Place, bool]:
+        """Look until the place holds still after a move, or for a while; tell if it does.
+
+        A place outside the screen is returned at once: such an address is not to be believed.
+        """
         last, still = before, False
         for _ in range(LOOKS):
             self.sleep(LOOK_S)
             now = _where(self.guest, known)
             still, last = now == last, now
+            if not _inside(now, size):
+                return now, False
             if still and now != before:
                 break
         return last, still

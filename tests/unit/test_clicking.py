@@ -95,7 +95,7 @@ def test_a_line_of_its_own_wins_over_a_part_of_another() -> None:
         ("Paste", "'Paste' is not on the screen"),
         ("Copy", "2 times: 22,52 'Copy', 102,52 'Copy'"),
         ("Open\nOpen", "across lines"),
-        ("^", "is not on the screen"),
+        ("^", "is not on the screen$"),
         ("e", "2 times"),
     ],
 )
@@ -146,7 +146,7 @@ HERE, THERE, GONE = (
     [
         ((HERE, GONE), ["to 16,12"], "'OK' is not on the screen"),
         ((HERE, THERE), ["to 16,12", "to 56,32", "left False", "x"], ""),
-        ((HERE, THERE, HERE, THERE), ["to 16,12", "to 56,32", "to 16,12"], "does not stay"),
+        ((HERE, THERE) * 3, ["to 16,12", "to 56,32"] * 2 + ["to 16,12"], "does not stay"),
     ],
 )
 def test_a_text_that_left_while_the_pointer_was_on_its_way_is_not_clicked(
@@ -157,6 +157,49 @@ def test_a_text_that_left_while_the_pointer_was_on_its_way_is_not_clicked(
     assert vm.did == did
     assert message in outcome.message
     assert outcome.message.startswith("NOT CLICKED") == bool(message)
+
+
+def test_a_text_that_left_while_the_screen_was_read_is_not_clicked() -> None:
+    """It lit up under the pointer, and was replaced before the eyes were off the first picture."""
+
+    class SlowVm(ChangingVm):
+        reads = 0
+
+        def frame(self) -> RgbImage:
+            shade = min(len(self.did) + max(0, self.reads - 1), 2)
+            return RgbImage(200, 60, bytes([shade] * 36_000))
+
+        def read_screen(self, frame: RgbImage) -> AnyScreen:
+            self.reads += 1
+            return super().read_screen(frame)
+
+    vm = SlowVm(HERE, HERE, GONE)
+    outcome = perform(cast("Vm", vm), Step(click=Click("OK")), lambda _seconds: None)
+    assert vm.did == ["to 16,12"]
+    assert outcome.message == "NOT CLICKED: 'OK' is not on the screen"
+
+
+def test_a_screen_that_got_smaller_on_the_way_is_read_again() -> None:
+    class ShrinkingVm(ChangingVm):
+        def frame(self) -> RgbImage:
+            return RgbImage(20, 10, bytes([1] * 600)) if self.did else BEFORE
+
+    vm = ShrinkingVm(THERE, GONE)
+    outcome = perform(cast("Vm", vm), Step(click=Click("OK")), lambda _seconds: None)
+    assert outcome.message == "NOT CLICKED: 'OK' is not on the screen"
+
+
+def test_a_slow_pattern_for_failures_is_met_after_the_click(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """So a click that stays in the draft has been made."""
+    monkeypatch.setattr("wintage.matching.MATCH_LIMIT_S", 0.3)
+    vm = FakeVm(ScreenText((line("a" * 30 + "!", 10, 0),)))
+    wait = WaitSpec(stable=1, fail_text="(a+)+$")
+    step = Step("x", wait=wait, click=Click(at=(1, 1)))
+    outcome = perform(cast("Vm", vm), step, lambda _seconds: None)
+    assert outcome.message.startswith("BAD PATTERN")
+    assert vm.did == ["to 1,1", "left False"]
 
 
 def test_a_failure_that_went_away_before_the_click_is_a_new_one_after_it() -> None:
