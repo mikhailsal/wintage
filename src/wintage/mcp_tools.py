@@ -1,6 +1,6 @@
 """The tools an AI agent gets from ``wintage mcp``.
 
-The main one is ``act``: type, press, wait and see the result, in one call.
+The main one is ``act``: click, type, press, wait and see the result, in one call.
 """
 
 from __future__ import annotations
@@ -13,10 +13,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.acting import Step, perform
+from wintage.clicking import BUTTONS
 from wintage.health import verdict
 from wintage.journal import recording, step_fields
 from wintage.mcp_server import Cancel, JsonObject, Server, Tool, text
-from wintage.mcp_view import View, string, strings, wait_spec
+from wintage.mcp_view import View, click_of, string, strings, wait_spec
 from wintage.playing import play
 from wintage.qemu import LaunchError
 from wintage.qmp import QmpError
@@ -44,12 +45,14 @@ wintage drives old operating systems (Windows 98, DOS) in an emulator.
 - Work on a throwaway run: `up` with machine "win98se@some-name" and a ready point from `machines` \
 (such as "desktop"); `down` deletes it. Always `down` what you started. A plain name ("win98se") \
 is the base machine: starting it changes its disk, so do that only when the user asks.
-- `act` is the main tool: it types, presses keys, waits and returns the screen. Give it something \
-to wait for (`until_text`) whenever you know what should come; no separate sleeping or looking.
+- `act` is the main tool: it clicks, types, presses keys, waits and returns the screen. Give \
+it something to wait for (`until_text`) whenever you know what should come; no separate sleeping \
+or looking.
 - `play` does a whole known sequence in one call (`machines` lists the recipes). Did you find a \
 new one by hand? `draft` writes it down as a recipe.
-- There is no mouse yet: use the keyboard (ctrl-esc opens Start, alt-f4 closes, tab, arrows, \
-alt-letter for menus).
+- `click` takes a text on the screen (a regular expression), `click_at` a place; "Пуск" is the \
+Start button of a Russian Windows. The keyboard is quicker where it does the same (ctrl-esc opens \
+Start, alt-f4 closes, tab, arrows, alt-letter for menus).
 - Text of a graphics screen comes from all windows, top to bottom, each line after its x,y,w,h. \
 A letter that cannot be read is \N{REPLACEMENT CHARACTER}; TrueType text (web pages) is not read: \
 ask for an image.
@@ -109,7 +112,7 @@ _SHOW: dict[str, JsonObject] = {
 _SAVE_TO: JsonObject = {
     "type": "string",
     "description": "Also save the picture (or its crop): absolute path of a new .png file. "
-    "Without type and keys, act only looks",
+    "Without input, act only looks",
 }
 
 
@@ -152,10 +155,11 @@ class Toolbox:
         return [text(take_down(self._workspace, str(arguments["machine"])))]
 
     def act(self, arguments: JsonObject, cancel: Cancel) -> list[JsonObject]:
-        """Type, press, wait and look; ``look`` is the same without input."""
+        """Click, type, press, wait and look; ``look`` is the same without input."""
         view = View.of(arguments)
         typed = string(arguments, "type") or ""
-        step = Step(typed, strings(arguments, "keys"), wait_spec(arguments))
+        keys, click = strings(arguments, "keys"), click_of(arguments)
+        step = Step(typed, keys, wait_spec(arguments), click)
         with running(self._workspace, str(arguments["machine"])) as vm:
             with recording(vm, step_fields(step)) as result:
                 outcome = perform(vm, step, cancel.sleep)
@@ -224,9 +228,18 @@ class Toolbox:
     def _driving_tools(self) -> list[Tool]:
         act: dict[str, JsonObject] = {
             "machine": _MACHINE,
+            "click": {
+                "type": "string",
+                "description": "Click first on the text this regular expression matches (one line "
+                "of the screen, case matters). NOT CLICKED if it is not there, or in several "
+                "places and none of them is a line of its own",
+            },
+            "click_at": {"type": "string", "description": "Or click at this place: x,y"},
+            "button": {"type": "string", "enum": list(BUTTONS), "description": "left if not given"},
+            "double": {"type": "boolean", "description": "A double click: opens an icon"},
             "type": {
                 "type": "string",
-                "description": "Text to type first, on a US keyboard; \\n is Enter",
+                "description": "Then type this text, on a US keyboard; \\n is Enter",
             },
             "keys": {
                 "type": "array",
@@ -239,9 +252,10 @@ class Toolbox:
         return [
             Tool(
                 "act",
-                "Type text and press keys, wait, and return what the screen shows then. Without a "
-                "wait it waits until the screen reacts and comes to rest, and says so if nothing "
-                "changed. On a timeout the result begins with TIMEOUT and shows the screen.",
+                "Click, type text and press keys (in this order), wait, and return what the "
+                "screen shows then. Without a wait it waits until the screen reacts "
+                "and comes to rest, and says so if nothing changed. On a timeout the "
+                "result begins with TIMEOUT and shows the screen.",
                 {**act, **_WAIT, **_SHOW, "save_to": _SAVE_TO},
                 ("machine",),
                 self.act,

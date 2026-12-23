@@ -13,9 +13,11 @@ r"""Recipes: a sequence of steps with a machine, kept in a TOML file.
     fail_text = "Сервер не найден"
     timeout = 30
 
-A step types, presses keys, then waits, like the tool ``act``; every step says what it waits for.
+A step clicks (``click = "OK"``, a pattern for a text on the screen, or ``click_at = "300,200"``;
+``button = "right"``, ``double = true``), types, presses keys, then waits,
+like the tool ``act``; every step says what it waits for.
 ``{name}`` stands for a parameter: as it is in ``type``, and as plain text, not as a pattern, in
-``until_text`` and ``fail_text``. ``{{name}}`` is the text ``{name}`` itself.
+``click``, ``until_text`` and ``fail_text``. ``{{name}}`` is the text ``{name}`` itself.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.acting import Step
+from wintage.clicking import Click
 from wintage.image import Region
 from wintage.png import read_png
 from wintage.tables import DefinitionError, Table
@@ -90,7 +93,10 @@ def _filled(step: Step, values: Mapping[str, str]) -> Step:
         )
         text, fail_text = patterns
         spec = replace(spec, text=text, fail_text=fail_text)
-    return Step(_put(step.text, lambda name: values[name]), step.keys, spec)
+    click = step.click
+    if click is not None and click.text is not None:
+        click = replace(click, text=_put(click.text, lambda name: as_pattern(values[name])))
+    return Step(_put(step.text, lambda name: values[name]), step.keys, spec, click)
 
 
 def _put(text: str, value: Callable[[str], str]) -> str:
@@ -98,8 +104,9 @@ def _put(text: str, value: Callable[[str], str]) -> str:
 
 
 def _patterns(step: Step) -> list[str]:
+    clicked = [step.click.text] if step.click and step.click.text else []
     spec = step.wait
-    return [spec.text or "", spec.fail_text or ""] if spec else []
+    return [*clicked, spec.text or "", spec.fail_text or ""] if spec else clicked
 
 
 def _places(texts: Iterable[str]) -> set[str]:
@@ -152,6 +159,8 @@ def _read_step(table: Table, folder: Path) -> Step:
     text, fail_text = table.optional_text("until_text"), table.optional_text("fail_text")
     change = table.boolean("until_change", default=False)
     stable, timeout = table.seconds("stable", 0.0), table.seconds("timeout", 60.0)
+    clicked, place = table.optional_text("click"), table.optional_text("click_at")
+    button, double = table.optional_text("button"), table.boolean("double", default=False)
     table.finish()
     if text is None and image is None and not change and stable <= 0:
         raise table.fail("it waits for nothing: add until_text, or `stable = 1`")
@@ -167,7 +176,7 @@ def _read_step(table: Table, folder: Path) -> Step:
             fail_text=fail_text,
             image_file=file,
         )
-        return Step(typed, keys, spec)
+        return Step(typed, keys, spec, Click.of(clicked, place, button, double=double))
     except (OSError, ValueError) as error:
         raise table.fail(str(error)) from error
 

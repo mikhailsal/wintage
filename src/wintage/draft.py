@@ -16,6 +16,7 @@ from wintage.fontfiles import FontsMissingError
 from wintage.journal import DEFAULT_TIMEOUT, picture, read_journal
 from wintage.matching import SlowPatternError, spans
 from wintage.png import read_png
+from wintage.pointer import NOT_CLICKED
 from wintage.recipe import as_pattern, escape_places
 from wintage.vm import reader_of
 
@@ -28,7 +29,8 @@ if TYPE_CHECKING:
     from wintage.qemu import MachinePaths
     from wintage.waiting import AnyScreen
 
-INPUT = ("type", "keys")
+INPUT = ("click", "click_at", "button", "double", "type", "keys")
+PATTERNS = ("click", "until_text", "fail_text")
 SURE = ("until_text", "until_image")  # these name what should come
 MORE = 3  # other new texts to mention
 LONGEST = 60  # characters of a suggested text
@@ -139,8 +141,8 @@ def write_draft(
     items = _joined(entries)
     if not any(isinstance(item, _Drafted) for item in items):
         raise NothingToDraftError(
-            f"no step to write down in {target}: nothing was typed, pressed or waited for yet "
-            "(a recipe that was played is not a step)"
+            f"no step to write down in {target}: nothing was clicked, typed, pressed or "
+            "waited for yet (a recipe that was played is not a step)"
         )
     texts = (item if isinstance(item, str) else _write_step(item, words) for item in items)
     return "\n".join([head, *texts])
@@ -150,6 +152,8 @@ def _joined(entries: Sequence[Entry]) -> list[_Drafted | str]:
     """Put a look that followed an input into the input's step."""
     items: list[_Drafted | str] = []
     for entry in entries:
+        if entry.message.startswith(NOT_CLICKED):  # and nothing after it was done either
+            continue
         if "play" in entry.did:
             items.append(_played(entry))
             continue
@@ -301,9 +305,9 @@ def _toml(name: str, value: object) -> str:
     if isinstance(value, list):
         return "[" + ", ".join(_toml("", item) for item in value) + "]"
     text = str(value)
-    if name in ("until_text", "fail_text"):
+    if name in PATTERNS:
         text = _writable(text)
-    if name in ("type", "until_text", "fail_text"):
+    if name == "type" or name in PATTERNS:
         text = escape_places(text)
     if "\\" in text and "'" not in text and not _CONTROL.search(text):
         return f"'{text}'"  # a literal string: a pattern without doubled backslashes

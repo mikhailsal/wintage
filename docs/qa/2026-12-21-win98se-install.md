@@ -163,7 +163,9 @@ already covers it, if any.
     corner first, then exact relative steps; plus the guest agent's "click this control"
     (G).
   Then `click "Далее"` = find the text (A1) and click its centre.
-- TODO: "Absolute mouse in Windows 98 and DOS" (P2 now: raise it).
+- Done 2026-12-22 without a driver: `wintage click` moves the PS/2 mouse, reads the pointer's
+  place in the memory of Windows, and corrects (`pointer.py`). The pointer does show in
+  screenshots, contrary to A4.
 
 **C2. Navigation by counting keys.**
 - Seen:

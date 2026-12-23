@@ -128,6 +128,17 @@ def key_events(keys: tuple[str, ...], *, down: bool) -> dict[str, object]:
     }
 
 
+def button_events(button: str, *, down: bool) -> dict[str, object]:
+    """Arguments of QMP ``input-send-event`` that press or release a mouse button."""
+    return {"events": [{"type": "btn", "data": {"button": button, "down": down}}]}
+
+
+def move_events(dx: int, dy: int) -> dict[str, object]:
+    """Arguments of QMP ``input-send-event`` that move the mouse, both ways at once."""
+    ways = (("x", dx), ("y", dy))
+    return {"events": [{"type": "rel", "data": {"axis": axis, "value": way}} for axis, way in ways]}
+
+
 def seen_down(keys: tuple[str, ...], flags: int) -> bool:
     """Tell from the BIOS shift flags whether the guest knows that shift, ctrl, alt are down."""
     return all(_SHIFT_FLAGS[key] & flags for key in keys if key in _SHIFT_FLAGS)

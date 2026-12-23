@@ -8,7 +8,7 @@ import time
 import pytest
 
 from wintage import matching
-from wintage.matching import SlowPatternError, spans
+from wintage.matching import SlowPatternError, spans, spans_in
 
 TEXT = "Диск C:\nC:\\>dir  /w\n" + "a" * 40 + "!"
 
@@ -75,3 +75,8 @@ def test_a_helper_killed_before_it_has_read_the_text_is_a_slow_pattern(
     monkeypatch.setattr(matching, "MATCH_LIMIT_S", 0.0)
     with pytest.raises(SlowPatternError):
         list(spans("(a)", "b" * 5_000_000))
+
+
+@pytest.mark.parametrize("pattern", ["^b$", "^(b)$"])  # here, and in a process of its own
+def test_several_texts_are_searched_each_on_its_own(pattern: str) -> None:
+    assert list(spans_in(pattern, ["a", "b", "bb", "b"])) == [(1, 0, 1), (3, 0, 1)]

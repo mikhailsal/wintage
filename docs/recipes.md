@@ -1,7 +1,7 @@
 # Recipes
 
 A recipe is a sequence of steps with a machine, written down once and played by a person, a test
-or an AI agent. Each step types or presses something and then waits for what should come of it.
+or an AI agent. Each step clicks, types or presses something and then waits for what should come of it.
 
 ## Play one
 
@@ -52,6 +52,9 @@ timeout = 90
 
 | Field | Meaning |
 |---|---|
+| `click` | a regular expression: click on the text it matches on the screen, before the rest |
+| `click_at` | `"x,y"`: or click at this place, in pixels |
+| `button`, `double` | `"right"` for the right button; `true` for a double click |
 | `type` | text to type (US layout; `\n` is Enter) |
 | `keys` | combinations to press after the text, one after another |
 | `until_text` | a regular expression that must show |
@@ -61,6 +64,10 @@ timeout = 90
 | `region` | `"x,y,w,h"`: the part of the picture to look at (not for text) |
 | `fail_text` | a regular expression that means failure: the step ends at once |
 | `timeout` | seconds, 60 by default |
+
+`click` wants one place: a text that is not there, or is in several places, fails the step
+(`NOT CLICKED`) before anything is typed. Of several places, one where the text is the whole line
+wins: `Open` over `Open with`. An icon opens with `double = true`.
 
 Every step needs something to wait for, and an unknown field is an error. `{name}` is a parameter.
 In a pattern its value is searched for as plain text, so a title may hold `?` or `(`; an

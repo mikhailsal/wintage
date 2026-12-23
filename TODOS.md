@@ -68,17 +68,41 @@ P4 someday.
 **Priority:** P2
 **Depends on:** None
 
-### Absolute mouse in Windows 98 and DOS
+### The mouse beyond a click
 
-**What:** Click at screen coordinates in Windows 98.
+**What:** Drag, the wheel, and a mouse in DOS programs.
 
-**Why:** Relative PS/2 moves drift with mouse acceleration; clicking a button at (x, y) is unreliable.
+**Why:** `wintage click` covers left, right and double clicks in Windows 98. Moving a window, a slider or a file, and DOS programs with a mouse, are still out of reach.
 
-**Context:** Options: QEMU `-device vmmouse` (VMware protocol) with a guest driver (VBADOS has one for DOS and Windows 3.x/9x; check its license and whether it works on 9x), or `usb-tablet` if a Windows 98 HID driver handles it. Fallback: switch acceleration off in the guest and calibrate relative moves. Seen 2026-12-21 on the installed `win98se` (`info mice`: QEMU PS/2 Mouse active): `vnc_click` did not move the cursor; QMP `input-send-event` with `rel` moves of 3-4 units 40 ms apart, after slamming into the top-left corner, then a left click: the click took the focus away from the active window, but a click aimed at the Start button did not open the menu, and the cursor did not show in `wintage shot` meanwhile. The whole install was done with the keyboard.
+**Context:** `press_button` in `src/wintage/vm.py` presses and releases; a drag needs the button down while `pointer.py` moves (its corrections must not leave the way too far). A DOS mouse driver counts in its own units (640x200 in text modes), so `Pointer` finds no pixel place in the memory and says so.
 
 **Effort:** M
-**Priority:** P2
-**Depends on:** None (Windows 98 SE is installed)
+**Priority:** P3
+**Depends on:** None
+
+### The first click of a run is slow
+
+**What:** Keep the address of the pointer's place (`pointer.json`) in a ready point and give it to the runs that start from it.
+
+**Why:** Each run looks for it anew, about 5 s, and every test starts a run.
+
+**Context:** The memory of a ready point is the memory of its runs, so the address fits; a wrong one does no harm, `Pointer` checks it. `save_ready` and `_prepare` in `src/wintage/throwaway.py`. The points made so far have none: click once before `ready`.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Put the pointer in its place by writing to memory
+
+**What:** A second way to move the pointer, for special cases: write the place into the guest's memory instead of moving the mouse there. Moving stays the usual way.
+
+**Why:** It takes up to 0.06 s instead of 0.5-2.2 s, and does not depend on how the guest speeds the mouse up.
+
+**Context:** Tried by hand on 2026-12-23 in Windows 98 on throwaway runs. QMP cannot write memory, QEMU's gdbstub can: HMP `gdbserver unix:<path>,server=on,wait=off`, then `Qqemu.PhyMemMode:1`, `M<address>,4:<x and y, 16 bits each>`, `D`; skip the stop notices (`T..`) among the replies. One unit of a real move after it redraws the arrow; a click works without it too. 10 of 14 right clicks opened the menu exactly at the place; in the other 4 the memory held the right place, but the menu's corner could not be measured (probably desktop icons redrawn at the same time). Only one of the addresses `Pointer` finds steers the pointer (the first one in these runs). The others are copies or belong to something else after a while: after a write to all of them, clicks opened no menus. So write only to an address that was shown to steer, and move the mouse when in doubt. Programs that read the mouse's moves themselves will not see such a jump.
+
+**Effort:** M
+**Priority:** P4
+**Depends on:** The first click of a run is slow
 
 ### Local APIC LINT0 after a Windows 98 reboot
 
@@ -270,18 +294,6 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
-### Secrets in a run's journal
-
-**What:** A way to type a secret that the journal, the pictures and a draft do not keep (`type --secret`, a recipe parameter marked as secret).
-
-**Why:** The journal of a throwaway run keeps everything typed as plain text until `wintage down`, so for now the docs only warn.
-
-**Context:** `step_fields` in `src/wintage/journal.py` writes the step, `did` of `play` the parameters. A failed recipe also names what it typed (`Step.describe`). Case C4 of the QA report adds masks for screenshots.
-
-**Effort:** S
-**Priority:** P2
-**Depends on:** None
-
 ### Patterns read as letters
 
 **What:** Leave out lines such as "ШШШШШШ" and "юююююю" that `text` reads off dotted and striped patterns (seen in Internet Explorer's status bar and in its "Открыть" dialog).
@@ -438,6 +450,14 @@ P4 someday.
 
 ## Completed
 
+### Absolute mouse in Windows 98
+
+**What:** Click at a pixel, or on a text of the screen, in Windows 98 (case C1 of the QA report).
+
+**Why:** Relative PS/2 moves drift with mouse acceleration, so a click missed its target.
+
+**Completed:** 2026-12-22 (`pointer.py`, `clicking.py`), with no driver in the guest: the pointer's place is read from the memory of Windows and corrected.
+
 ### Recipes and the journal
 
 **What:** Steps with a machine written down once and played by the command line, tests and AI agents; a draft of them out of what was done by hand (cases E1, E2 of the QA report).
@@ -452,7 +472,7 @@ P4 someday.
 
 **Why:** The vnc-controller sees only 127.0.0.1:5900 (one machine at a time), and a step took three or four calls.
 
-**Completed:** 2026-12-22 (`mcp_server.py`, `mcp_tools.py`, `acting.py`), with the protocol written directly, no package. There is no `click` yet: the mouse does not work in Windows 98.
+**Completed:** 2026-12-22 (`mcp_server.py`, `mcp_tools.py`, `acting.py`), with the protocol written directly, no package. `click` came later, see above.
 
 ### OCR for graphics screens
 

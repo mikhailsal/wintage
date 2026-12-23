@@ -8,8 +8,17 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage.machine import parse_machine
+from wintage.png import RgbImage
 from wintage.qemu import machine_paths
-from wintage.vm import COMBO_HOLD_S, COMBO_SEEN_S, PRESS_HOLD_S, TYPE_HOLD_S, Vm
+from wintage.vm import (
+    BUTTON_HOLD_S,
+    COMBO_HOLD_S,
+    COMBO_SEEN_S,
+    DOUBLE_PAUSE_S,
+    PRESS_HOLD_S,
+    TYPE_HOLD_S,
+    Vm,
+)
 
 if TYPE_CHECKING:
     from wintage.qmp import QmpClient
@@ -35,7 +44,8 @@ class Keyboard:
         assert command == "input-send-event"
         for event in arguments["events"]:
             data = cast("dict[str, dict[str, str]]", event["data"])
-            self.log.append(("+" if data["down"] else "-") + data["key"]["data"])
+            key = data["button"] if event["type"] == "btn" else data["key"]["data"]
+            self.log.append(("+" if data["down"] else "-") + str(key))
         if self.breaks is not None:
             error, self.breaks = self.breaks, None
             self.unanswered = True
@@ -205,3 +215,42 @@ def test_a_machine_silent_after_the_keys_went_down_is_told_as_that(
     with pytest.raises(TimeoutError, match="silent"):
         vm.press("alt-f4")
     assert keyboard.connections == 0
+
+
+def test_a_double_click_is_quick_enough_for_windows(vm: Vm, keyboard: Keyboard) -> None:
+    vm.press_button("left", double=True)
+    once = ["+left", BUTTON_HOLD_S, "-left"]
+    assert keyboard.log == [*once, DOUBLE_PAUSE_S, *once]
+    assert 2 * BUTTON_HOLD_S + DOUBLE_PAUSE_S < 0.5
+
+
+def test_a_mouse_button_does_not_stay_down(vm: Vm, keyboard: Keyboard) -> None:
+    """Left down, it would drag and select with every later move."""
+    keyboard.interrupt = True
+    with pytest.raises(KeyboardInterrupt):
+        vm.press_button("right")
+    assert keyboard.log == ["+right", BUTTON_HOLD_S, "-right"]
+
+
+def test_the_mouse_moves_both_ways_at_once(vm: Vm, monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[object] = []
+    monkeypatch.setattr(vm.qmp, "execute", lambda *command: sent.append(command))
+    vm.move_mouse(3, -4)
+    ways = [("x", 3), ("y", -4)]
+    events = [{"type": "rel", "data": {"axis": axis, "value": way}} for axis, way in ways]
+    assert sent == [("input-send-event", {"events": events})]
+
+
+def test_all_of_the_memory_is_searched(vm: Vm, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Vm, "read_memory", lambda _vm, address, size: b"%d %d" % (address, size))
+    assert vm.whole_memory() == b"0 16777216"
+
+
+def test_a_click_presses_where_the_pointer_was_brought(
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = RgbImage(1, 1, bytes(3))
+    monkeypatch.setattr(Vm, "frame", lambda _vm: frame)
+    monkeypatch.setattr(Vm, "move_to", lambda _vm, place, _sleep: keyboard.log.append(str(place)))
+    vm.click(at=(5, 6), button="right")
+    assert keyboard.log == ["(5, 6)", "+right", BUTTON_HOLD_S, "-right"]

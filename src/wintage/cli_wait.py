@@ -1,4 +1,4 @@
-"""Waiting from the command line: options shared by ``wait``, ``key`` and ``type``; ``health``.
+"""Waiting from the command line: options of ``wait``, ``click``, ``key``, ``type``; ``health``.
 
 Exit codes: 0 done, 1 error, 2 bad or contradictory options, 3 the wait timed out (the screen
 is described, and saved with --shot), 4 the machine stopped or hung (--shot saves the screen
@@ -45,7 +45,7 @@ def region(text: str) -> Region:
 
 
 def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> None:
-    """Add the wait conditions; ``after_action`` for key and type, which wait afterwards."""
+    """Add the wait conditions; ``after_action`` for click, key and type, which wait afterwards."""
     if after_action:
         parser.add_argument(
             "--text", dest="pattern", metavar="REGEX", help="then wait for this text"

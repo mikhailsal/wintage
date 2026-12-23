@@ -66,11 +66,24 @@
   - `draft.py` turns a journal into a recipe. It joins a look into the input before it and
     suggests texts that were new on the screen. Screens are read only here, so the journal costs a
     run no more than two pictures for each step.
+- **Mouse** (`Vm.click`, `wintage click`, `click` of `act` and of a recipe):
+  - `pointer.py` brings the pointer to a pixel. The guest has a plain PS/2 mouse, which can only
+    be moved by so much, and Windows makes of that what it likes. So the pointer is moved, looked
+    for and corrected until it is there. The guest itself tells where it is: Windows keeps the
+    place in its memory. The address is found by going to three corners of the screen (about 5 s,
+    once for each start) and kept in `pointer.json` of the run. An address is believed only after
+    it has followed a move, so one of an earlier start does no harm. No driver, no guest agent;
+  - `clicking.py` finds the text to click on, and clicks in its lowest row of pixels: the arrow
+    hangs down from there and hides no letter from the next look. If the picture of the line has
+    changed while the pointer was on its way, the text is looked for again before the button goes
+    down: another one may have taken its place;
+  - the pointer shows in the picture, so for a click a change counts from the moment the pointer
+    has arrived: a button that does nothing is not taken for one that did.
 - **Interfaces**: the `wintage` command (`cli.py`, `cli_text.py`, `cli_wait.py`, `cli_recipe.py`), a pytest
   plugin (`pytest_plugin.py`: the `wintage_run` fixture) and an MCP server for AI agents. What
   `name@run` means, and how machines start, stop and freeze, is shared (`targets.py`).
 - **MCP server** (`wintage mcp`):
-  - `acting.py`: one step, "type, press, wait, look", for the tool `act` and for scripts. With
+  - `acting.py`: one step, "click, type, press, wait, look", for the tool `act` and for scripts. With
     input and no wait it waits until the screen reacts and comes to rest. Timeouts and dead
     machines are outcomes with the last screen, not errors: an agent needs the screen most then;
   - `mcp_tools.py`: the tools; `mcp_view.py`: how a screen is returned: text by default, a picture
@@ -115,7 +128,5 @@
   HTTP.
 - **File exchange**: ISO images built on the fly (`genisoimage`) and inserted through QMP; FAT
   disk images read and written with mtools while the machine is off.
-- **Absolute mouse in Windows 9x/DOS**: QEMU's `vmmouse` (VMware protocol) with a guest driver,
-  or `usb-tablet` where the guest has HID tablet support.
 - **More backends and machines**: VMware (the existing MS-DOS VM), MS-DOS 6.22, Windows 3.11,
   Windows 2000/XP with IE 6, old Linux.

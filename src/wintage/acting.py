@@ -1,4 +1,4 @@
-"""One step with a machine: type, press, wait, and see what became of the screen.
+"""One step with a machine: click, type, press, wait, and see what became of the screen.
 
 The outcome is data, also when the wait timed out or the machine died: whoever drives the
 machine needs the screen most of all then.
@@ -10,10 +10,12 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from wintage.clicking import Click, aim
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, diff_box
 from wintage.keys import keys_for_char, parse_combo
 from wintage.matching import SlowPatternError
+from wintage.pointer import NOT_CLICKED, NotClickedError
 from wintage.qmp import QmpError
 from wintage.waiting import (
     FailureSeenError,
@@ -40,7 +42,7 @@ SETTLE_LIMIT_S = 5.0
 
 @dataclass(frozen=True)
 class Step:
-    """What to do: type the text, then press the keys, then wait.
+    """What to do: click, then type the text, then press the keys, then wait.
 
     After input the screen must react first: stillness alone would be over before a slow machine
     has done anything. With input and no wait, the wait is for the reaction and for rest. The
@@ -50,6 +52,12 @@ class Step:
     text: str = ""
     keys: tuple[str, ...] = ()
     wait: WaitSpec | None = None
+    click: Click | None = None
+
+    @property
+    def acts(self) -> bool:
+        """Tell whether there is any input, or it only waits and looks."""
+        return bool(self.click or self.text or self.keys)
 
     def __post_init__(self) -> None:
         """Refuse a key nobody has before the first one is pressed."""
@@ -60,8 +68,9 @@ class Step:
 
     def describe(self) -> str:
         """Return the input in words, for messages."""
+        clicked = [self.click.describe()] if self.click else []
         typed = [f"type {self.text!r}"] if self.text else []
-        return ", ".join([*typed, *self.keys]) or "look"
+        return ", ".join([*clicked, *typed, *self.keys]) or "look"
 
 
 @dataclass(frozen=True)
@@ -76,7 +85,7 @@ class Outcome:
 
 
 def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
-    """Do a step. ``sleep`` is called while typing, pressing and waiting; it may raise to end it."""
+    """Do a step. ``sleep`` is called during input and waiting; it may raise to end it."""
     try:
         with telling_loss():
             before = vm.frame()
@@ -85,7 +94,8 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
     screen = None
     try:
         with telling_loss():
-            step = _give_input(vm, step, before, sleep)
+            step, start = give_input(vm, step, before, sleep)
+            before = start or before
         ok, message, frame = _wait(vm, step, before, sleep)
     except WaitTimeoutError as error:
         ok, message, frame = False, f"TIMEOUT: {error.reason}", error.frame
@@ -94,6 +104,8 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
         screen = error.screen
     except UnwatchedError as error:
         ok, message, frame = False, f"SCREEN NOT READ: {error}", error.frame
+    except NotClickedError as error:
+        ok, message, frame = False, f"{NOT_CLICKED}: {error}", None
     except SlowPatternError as error:
         ok, message, frame = False, f"BAD PATTERN: {error}", None
     except MachineStateError as error:
@@ -106,19 +118,28 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
     return Outcome(ok, message, frame, diff_box(before, frame), screen)
 
 
-def _give_input(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> Step:
-    """Type and press; return the step with the failures its wait must know as old ones."""
-    if step.wait and (step.text or step.keys):
-        step = replace(step, wait=knowing_old_failure(vm, step.wait, before))
+def give_input(
+    vm: Vm, step: Step, before: RgbImage | None, sleep: Sleep = time.sleep
+) -> tuple[Step, RgbImage | None]:
+    """Click, type and press.
+
+    Return the step with the failures its wait must know as old ones, and the screen a change
+    counts from. The pointer shows on the screen: its way to a click is no change.
+    """
+    if step.click:
+        before = aim(vm, step.click, before or vm.frame(), sleep)
+        vm.press_button(step.click.button, double=step.click.double, sleep=sleep)
+    if step.wait and before and step.acts:  # not before the click: reading takes a while
+        step = replace(step, wait=_knowing_old_failure(vm, step.wait, before))
     if step.text:
         vm.type_text(step.text, sleep)
     for combo in step.keys:
         vm.press(combo, sleep)
-    return step
+    return step, before
 
 
-def knowing_old_failure(vm: Vm, spec: WaitSpec, before: RgbImage) -> WaitSpec:
-    """Look, before an input, which texts that mean failure are there from an earlier one."""
+def _knowing_old_failure(vm: Vm, spec: WaitSpec, before: RgbImage) -> WaitSpec:
+    """Look which texts that mean failure were there before an input, from an earlier one."""
     if spec.fail_text is None:
         return spec
     try:
@@ -131,7 +152,7 @@ def knowing_old_failure(vm: Vm, spec: WaitSpec, before: RgbImage) -> WaitSpec:
 def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str, RgbImage | None]:
     """Wait as the step says: whether it has come, how it went, and the last frame if taken."""
     spec = step.wait
-    if (step.text or step.keys) and _only_stable(spec):
+    if step.acts and _only_stable(spec):
         change = (
             WaitSpec(change=True, timeout=REACT_S)
             if spec is None

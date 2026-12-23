@@ -37,8 +37,11 @@ class FakeVm:
     def __init__(self, folder: Path) -> None:
         self.paths = MachinePaths(folder, folder.parent)
         self.did: list[str] = []
+        self.has_picture = True
 
     def frame(self) -> RgbImage:
+        if not self.has_picture:
+            raise OSError("no space left")
         return FRAME
 
     def text_screen(self) -> None:
@@ -47,10 +50,10 @@ class FakeVm:
     def read_screen(self, _frame: RgbImage | None = None) -> object:
         raise FontsMissingError("a graphics mode")
 
-    def type_text(self, text: str) -> None:
+    def type_text(self, text: str, _sleep: object) -> None:
         self.did.append(text)
 
-    def press(self, combo: str) -> None:
+    def press(self, combo: str, _sleep: object) -> None:
         self.did.append(combo)
 
     def wait(self, _spec: WaitSpec, _reference: RgbImage | None = None) -> WaitResult:
@@ -143,6 +146,28 @@ def test_what_is_done_at_the_command_line_comes_back_as_a_draft(
     assert 'type = "dir"' in out
     assert 'keys = ["ret", "alt-f4"]' in out
     assert "# Here go x=1 was played" in out
+
+
+def test_keys_are_pressed_without_a_picture_nobody_asked_for(
+    workspace: Workspace, vm: FakeVm
+) -> None:
+    vm.has_picture = False
+    assert command(workspace, "key", "m@r", "ret") == 0
+    assert vm.did == ["ret"]
+
+
+def test_a_click_that_was_refused_is_left_out_of_the_draft(
+    workspace: Workspace, vm: FakeVm, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert command(workspace, "click", "m@r", "OK") == 1
+    assert "a graphics mode" in capsys.readouterr().err
+    assert command(workspace, "key", "m@r", "ret") == 0
+    assert vm.did == ["ret"]
+    capsys.readouterr()
+    assert command(workspace, "draft", "m@r") == 0
+    out = capsys.readouterr().out
+    assert "click" not in out.partition("[[step]]")[2]
+    assert 'keys = ["ret"]' in out
 
 
 def test_an_agent_plays_a_recipe(workspace: Workspace, vm: FakeVm) -> None:

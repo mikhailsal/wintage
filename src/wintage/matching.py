@@ -16,16 +16,17 @@ import threading
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
 MATCH_LIMIT_S = 5.0  # a sane pattern takes milliseconds; the rest is for a busy computer
 QUICK_LENGTH = 40  # characters of a pattern with a repeat: a second or so on a full screen
 _FLAGS = re.compile(r"\(\?[a-zA-Z]+\)")  # such as (?i), at the start of a pattern
 _HELPER = """
 import json, re, sys
-pattern, text = json.load(sys.stdin)
-for match in re.finditer(pattern, text):
-    print(*match.span(), flush=True)
+pattern, texts = json.load(sys.stdin)
+for number, text in enumerate(texts):
+    for match in re.finditer(pattern, text):
+        print(number, *match.span(), flush=True)
 """
 
 
@@ -35,9 +36,15 @@ class SlowPatternError(ValueError):
 
 def spans(pattern: str, text: str) -> Iterator[tuple[int, int]]:
     """Find where a regular expression matches, one match after another: its start and end."""
+    return ((start, end) for _, start, end in spans_in(pattern, [text]))
+
+
+def spans_in(pattern: str, texts: Sequence[str]) -> Iterator[tuple[int, int, int]]:
+    """Search several texts, each on its own: the number of the text, the start and the end."""
     compiled = re.compile(pattern)
     if _is_quick(pattern):
-        yield from (match.span() for match in compiled.finditer(text))
+        for number, text in enumerate(texts):
+            yield from ((number, *match.span()) for match in compiled.finditer(text))
         return
     command = [sys.executable, "-I", "-S", "-c", _HELPER]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as helper:
@@ -48,10 +55,10 @@ def spans(pattern: str, text: str) -> Iterator[tuple[int, int]]:
                 raise AssertionError("no pipes to the helper")
             # A helper killed before it has read everything: its exit code tells about it below.
             with contextlib.suppress(BrokenPipeError), helper.stdin:
-                helper.stdin.write(json.dumps([pattern, text]).encode("ascii"))
+                helper.stdin.write(json.dumps([pattern, texts]).encode("ascii"))
             for line in helper.stdout:
-                start, end = map(int, line.split())
-                yield start, end
+                number, start, end = map(int, line.split())
+                yield number, start, end
             code = helper.wait()
         finally:  # also when the first matches were enough
             limit.cancel()

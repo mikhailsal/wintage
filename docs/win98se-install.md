@@ -159,9 +159,8 @@ A new `desktop` point needs a new `browser` point after it.
 
 ## Notes
 - Software CPU (TCG): setup takes a while. Don't use KVM for Windows 9x.
-- Keyboard only. The PS/2 mouse could not be driven: `vnc_click` did not move the cursor,
-  and relative moves through QMP `input-send-event` changed the window focus but did not hit
-  the targets (TODOS.md: "Absolute mouse in Windows 98 and DOS").
+- The install was done with the keyboard only. Since then the mouse works (`wintage click`, see
+  docs/architecture.md); `vnc_click` did not move the pointer.
 - Typing right after a window opens or changes mode loses keys (`ping` became `ng`): wait a
   few seconds first.
 - Keep memory at 256 MB (`machines/win98se.toml`); Windows 98 fails above 512 MB without patches.
