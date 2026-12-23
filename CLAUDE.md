@@ -129,8 +129,10 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `button`, `double`)
 - After a click the pointer stays there: a tooltip may come up, and a menu item under it lights up.
 - Needs a guest with a mouse driver that is up: Windows, not DOS.
 Typing (`type`; `key` for combinations):
-- The keyboard layout is changed where a letter needs it and stays so, as a person would leave it. A
-  text that cannot be typed is told (exit 1; `act` says `NOT TYPED`).
+- The keyboard layout is changed where a letter needs it. In Windows programs it stays so, as a
+  person would leave it. In DOS, in a DOS window too, it goes back to Latin before each Enter, at the
+  end of a text and after `key alt-ф`. A text that cannot be typed is told (exit 1; `act` says
+  `NOT TYPED`).
 - `key alt-ф` opens a menu with a Russian hot key, in the Russian layout. With a menu open, the Start
   menu too, the layout is not changed: that would close it (`NOT TYPED`). A Latin letter in a
   combination is only a key of the keyboard.

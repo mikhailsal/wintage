@@ -18,7 +18,7 @@ from wintage.matching import SlowPatternError
 from wintage.png import RgbImage
 from wintage.qmp import QmpClosedError
 from wintage.textscreen import TextScreen, VideoState
-from wintage.typist import NotTypedError
+from wintage.typist import HalfTypedError, NotTypedError
 from wintage.waiting import (
     FailureSeenError,
     MachineStateError,
@@ -253,6 +253,23 @@ def test_russian_is_refused_before_a_click_where_it_is_never_typed() -> None:
     outcome = act(vm, Step("", ("ret", "alt-ф"), click=Click(at=(1, 1))))
     assert "NOT TYPED: 'alt-ф': the Russian layout cannot be chosen" in outcome.message
     assert (vm.did, vm.waits) == ([], [])
+
+
+# Value: protects=text that was typed is not said to be missing, nor left out of a draft
+# Value: fails_when=a failed look after the last key counts as a refusal of the whole input
+# Value: why_new=the other tests refuse before the first key; seam=none; no_claim=the layout
+@pytest.mark.parametrize("step", [Step("да"), Step(keys=("alt-ф",))])
+def test_a_failure_after_the_input_does_not_say_that_nothing_was_done(step: Step) -> None:
+    class HalfVm(FakeVm):
+        def type_text(self, _text: str, _sleep: Callable[[float], None]) -> None:
+            raise HalfTypedError("the layout went away")
+
+        def press(self, _combo: str, _sleep: Callable[[float], None]) -> None:
+            raise HalfTypedError("the layout went away")
+
+    vm = HalfVm()
+    vm.machine = dataclasses.replace(vm.machine, codepage="cp866")
+    assert act(vm, step).message == "NOT TYPED: the layout went away"
 
 
 def test_a_cancelled_step_presses_no_more_keys() -> None:

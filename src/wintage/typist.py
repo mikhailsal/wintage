@@ -41,7 +41,6 @@ DOS_DRIVER = "KEYB"
 # Windows changes the layout within 0.3 s of the keys, but a busy host can hold a key up for 5 s.
 # One that is only late must not be pressed again: the second would change the layout back.
 CHANGE_S = 5.0
-TYPED_BEFORE = "typed before it"
 NOTHING_DONE = "; nothing was typed or pressed"  # how the message ends if it is so
 TRIES = 2  # it loses some that come just after a window has opened
 FRONT_S = 1.0  # while a window opens, none has the focus for a moment
@@ -50,6 +49,10 @@ LOOK_S = 0.05
 
 class NotTypedError(ValueError):
     """The guest has no layout for a letter, or it cannot be changed to it now."""
+
+
+class HalfTypedError(NotTypedError):
+    """The same, after some of the input was given."""
 
 
 class Keyboard(Protocol):
@@ -187,7 +190,7 @@ class _WindowsBoard(_Board):
             if front.layout is None or front.thread != self._thread:
                 return  # the text itself may have opened another window
             if front.layout != self.layout.code:
-                raise NotTypedError(
+                raise HalfTypedError(
                     f"the layout went from {self.layout.name} to {layout_of(front.layout).name} "
                     "while the text was typed: some of it may have come out in the wrong one"
                 )
@@ -284,8 +287,9 @@ def _change(board: _Board, layout: Layout, what: str, typed: int = 0) -> None:
     try:
         board.change(layout)
     except NotTypedError as error:
-        before = f" ({TYPED_BEFORE}: {typed} characters)" if typed else ""
-        raise NotTypedError(f"{what!r}: {error}{before}") from error
+        before = f" (typed before it: {typed} characters)" if typed else ""
+        kind = HalfTypedError if typed else NotTypedError
+        raise kind(f"{what!r}: {error}{before}") from error
 
 
 def strokes(guest: Keyboard, text: str, sleep: Sleep) -> Generator[tuple[str, ...]]:

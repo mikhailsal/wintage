@@ -192,8 +192,8 @@ class Vm:
         ``sleep`` may raise to end it, here and in :meth:`type_text`: the keys go up first. It is
         called before a key goes down too, with 0.
 
-        A key named by a Russian letter, as in ``alt-ф``, is pressed in the Russian layout. It
-        stays on: the letters of the menu that opens need it too.
+        A key named by a Russian letter, as in ``alt-ф``, is pressed in the Russian layout. In
+        Windows it stays on: the letters of the menu that opens need it too.
         """
         rest = sleep or time.sleep
         keys = parse_combo(combo)

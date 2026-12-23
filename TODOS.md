@@ -6,6 +6,30 @@ P4 someday.
 
 ## Machines
 
+### True Color on `win98se`
+
+**What:** Set the display of `win98se` to "True Color (24 бита)" at 800x600 and make its ready points anew.
+
+**Why:** Sites are looked at in 16 bits now. Pictures are right, but each colour is rounded: in a screenshot white is `f8f8f8` and `c0c0c0` is `b8b8b8`, up to 15 off per channel. A test that compares colours of a page with those in its CSS has to allow for that.
+
+**Context:** Checked 2026-12-23 with a gradient and a transparent GIF in Internet Explorer: `screen.colorDepth` is 16, no palette of 256 colours. The driver offers 24 bits at 800x600; Windows wants a restart for it, which was not done, so whether the mode works in QEMU is not known. Try it on a throwaway run first (speed, `text` and the highlighted line, whose colours change too). It changes the base machine: only when the owner says so. Pictures cut for `--image` must be cut again.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** the owner's word
+
+### Dark icons next to the Start button
+
+**What:** Find out why the Quick Launch icons are too dark in the ready points, and make the points without it.
+
+**Why:** It looks like a palette of 256 colours and makes one doubt the colours of everything else. If the fault is in the emulated video card, it may show in other programs too.
+
+**Context:** Each of the 256 pixels of the Internet Explorer icon there equals the right colour (the same icon in the Programs menu) AND `b8b8b8`, the grey of the taskbar: the icon was laid over the grey, not over an area cleared for it. Once the mouse has been over the icon, Windows draws it anew, right in all 256 pixels, and it stays so. Not known: whether the driver, QEMU's Cirrus or Windows itself does it. To try: "Аппаратное ускорение" (Display, Advanced, Performance) at none, then a restart; another QEMU. Pictures on web pages, transparent ones too, were right.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
 ### Unattended Windows 98 install
 
 **What:** `wintage build win98se`: rebuild the installed disk from the CD with no human (msbatch.inf answers, the product key from `local.toml`, `wait`/`key` steps for what msbatch cannot answer).

@@ -12,7 +12,7 @@ import pytest
 from wintage.front import Front, Window
 from wintage.layouts import RUSSIAN, US, check_text, is_code, layout_of
 from wintage.machine import parse_machine
-from wintage.typist import NotTypedError, choose_layout, press_letter, strokes
+from wintage.typist import HalfTypedError, NotTypedError, choose_layout, press_letter, strokes
 from wintage.win9x import TextModeError, WindowsUnreadError
 
 if TYPE_CHECKING:
@@ -184,7 +184,7 @@ def test_a_change_that_cannot_be_seen_is_told(error: WindowsUnreadError, *, pres
     assert [next(typed), next(typed)] == [("a",), ("b",)]
     guest.error, guest.breaks = (None, error) if pressed else (error, None)
     after = " after alt-shift" * pressed
-    with pytest.raises(NotTypedError, match=rf"is on{after}: .*\(typed before it: 2 char"):
+    with pytest.raises(HalfTypedError, match=rf"is on{after}: .*\(typed before it: 2 char"):
         next(typed)
     assert guest.pressed == ["alt-shift"] * pressed
 
@@ -246,7 +246,7 @@ def test_a_layout_that_moves_without_a_change_is_told_too() -> None:
     typed = strokes(guest, "д", guest.sleep)
     next(typed)
     guest.codes.reverse()
-    with pytest.raises(NotTypedError, match="went from Russian to English"):
+    with pytest.raises(HalfTypedError, match="went from Russian to English"):
         next(typed)
 
 
@@ -256,7 +256,7 @@ def test_a_layout_that_went_away_while_typing_is_told() -> None:
     next(typed)
     next(typed)
     guest.codes.reverse()
-    with pytest.raises(NotTypedError, match="went from Russian to English"):
+    with pytest.raises(HalfTypedError, match="went from Russian to English"):
         next(typed)
 
 

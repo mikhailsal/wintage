@@ -21,7 +21,7 @@ from wintage.qmp import QmpError
 from wintage.typist import (
     NOT_TYPED,
     NOTHING_DONE,
-    TYPED_BEFORE,
+    HalfTypedError,
     NotTypedError,
     check_machine,
     choose_layout,
@@ -142,7 +142,7 @@ def give_input(
     try:
         return _give(vm, step, before, sleep, done)
     except NotTypedError as error:
-        if done or TYPED_BEFORE in str(error):
+        if done or isinstance(error, HalfTypedError):
             raise
         raise NotTypedError(f"{error}{NOTHING_DONE}") from error
 
