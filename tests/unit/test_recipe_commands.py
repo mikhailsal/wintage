@@ -156,6 +156,20 @@ def test_keys_are_pressed_without_a_picture_nobody_asked_for(
     assert vm.did == ["ret"]
 
 
+def test_a_click_that_was_refused_is_left_out_of_the_draft(
+    workspace: Workspace, vm: FakeVm, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert command(workspace, "click", "m@r", "OK") == 1
+    assert "a graphics mode" in capsys.readouterr().err
+    assert command(workspace, "key", "m@r", "ret") == 0
+    assert vm.did == ["ret"]
+    capsys.readouterr()
+    assert command(workspace, "draft", "m@r") == 0
+    out = capsys.readouterr().out
+    assert "click" not in out.partition("[[step]]")[2]
+    assert 'keys = ["ret"]' in out
+
+
 def test_an_agent_plays_a_recipe(workspace: Workspace, vm: FakeVm) -> None:
     toolbox = Toolbox(workspace)
 

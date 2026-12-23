@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage.machine import parse_machine
+from wintage.png import RgbImage
 from wintage.qemu import machine_paths
 from wintage.vm import (
     BUTTON_HOLD_S,
@@ -229,3 +230,27 @@ def test_a_mouse_button_does_not_stay_down(vm: Vm, keyboard: Keyboard) -> None:
     with pytest.raises(KeyboardInterrupt):
         vm.press_button("right")
     assert keyboard.log == ["+right", BUTTON_HOLD_S, "-right"]
+
+
+def test_the_mouse_moves_both_ways_at_once(vm: Vm, monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[object] = []
+    monkeypatch.setattr(vm.qmp, "execute", lambda *command: sent.append(command))
+    vm.move_mouse(3, -4)
+    ways = [("x", 3), ("y", -4)]
+    events = [{"type": "rel", "data": {"axis": axis, "value": way}} for axis, way in ways]
+    assert sent == [("input-send-event", {"events": events})]
+
+
+def test_all_of_the_memory_is_searched(vm: Vm, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Vm, "read_memory", lambda _vm, address, size: b"%d %d" % (address, size))
+    assert vm.whole_memory() == b"0 16777216"
+
+
+def test_a_click_presses_where_the_pointer_was_brought(
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = RgbImage(1, 1, bytes(3))
+    monkeypatch.setattr(Vm, "frame", lambda _vm: frame)
+    monkeypatch.setattr(Vm, "move_to", lambda _vm, place, _sleep: keyboard.log.append(str(place)))
+    vm.click(at=(5, 6), button="right")
+    assert keyboard.log == ["(5, 6)", "+right", BUTTON_HOLD_S, "-right"]

@@ -260,6 +260,20 @@ def test_the_way_of_the_pointer_is_no_change_of_the_screen() -> None:
     assert outcome.ok
 
 
+def test_a_click_alone_is_an_input() -> None:
+    vm = FakeVm()
+    step = Step(click=Click("Open", button="right", double=True))
+    assert step.describe() == "double right click 'Open'"
+    outcome = perform(cast("Vm", vm), step, lambda _seconds: None)
+    assert vm.did == ["to 22,12", "right True"]
+    assert outcome.message == "the screen changed and came to rest"
+
+
+def test_no_more_than_eight_places_are_listed() -> None:
+    with pytest.raises(NotClickedError, match=r"9 times: ([^,]+,[^,]+, ){7}[^,]+,[^,]+, …; "):
+        place("a", ScreenText((line("a" * 9, 10, 0),)))
+
+
 def test_what_cannot_be_clicked_stops_the_step() -> None:
     vm = FakeVm()
     outcome = perform(cast("Vm", vm), Step("x", click=Click("Paste")), lambda _seconds: None)
