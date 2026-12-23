@@ -330,16 +330,28 @@ P4 someday.
 **Priority:** P4
 **Depends on:** None
 
-### `ie-open` takes a longer old title for the new one
+### A log of the guest's network
 
-**What:** Make `ie-open` match the whole title, not its end.
+**What:** Write down what the guest asked for over HTTP and what came back: address, status code, time. Let tests and `ie-open` look at it.
 
-**Why:** With "My Home - Microsoft Internet Explorer" on the screen, opening a page titled "Home" succeeds at once, before the page has come.
+**Why:** A recipe sees only the screen. An empty 404 answer, or a site's own error page, looks like a page with another title: `ie-open` waits for a minute and says TIMEOUT. So does the second of two error pages with the same title. A test could also check which requests an old browser sends.
 
-**Context:** `recipes/win98se/ie-open.toml`. `(?m)^` before `{title}` may do, if the title bar's line begins with the title on a real screen (its icon is not text); check on a run. The file's comment warns only about equal titles. Found by the Codex review of the `recipes` branch.
+**Context:** All traffic of the guest goes through QEMU's user network; its `filter-dump` object writes that to a pcap file, which has to be parsed. A small HTTP proxy on this computer would be another way, with a setting in the browser. Not tried yet. A page from the browser's cache makes no request. HTTPS is encrypted: see the next item. Reading the code from the guest's memory was considered and dropped: old answers stay there, and nothing says which one belongs to the page on the screen.
 
-**Effort:** S
-**Priority:** P2
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
+
+### HTTPS sites in Windows 98
+
+**What:** Open HTTPS sites in the old browser through a go-between on this computer, which speaks modern TLS to the site and something the browser knows to the guest.
+
+**Why:** Hardly any HTTPS site of today should open in Internet Explorer 5: its root certificates have run out, and it knows only old versions of SSL/TLS and old ciphers, which servers refuse. A certificate of our own alone would not be enough.
+
+**Context:** Two ways. The simple one: the guest asks for plain `http://`, and the go-between fetches `https://` and rewrites the links. The full one: it answers with a certificate signed by our own root, which is installed in the guest (a recipe); this computer's OpenSSL may refuse protocols and ciphers that old. Nothing has been tried yet: first look at what Internet Explorer 5 says to a real HTTPS site. The root's private key must never go into git. Only if a project needs it: a site under test can be served over plain HTTP.
+
+**Effort:** L
+**Priority:** P4
 **Depends on:** None
 
 ### `Vm.play` and the journal
@@ -449,6 +461,14 @@ P4 someday.
 **Depends on:** None
 
 ## Completed
+
+### `ie-open` takes a longer old title for the new one
+
+**What:** `ie-open` matches the title from its beginning.
+
+**Why:** With "My Home - Microsoft Internet Explorer" on the screen, opening a page titled "Home" succeeded at once, before the page had come.
+
+**Completed:** 2026-12-23 (`(?m)^` before the title). The title bar's line begins with the title on a real screen, full size and as a small window.
 
 ### Absolute mouse in Windows 98
 

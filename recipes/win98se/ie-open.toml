@@ -1,7 +1,13 @@
 # Pages come over the network; from the guest, 10.0.2.2 is this computer's 127.0.0.1.
 # The title must differ from the one of the page before: the old one would pass for the new one.
-# Internet Explorer shows the first 95 characters or so of a title: give no more than it shows.
-about = "Open a page in the Internet Explorer that is in front; ends when its title shows"
+# Give the title as the title bar shows it: from its first character on, and only the first 95 or so
+# of a longer one. A page without a title shows its address there.
+# Failures are the browser's own error pages, and every page whose title begins with "HTTP 4xx " or
+# "HTTP 5xx ", also one opened on purpose: that takes a recipe of its own. A site's own error page is
+# not known as one: it ends in a timeout, or passes if it has the title asked for.
+# After an error page, the next one with the same title is told only by the timeout: Internet
+# Explorer keeps the old title until the page comes.
+about = "Open a page in the Internet Explorer that is in front; ends when its title shows (give it as the title bar does)"
 params = ["url", "title"]
 
 [[step]]
@@ -10,5 +16,5 @@ until_text = "Открыть:"
 
 [[step]]
 type = "{url}\n"
-until_text = "{title} - Microsoft Internet Explorer"
-fail_text = "(Сервер не найден|Невозможно отобразить страницу) - Microsoft Internet Explorer"
+until_text = "(?m)^{title} - Microsoft Internet Explorer"
+fail_text = '(?m)^(Сервер не найден|Невозможно отобразить страницу|HTTP [45]\d\d .+) - Microsoft Internet Explorer'

@@ -21,6 +21,7 @@ from wintage.recipe import (
     parse_recipe,
     recipe_names,
 )
+from wintage.screentext import ScreenText, TextLine
 from wintage.tables import DefinitionError
 from wintage.workspace import Workspace, default_root
 
@@ -50,6 +51,32 @@ def test_every_recipe_in_the_repository_loads_and_belongs_to_a_machine() -> None
     for file in files:
         workspace.machine(file.parent.name)
         assert find_recipe(file.parent, file.stem) == load_recipe(file)
+
+
+@pytest.mark.parametrize(
+    ("title", "comes", "fails"),
+    [
+        ("Home", True, False),
+        ("My Home", False, False),  # of the page before
+        ("Сервер не найден", False, True),
+        ("Невозможно отобразить страницу", False, True),
+        ("HTTP 404 Не найдено", False, True),
+        ("HTTP 500 Внутренняя ошибка сервера", False, True),
+        ("Почему Сервер не найден", False, False),
+        ("О HTTP 404 и других", False, False),
+    ],
+)
+def test_ie_open_tells_a_page_by_its_whole_title(title: str, *, comes: bool, fails: bool) -> None:
+    recipe = load_recipe(default_root() / "recipes" / "win98se" / "ie-open.toml")
+    wait = recipe.fill({"url": "http://10.0.2.2/", "title": "Home"})[-1].wait
+    assert wait is not None
+    assert wait.text is not None
+    assert wait.fail_text is not None
+    texts = ("Пуск", f"{title} - Microsoft Internet Explorer", "Файл")
+    lines = [TextLine(text, Region(20, 0, 9, 9), tuple(range(len(text)))) for text in texts]
+    screen = ScreenText(tuple(lines))
+    assert screen.contains(wait.text) == comes
+    assert screen.contains(wait.fail_text) == fails
 
 
 def test_parameters_are_typed_as_they_are_and_searched_for_as_plain_text() -> None:

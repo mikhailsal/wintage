@@ -6,6 +6,7 @@ import functools
 import http.server
 import shutil
 import threading
+import time
 import tomllib
 from typing import TYPE_CHECKING
 
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
 
 pytest_plugins = ["wintage.pytest_plugin"]
 pytestmark = pytest.mark.integration
+SLOW_S = 4  # a recipe that takes the page before for the new one ends sooner
 MENU = """
 about = "Open the boot menu"
 params = ["title"]
@@ -84,14 +86,25 @@ def test_steps_done_by_hand_become_a_recipe_that_plays(
 
 
 class _Quiet(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self) -> None:
+        if self.path == "/slow.html":
+            time.sleep(SLOW_S)
+        if self.path == "/gone.html":  # so short that Internet Explorer shows its own page
+            self.send_response(404)
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            self.wfile.write(b"gone")
+            return
+        super().do_GET()
+
     def log_message(self, *_args: object) -> None:
         pass
 
 
 @pytest.fixture
 def site(tmp_path: Path) -> Iterator[str]:
-    """Two pages on this computer; the address a guest sees them at."""
-    for name, title in (("one", "First (1+1)?"), ("two", "Second page")):
+    """Pages on this computer, one of them slow; the address a guest sees them at."""
+    for name, title in (("one", "First (1+1)?"), ("two", "Second page"), ("slow", "page")):
         (tmp_path / f"{name}.html").write_text(f"<title>{title}</title>{name}", encoding="ascii")
     handler = functools.partial(_Quiet, directory=str(tmp_path))
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
@@ -109,4 +122,8 @@ def test_internet_explorer_opens_pages(wintage_run: StartRun, site: str) -> None
     vm.play("ie-open", url=f"{site}/one.html", title="First (1+1)?")
     with pytest.raises(RecipeFailedError, match="FAILURE SEEN"):
         vm.play("ie-open", url="http://10.0.2.2:9/", title="Nobody listens there")
+    with pytest.raises(RecipeFailedError, match="FAILURE SEEN"):
+        vm.play("ie-open", url=f"{site}/gone.html", title="Nothing is there")
     vm.play("ie-open", url=f"{site}/two.html", title="Second page")  # the old failure is over
+    vm.play("ie-open", url=f"{site}/slow.html", title="page")  # "Second page" is not it
+    assert "page - Microsoft Internet Explorer" in vm.read_screen().text().splitlines()
