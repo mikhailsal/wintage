@@ -71,6 +71,7 @@ def test_only_what_is_inside_the_active_window_counts() -> None:
         (10, 45, "KOPA", NAVY16),
         (60, 45, "HYDPA", TITLE),
         (110, 45, "KAPA", NAVY),  # of another window
+        (10, 62, "PYKA", NAVY),
     ):
         canvas.box((x - 2, y - 1, 48, 13), paper)
         canvas.write((x, y), words, FONT, WHITE)
@@ -79,8 +80,10 @@ def test_only_what_is_inside_the_active_window_counts() -> None:
     active = Layer(Region(0, 0, 108, 80), Region(2, 20, 104, 58), active=True)
     front = Front(None, None, (active, Layer(whole, whole, active=False)))
     screen = Reader([FONT]).read(frame)
-    (line,) = in_windows(screen, front, frame)
-    assert highlighted(screen, front, frame) == [line]
+    line, lower = in_windows(screen, front, frame)
+    assert highlighted(screen, front, frame) == [line, lower]
+    assert highlighted(screen, None, frame) == []
+    assert is_highlighted("^PYKA$", screen, front, frame)  # each line on its own
     for alphabet in ("KOPA", "КОРА"):  # the same pictures
         assert is_highlighted(f"^{alphabet}$", screen, front, frame)
     assert not is_highlighted("PYO|KAPA|DOCKA", screen, front, frame)

@@ -93,6 +93,13 @@ def test_types_first_then_presses_then_waits() -> None:
     assert outcome.changed == Region(3, 1, 1, 1)
 
 
+@pytest.mark.parametrize("spec", [WaitSpec(window="Run"), WaitSpec(highlighted="Open")])
+def test_an_input_waits_for_a_window_or_a_line_at_once(spec: WaitSpec) -> None:
+    vm = FakeVm(SEEN)
+    assert act(vm, Step(keys=("ret",), wait=spec)).ok
+    assert vm.waits == [(spec, None)]  # not for a reaction first
+
+
 @pytest.mark.parametrize(
     ("ends", "after", "words", "waits"),
     [

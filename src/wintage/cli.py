@@ -191,7 +191,10 @@ def cmd_wait(workspace: Workspace, args: argparse.Namespace) -> int:
     """Wait for text, a picture, a change or stillness on the screen."""
     spec = spec_from_args(args)
     if spec is None:
-        print("wintage wait: give a pattern, --image, --change or --stable", file=sys.stderr)
+        print(
+            "wintage wait: give a pattern, --window, --highlighted, --image, --change or --stable",
+            file=sys.stderr,
+        )
         return 2
     return _do(workspace, args, Step(wait=spec))
 

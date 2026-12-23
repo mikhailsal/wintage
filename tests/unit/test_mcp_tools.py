@@ -250,6 +250,12 @@ def test_a_wait_is_built_from_the_arguments(tmp_path: Path) -> None:
     assert wait_spec({"until_text": "a"}) == WaitSpec(text="a")
 
 
+@pytest.mark.parametrize("name", ["act", "look"])
+def test_the_tools_take_a_window_and_a_line(tmp_path: Path, name: str) -> None:
+    (tool,) = [tool for tool in Toolbox(Workspace(tmp_path)).tools() if tool.name == name]
+    tool.check({"machine": "m", "until_window": "a", "until_highlighted": "b"})
+
+
 @pytest.mark.parametrize(
     ("arguments", "words"),
     [

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage import cli
-from wintage.cli_wait import EXIT_MACHINE, health, run_wait
+from wintage.cli_wait import EXIT_MACHINE, health, run_wait, spec_from_args
 from wintage.health import Probe, parse_registers
 from wintage.png import RgbImage, decode_png
 from wintage.qmp import QmpClosedError, QmpError
@@ -90,6 +90,14 @@ def test_main_maps_failures_to_exit_codes(
     monkeypatch.setattr(cli, "cmd_wait", fail)
     assert cli.main(["wait", "m", "--stable", "1"]) == code
     assert words in capsys.readouterr().err
+
+
+def test_the_window_and_the_line_come_from_their_own_options() -> None:
+    def spec(*options: str) -> WaitSpec | None:
+        return spec_from_args(cli.build_parser().parse_args(["key", "m", "ret", *options]))
+
+    assert spec("--highlighted", "b") == WaitSpec(highlighted="b")
+    assert spec("--window", "a") == WaitSpec(window="a")
 
 
 # Value: protects=a wait that cannot be built (bad regex, bad PNG, nothing asked) fails first.

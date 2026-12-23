@@ -13,6 +13,7 @@ from wintage.fontfiles import FontsMissingError
 from wintage.health import Probe, parse_registers
 from wintage.image import Region
 from wintage.png import RgbImage
+from wintage.screentext import ScreenText, TextLine
 from wintage.textscreen import TextScreen, VideoState
 from wintage.waiting import (
     FailureSeenError,
@@ -22,10 +23,12 @@ from wintage.waiting import (
     WaitTimeoutError,
     wait,
 )
-from wintage.win9x import Front, Window, WindowsUnreadError
+from wintage.win9x import Front, Layer, Window, WindowsUnreadError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from wintage.waiting import AnyScreen
 
 REAL_MODE = "EIP=0000b5a8 EFL=00000246 HLT=1\nCS =f000 000f0000\nCR0=00000010\n"
 PROTECTED = "EIP=c0001234 EFL=00000202 HLT=0\nCS =0028 00000000\nCR0=80000011\n"
@@ -72,7 +75,7 @@ class Machine:
         self.frames_taken.append(self.t)
         return self.screen(self.t)
 
-    def read_screen(self, frame: RgbImage | None = None) -> TextScreen:
+    def read_screen(self, frame: RgbImage | None = None) -> AnyScreen:
         self.read_frames.append(frame)
         self.t += self.reading_s
         text = self.text(self.t)
@@ -130,6 +133,79 @@ def test_all_that_the_screen_should_say_must_hold_at_once() -> None:
     )
     spec = WaitSpec(text="Open", window="Files", highlighted="Open")
     assert 5 <= run(machine, spec) < 5.3
+
+
+@pytest.mark.parametrize(
+    ("spec", "title", "text"),
+    [
+        (WaitSpec(window="Run", text="Open:"), "Run", ("Wait", "Open:")),
+        (WaitSpec(highlighted="New", text="Ready"), None, ("New\nWait", "New\nReady")),
+        (WaitSpec(highlighted="Open"), None, (None, "Open")),  # a logo first
+    ],
+)
+def test_a_text_that_comes_last_is_waited_for(
+    spec: WaitSpec, title: str | None, text: tuple[str | None, str]
+) -> None:
+    machine = Machine(title=lambda _t: title, text=lambda t: text[t >= 2], chosen=lambda _t: 0)
+    assert 2 <= run(machine, spec) < 2.3
+
+
+def test_a_window_that_can_no_longer_be_read_does_not_count() -> None:
+    machine = Machine(
+        title=lambda t: "Run" if t < 1 else None, text=lambda t: "OK" if t >= 2 else "x"
+    )
+    with pytest.raises(WaitTimeoutError, match="no window: this is not Windows"):
+        run(machine, WaitSpec(window="Run", text="OK", timeout=3))
+
+
+class Drawn(Machine):
+    """A machine in a graphics mode: "Open" is written while the top left corner is lit."""
+
+    def frame(self) -> RgbImage:
+        taken = super().frame()
+        self.t += 0.1  # the machine goes on meanwhile
+        return taken
+
+    def read_screen(self, frame: RgbImage | None = None) -> AnyScreen:
+        assert frame is not None
+        line = TextLine("Open", Region(0, 0, 8, 8), (0, 2, 4, 6))
+        return ScreenText((line,) if any(frame.pixels[:3]) else ())
+
+    def front(self, frame: RgbImage | None = None) -> Front:
+        whole = Region(0, 0, WIDTH, HEIGHT)
+        return replace(super().front(frame), layers=(Layer(whole, whole, active=True),))
+
+
+@pytest.mark.parametrize("late", range(20))
+def test_the_text_of_the_old_window_does_not_count_for_the_new_one(late: int) -> None:
+    turn = 1 + late / 20  # at any moment of a look
+    machine = Drawn(
+        title=lambda t: "Files" if t < turn else "Run",
+        screen=lambda t: frame((0, 0, 8, 8)) if t < turn else frame(),
+    )
+    with pytest.raises(WaitTimeoutError, match="active window: 'Run'"):
+        run(machine, WaitSpec(window="Run", text="Open", timeout=4))
+
+
+def test_a_highlighted_line_of_a_window_is_waited_for() -> None:
+    def screen(t: float) -> RgbImage:
+        lit = (0, 0, 128) if t >= 1 else (255, 255, 255)
+        return RgbImage(WIDTH, HEIGHT, bytes(lit) * (WIDTH * HEIGHT))
+
+    machine = Drawn(title=lambda _t: "Files", screen=screen)
+    assert 1 <= run(machine, WaitSpec(highlighted="^Open$")) < 1.6
+
+
+def test_a_highlighted_line_nobody_could_look_for_is_told() -> None:
+    machine = Drawn(screen=lambda _t: frame((0, 0, 8, 8)))
+    with pytest.raises(WaitTimeoutError, match="no window: this is not Windows") as told:
+        run(machine, WaitSpec(highlighted="Open", timeout=1))
+    assert "nothing is highlighted" not in told.value.reason
+
+
+def test_the_older_fields_keep_their_places() -> None:
+    assert WaitSpec(None, frame()) == WaitSpec(image=frame())
+    assert WaitSpec(*(None, None, True)) == WaitSpec(change=True)
 
 
 def test_a_window_then_stillness_and_failures() -> None:

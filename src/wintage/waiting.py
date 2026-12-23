@@ -34,6 +34,7 @@ from wintage.highlight import highlighted, is_highlighted
 from wintage.image import Region, crop, diff_box, find
 from wintage.matching import spans
 from wintage.qmp import QmpClosedError
+from wintage.screentext import ScreenText
 from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
@@ -41,7 +42,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from wintage.png import RgbImage
-    from wintage.screentext import ScreenText
     from wintage.textscreen import TextScreen
     from wintage.win9x import Front
 
@@ -137,8 +137,6 @@ class WaitSpec:
     """
 
     text: str | None = None
-    window: str | None = None
-    highlighted: str | None = None
     image: RgbImage | None = None
     change: bool = False
     stable: float = 0.0
@@ -149,6 +147,8 @@ class WaitSpec:
     fail_text: str | None = None
     old_failures: frozenset[str] = frozenset()
     image_file: Path | None = None  # where the image came from, for the journal
+    window: str | None = None
+    highlighted: str | None = None
 
     def __post_init__(self) -> None:
         """Refuse a wait with no condition or with competing ones."""
@@ -250,7 +250,7 @@ class _Run:
     screen: AnyScreen | None = None
     unread: FontsMissingError | None = None  # why the last screen has no text
     front: Front | None = None
-    no_front: WindowsUnreadError | None = None  # why it is not known
+    no_front: str | None = None  # why it is not known
     old_failures: frozenset[str] = frozenset()
     small_since: float | None = None  # when a cursor-sized change against the reference began
     _first: Probe | None = None
@@ -270,21 +270,36 @@ class _Run:
     def look(self, *, need_frame: bool) -> None:
         """Take the screen (text, and the picture if needed) and watch the machine."""
         self._watch()
+        spec = self.spec
+        windows = spec.window is not None or spec.highlighted is not None
+        with_picture = windows and not (spec.text is None and spec.highlighted is None)
+        before = self._windows(self.frame or self.source.frame()) if with_picture else None
         if need_frame:
             self.frame, self.frame_at = self.source.frame(), self.now()
         frame = self.frame if need_frame else None
-        spec = self.spec
-        if spec.window is not None or spec.highlighted is not None:  # before the text: that is slow
-            try:
-                self.front, self.no_front = self.source.front(frame), None
-            except WindowsUnreadError as error:  # may pass: Windows is starting
-                self.front, self.no_front = None, error
+        if windows:  # before the text: that is slow
+            self.front = self._windows(frame)
+        if with_picture and self.front is not None and before != self.front:
+            self.front, self.no_front = (
+                None,
+                "the windows were changing",
+            )  # the picture may be older
         if any(each is not None for each in (spec.text, spec.highlighted, spec.fail_text)):
             try:
                 self.screen, self.unread = self.source.read_screen(frame), None
             except FontsMissingError as error:  # may pass: a logo before a text screen
                 self.screen, self.unread = None, error
             self._look_for_failure()
+
+    def _windows(self, frame: RgbImage | None) -> Front | None:
+        """Return the active window, or None and keep why not: it may pass, Windows is starting."""
+        try:
+            front = self.source.front(frame)
+        except WindowsUnreadError as error:
+            self.no_front = str(error)  # the error itself would hold a copy of the guest's memory
+            return None
+        self.no_front = None
+        return front
 
     def _look_for_failure(self) -> None:
         pattern = self.spec.fail_text
@@ -337,9 +352,11 @@ class _Run:
     def _instead(self) -> str:
         """Tell which window is active and what is highlighted, if that was asked for."""
         told = []
-        if self.spec.window is not None:
+        asked = self.spec.highlighted is not None
+        blind = asked and self.front is None and isinstance(self.screen, ScreenText)
+        if self.spec.window is not None or blind:
             told += self.front.lines()[:1] if self.front else [f"no window: {self.no_front}"]
-        if self.spec.highlighted is not None and self.screen is not None:
+        if asked and self.screen is not None and not blind:
             lines = highlighted(self.screen, self.front, self.picture())
             told += [line.describe() for line in lines] or ["nothing is highlighted"]
         return "".join(f"; {each}" for each in told)

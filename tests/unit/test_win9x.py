@@ -63,6 +63,16 @@ def test_a_western_windows_has_western_titles(tmp_path: Path) -> None:
     ]
 
 
+def test_a_long_title_is_read_whole_and_told_short(guest: Guest98) -> None:
+    queue = guest.queue()
+    title = "x" * 260 + " - Notepad"
+    guest.bring_up(queue, guest.add("Notepad", title, (0, 0, 9, 9), queue=queue))
+    active = read_front(guest, SIZE).active
+    assert active is not None
+    assert active.title == title
+    assert active.describe() == f"'{'x' * 255}...' 0,0,9,9 (Notepad)"
+
+
 def test_a_codepage_may_have_another_spelling(tmp_path: Path) -> None:
     guest = Guest98(machine_paths(tmp_path, "m"))
     guest.machine = dataclasses.replace(guest.machine, codepage="IBM866")
