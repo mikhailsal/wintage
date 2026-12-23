@@ -45,8 +45,8 @@ until_text = "Открыть:"
 
 [[step]]
 type = "{url}\n"
-until_text = "{title} - Microsoft Internet Explorer"
-fail_text = "Сервер не найден"
+until_text = "(?m)^{title} - Microsoft Internet Explorer"
+fail_text = "(?m)^Сервер не найден"
 timeout = 90
 ```
 
@@ -81,6 +81,8 @@ and call `vm.play` from it.
 
 - Take a text that was **not** on the screen before the step. Text comes from all windows, so an
   old one behind the new window proves nothing.
+- A pattern also matches inside a longer text: `Home` is found in "My Home". `(?m)^` before it asks
+  for the beginning of a line, `$` after it for the end.
 - Windows draws a menu or a window from the top down. Wait for the last thing drawn, or add
   `stable = 1`.
 - Give `fail_text` where you know what failure looks like: a dead server is told in seconds, not
