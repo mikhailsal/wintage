@@ -45,7 +45,8 @@
     Where the lists are is found once by a search through a copy of the whole memory (the desktop is
     a window without a parent, as large as the screen), kept in `var/<name>/windows.json` and checked
     at every use by the shell's window, "Program Manager". The lists may change while they are read:
-    then they are read again;
+    then they are read again. What lies over the active window counts as its menu or list if it is
+    of the same program and has no title bar;
   - the highlighted line (`highlight.py`): in a text mode a strip whose background differs from the
     cells above and below it; in a graphics mode a line on the selection colour inside the active
     window or a menu of it;

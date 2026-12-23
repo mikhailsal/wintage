@@ -113,7 +113,7 @@ _SHOW: dict[str, JsonObject] = {
     "active": {
         "type": "boolean",
         "description": "Return only the text of the active window, with the menus it has open "
-        "(Windows 95 and 98)",
+        "(Windows 95 and 98); all the text if that window is unknown",
     },
     "crop": {"type": "string", "description": "x,y,w,h: only this part of the picture"},
 }

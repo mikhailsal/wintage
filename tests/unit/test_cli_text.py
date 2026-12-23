@@ -6,6 +6,7 @@ import dataclasses
 import os
 import re
 import shutil
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -31,9 +32,11 @@ from wintage.textscreen import TextScreen, VideoState
 from wintage.throwaway import run_paths
 from wintage.vm import Vm, _reader_for
 from wintage.waiting import WaitSpec, WaitTimeoutError
-from wintage.win9x import Front, Layer, Window
+from wintage.win9x import Front, Layer, Window, WindowsUnreadError
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from wintage.qmp import QmpClient
 
 FONT = make_font()
@@ -49,13 +52,15 @@ class DesktopVm(Vm):
         super().__init__(MACHINE, paths, cast("QmpClient", None))
         self.canvas = Canvas()
         self.dos: TextScreen | None = None
-        self.windows = Front(None, None)
+        self.windows: Front | None = Front(None, None)
         self.stale = False  # Windows switched to graphics and did not tell the BIOS
 
     def text_screen(self) -> TextScreen | None:
         return self.dos
 
     def front(self, _frame: RgbImage | None = None) -> Front:
+        if self.windows is None:
+            raise WindowsUnreadError("this is not Windows 95 or 98")
         return self.windows
 
     def probe(self) -> Probe:
@@ -105,6 +110,66 @@ def test_only_the_active_window_is_read_and_searched(
     active, highlighted = capsys.readouterr().out.splitlines()
     assert active == "active\t0,18,160,22\tNotepad\tКот"
     assert re.fullmatch(r"highlighted\t5,20,\d+,11\ttext\tЖАРКО", highlighted)
+
+
+def test_a_line_that_goes_on_in_another_window_is_cut(
+    paths: MachinePaths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    vm = DesktopVm(paths)
+    vm.canvas.write((5, 3), "ДОСКА PYO", FONT)
+    left = Region(0, 0, 42, 30)
+    vm.windows = Front(None, None, (Layer(left, left, active=True),))
+    assert print_text(vm, active=True) == 0
+    assert capsys.readouterr().out == "5,3,30,11\tДОСКА\n"
+    assert print_places(vm, "PYO", active=True) == 1
+    right = Region(42, 0, 80, 30)
+    vm.windows = Front(None, None, (Layer(right, right, active=True),))
+    assert print_places(vm, "PYO", active=True) == 0
+    assert capsys.readouterr().out == "48,8\tPYO\n"
+
+
+def test_the_commands_look_at_the_active_window(
+    paths: MachinePaths, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vm = DesktopVm(paths)
+    vm.canvas.write((5, 3), "ДОСКА", FONT)
+    vm.canvas.write((5, 20), "ЖАРКО", FONT)
+    lower = Region(0, 18, 160, 22)
+    vm.windows = Front(Window("Notepad", "Кот", lower), None, (Layer(lower, lower, active=True),))
+
+    @contextmanager
+    def running(_workspace: object, name: str) -> Iterator[Vm]:
+        assert name == "m"
+        yield vm
+
+    monkeypatch.setattr(cli, "running", running)
+
+    def run(*command: str) -> tuple[int, str, str]:
+        code = cli.main(["--root", str(paths.folder), *command])
+        return code, *capsys.readouterr()
+
+    assert run("text", "m")[1].count("\n") == 2
+    code, said, _ = run("text", "m", "--active")
+    assert (code, said.count("\n"), "ДОСКА" in said) == (0, 1, False)
+    assert run("find", "m", "ДОСКА")[0] == 0
+    assert run("find", "m", "ДОСКА", "--active")[0] == 1
+    assert run("front", "m")[:2] == (0, "active\t0,18,160,22\tNotepad\tКот\n")
+    vm.windows = None
+    for command in (("front", "m"), ("text", "m", "--active"), ("find", "m", "Д", "--active")):
+        code, said, why = run(*command)
+        assert (code, said) == (1, "")
+        assert "not Windows 95 or 98" in why
+
+
+def test_windows_is_asked_though_the_bios_still_says_text(
+    paths: MachinePaths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    vm = DesktopVm(paths)
+    rows, cells = ("Setup".ljust(80), "Exit".ljust(80)), (b"\7" * 80, b"\x70" * 9 + b"\7" * 71)
+    vm.dos, vm.stale = TextScreen(VideoState(3, 80, 25, 0, 0, 0), rows, cells), True
+    vm.windows = Front(Window("Notepad", "Кот", None), None)
+    assert print_front(vm) == 0
+    assert capsys.readouterr().out == "active\t-\tNotepad\tКот\n"
 
 
 def test_what_is_in_front_without_fonts_and_in_a_text_mode(

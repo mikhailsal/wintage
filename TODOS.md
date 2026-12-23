@@ -200,11 +200,11 @@ P4 someday.
 
 ### The active window: known gaps
 
-**What:** Other colour schemes of Windows (the highlighted line is looked for in navy only); the highlighted line in lists whose window is not active; looks at a Windows that is still booting in a graphics mode search the whole memory each time (2-5 s).
+**What:** Other colour schemes of Windows (the highlighted line is looked for in navy only); the highlighted line in lists whose window is not active; looks at a Windows that is still booting in a graphics mode search the whole memory each time (2-5 s); blinking text of a DOS program counts as highlighted (bit 7 of the colours is blinking or a bright background, the BIOS says which at 0x465); a window of a program in the background that has the focus in its own thread, if it lies higher than the active one, may be taken for it.
 
 **Why:** None of these is met with `win98se` as it is set up; another machine may have them.
 
-**Context:** The scheme's colours are in the memory of USER too (`GetSysColor`), not located yet. For the boot: remember in the run that the search failed, and search again only after some seconds. Windows 95 should have the same structures, never tried. Found while writing `win9x.py`, 2026-12-23.
+**Context:** The scheme's colours are in the memory of USER too (`GetSysColor`), not located yet. For the boot: remember in the run that the search failed, and search again only after some seconds. Windows 95 should have the same structures, never tried. Found while writing `win9x.py` and in the review of PR #9, 2026-12-23.
 
 **Effort:** S
 **Priority:** P4

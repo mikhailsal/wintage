@@ -125,6 +125,40 @@ def test_of_several_places_the_one_in_the_active_window_is_meant() -> None:
             place("Copy", windows=windows)
 
 
+def test_a_refusal_lists_the_places_outside_the_active_window_too() -> None:
+    three = ScreenText((*SCREEN.lines, line("Copy", 90, 60)))
+    right = Region(80, 0, 100, 100)
+    with pytest.raises(NotClickedError, match="3 times: 22,52 'Copy'"):
+        place("Copy", three, Front(None, None, (Layer(right, None, active=True),)))
+
+
+def test_the_window_that_counts_is_the_one_at_the_very_pixel_clicked() -> None:
+    """Another window hides all but the lowest row of the right "Copy"."""
+    over, active = Region(80, 0, 100, 52), Region(80, 0, 100, 100)
+    layers = Layer(over, None, active=False), Layer(active, None, active=True)
+    assert place("Copy", windows=Front(None, None, layers)) == (102, 52)
+
+
+def test_another_window_that_comes_up_on_the_way_is_clicked_instead() -> None:
+    """The two "Copy" look the same as before: only the active window is another one."""
+
+    class Switching(FakeVm):
+        def move_to(self, place: tuple[int, int], sleep: object) -> None:
+            super().move_to(place, sleep)
+            self.windows = then
+
+    left, right = (
+        Front(None, None, (Layer(Region(x, 0, 80, 100), None, active=True),)) for x in (0, 80)
+    )
+    then: Front | None = right
+    vm = Switching(windows=left)
+    aim(cast("Vm", vm), Click("Copy"), BEFORE, lambda _seconds: None)
+    assert vm.did == ["to 22,52", "to 102,52"]
+    then = None  # it cannot be told any more
+    with pytest.raises(NotClickedError, match="2 times"):
+        aim(cast("Vm", Switching(windows=left)), Click("Copy"), BEFORE, lambda _seconds: None)
+
+
 def test_a_text_twice_in_a_line_is_in_two_places() -> None:
     with pytest.raises(NotClickedError, match="2 times: 16,12 'OK OK', 34,12 'OK OK'"):
         place("OK", ScreenText((line("OK OK", 10, 0),)))

@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from wintage.png import RgbImage
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen
+    from wintage.win9x import Front
 
 
 def string(arguments: JsonObject, name: str) -> str | None:
@@ -125,7 +126,9 @@ class View:
         if part is None:  # the input may have changed the video mode; what it did matters more
             head.append(f"NO PICTURE of crop {self.crop}: it is outside this screen")
         if self.show is None or "text" in self.show:
-            words, notes = _read(vm, frame, outcome.screen, active=self.active)
+            # what was read earlier may be gone, and the windows are those of now: all of it is told
+            active = self.active and outcome.screen is None
+            words, notes = _read(vm, frame, outcome.screen, active=active)
             head += notes
         if part and ((self.show is None and not words) or "image" in (self.show or ())):
             pictures.append(part)
@@ -168,7 +171,9 @@ def _read(
     try:
         with telling_loss():
             screen = screen or vm.read_screen(frame)
-    except (FontsMissingError, MachineStateError) as error:  # what the step did is told anyway
+    except FontsMissingError as error:  # Windows tells its titles without them
+        return "", [*_front(vm, frame)[1], f"no text: {error}"]
+    except MachineStateError as error:  # what the step did is told anyway
         return "", [f"no text: {error}"]
     if isinstance(screen, ScreenText):
         return _windows(vm, frame, screen, active=active)
@@ -180,18 +185,24 @@ def _read(
 def _windows(vm: Vm, frame: RgbImage, screen: ScreenText, *, active: bool) -> tuple[str, list[str]]:
     """Return the text of a graphics screen, and lines about its windows and the text."""
     where = "on the screen"
-    try:
-        with telling_loss():
-            front = vm.front(frame)
-    except (WindowsUnreadError, MachineStateError) as error:
-        notes = [f"active window unknown: {error}"]
-    else:
-        notes = [*front.lines(), *(h.describe() for h in in_windows(screen, front, frame))]
+    front, notes = _front(vm, frame)
+    if front is not None:
+        notes += [line.describe() for line in in_windows(screen, front, frame)]
         if active:
             screen, where = front.part_of(screen), "in the active window"
     words = screen.listing()
     said = f"text {where}, each line after its x,y,w,h:" if words else f"no text {where}"
     return words, [*notes, said]
+
+
+def _front(vm: Vm, frame: RgbImage) -> tuple[Front | None, list[str]]:
+    """Return what is in front, and lines about it or about why it is not known."""
+    try:
+        with telling_loss():
+            front = vm.front(frame)
+    except (WindowsUnreadError, MachineStateError) as error:
+        return None, [f"active window unknown: {error}"]
+    return front, front.lines()
 
 
 def _image(picture: RgbImage) -> JsonObject:

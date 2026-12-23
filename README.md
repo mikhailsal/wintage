@@ -56,7 +56,7 @@ their own tests.
 - What is in front: `wintage front` tells the active window and the control with the focus by their
   real titles, read from the memory of Windows 98, and the highlighted line of a menu or a list, in
   text modes too. `text --active` and `find --active` leave out the windows behind, and a click on a
-  text that is in several places goes to the one in the active window.
+  text that is in several places, none of them a whole line, goes to the one in the active window.
 - Waiting on the screen instead of sleeping: for text, a picture, a change or
   stillness; `click`, `key` and `type` wait the same way after acting and can save a screenshot, so
   "act, wait, look" is one command. Blinking cursors are ignored. A wait fails fast when the

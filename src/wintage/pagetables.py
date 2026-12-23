@@ -77,9 +77,24 @@ class LinearMemory:
         return b"".join(parts)
 
     def find(self, wanted: bytes) -> Iterator[int]:
-        """Return the linear addresses of some bytes; not of those that go on in another page."""
+        """Return the linear addresses of some bytes, no more than a page of them."""
         at = self._memory.find(wanted)
         while at >= 0:
-            for number in self._linear.get(at // PAGE, []):
-                yield number * PAGE + at % PAGE
+            if at % PAGE + len(wanted) <= PAGE:
+                for number in self._linear.get(at // PAGE, []):
+                    yield number * PAGE + at % PAGE
             at = self._memory.find(wanted, at + 1)
+        yield from self._across(wanted)
+
+    def _across(self, wanted: bytes) -> Iterator[int]:
+        """Return the addresses of bytes that go on in the next page: it may lie anywhere."""
+        rest = len(wanted) - 1
+        for number, frame in self._pages.items():
+            following = self._pages.get(number + 1)
+            if following is None:
+                continue
+            end, start = (frame + 1) * PAGE, following * PAGE
+            seam = self._memory[end - rest : end] + self._memory[start : start + rest]
+            at = seam.find(wanted)
+            if at >= 0:
+                yield (number + 1) * PAGE - rest + at

@@ -50,8 +50,8 @@ def in_windows(screen: ScreenText, front: Front, frame: RgbImage) -> list[Highli
     """Return the highlighted lines of the active window and its menus."""
     return [
         Highlight(line.text, line.region)
-        for line in screen.lines
-        if front.holds(*line.region.center, inside=True) and _is_selection(frame, line.region)
+        for line in front.part_of(screen, inside=True).lines
+        if _is_selection(frame, line.region)
     ]
 
 

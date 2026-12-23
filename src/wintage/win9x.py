@@ -18,13 +18,14 @@ same signs each time they are used.
 
 from __future__ import annotations
 
+import codecs
 import contextlib
 import json
 import re
 import struct
 import time
 from dataclasses import astuple, dataclass
-from functools import cached_property
+from functools import cached_property, partial
 from typing import TYPE_CHECKING, Protocol
 
 from wintage.image import Region
@@ -57,16 +58,28 @@ TITLE_MAX = 255
 
 RECORD = struct.Struct("<4I8h3H6x3I8xH")
 STYLE_VISIBLE, STYLE_DISABLED = 0x10000000, 0x08000000
+STYLE_CAPTION = 0x00C00000  # a title bar; a menu or an open list has none
 CLASS_ATOM = 6  # in the record of a class
 QUEUE_DATA = 0x10  # in the segment of a queue: where in the heap the rest is
 QUEUE_FOCUS = 0x1C  # there: the window with the focus, then the active one
 ATOM_NAMED = 0xC000  # smaller atoms are numbers
-ANSI = {"cp866": "cp1251", "cp855": "cp1251", "cp852": "cp1250", "cp737": "cp1253"}
+ANSI = {
+    "cp737": "cp1253",
+    "cp775": "cp1257",
+    "cp852": "cp1250",
+    "cp855": "cp1251",
+    "cp857": "cp1254",
+    "cp862": "cp1255",
+    "cp864": "cp1256",
+    "cp866": "cp1251",
+    "cp869": "cp1253",
+}
 """The code page of the windows by that of DOS in the same Windows; cp1252 for the others."""
 NUMBERED = {0x8000: "menu", 0x8001: "desktop", 0x8002: "dialog"}
 
 _CONTROL = re.compile(r"\bCR([03])=([0-9a-fA-F]+)")
 _LDT = re.compile(r"^LDT=\s*[0-9a-fA-F]+ ([0-9a-fA-F]+) ([0-9a-fA-F]+)", re.MULTILINE)
+_BREAKS = re.compile(r"[\x00-\x1f]+")  # the caption of a button may have several lines
 _PAGING = 0x80000001  # CR0: protected mode with paging
 
 
@@ -120,8 +133,8 @@ class Window:
         return f"{named}{where} ({self.kind}{'' if self.enabled else ', disabled'})"
 
     def row(self) -> str:
-        """Return its place, kind and title with tabs between."""
-        return f"{self.region or '-'}\t{self.kind}\t{self.title}"
+        """Return its place, kind and title with tabs between: one line."""
+        return f"{self.region or '-'}\t{self.kind}\t{_BREAKS.sub(' ', self.title)}"
 
 
 @dataclass(frozen=True)
@@ -149,9 +162,10 @@ class Front:
             return False
         return not inside or (layer.inside is not None and layer.inside.contains(spot))
 
-    def part_of(self, screen: ScreenText) -> ScreenText:
-        """Return only the lines of the active window."""
-        return ScreenText(tuple(line for line in screen.lines if self.holds(*line.region.center)))
+    def part_of(self, screen: ScreenText, *, inside: bool = False) -> ScreenText:
+        """Return only the text of the active window; ``inside``: not that of its title or frame."""
+        wanted = partial(self.holds, inside=inside)
+        return ScreenText(tuple(piece for line in screen.lines for piece in line.pieces(wanted)))
 
     def lines(self) -> list[str]:
         """Return the two windows in words, for people and agents."""
@@ -294,7 +308,7 @@ class _Lists:
 
 def _look(guest: Guest, places: Places, size: Size) -> Front:
     """Read the front, again if Windows has changed its lists meanwhile."""
-    codepage = ANSI.get(guest.machine.codepage, "cp1252")
+    codepage = ANSI.get(codecs.lookup(guest.machine.codepage).name, "cp1252")
     for _ in range(ATTEMPTS - 1):
         with contextlib.suppress(WindowsUnreadError):
             return _front(_Lists(guest, places, codepage), size)
@@ -308,15 +322,18 @@ def _front(lists: _Lists, size: Size) -> Front:
     shown = [(offset, record) for offset, record in tops if record.style & STYLE_VISIBLE]
     queues = dict.fromkeys(record.queue for _, record in [*shown, *tops] if record.queue)
     active, focus = next((front for queue in queues if any(front := lists.front(queue))), (0, 0))
+    if active and active not in dict(tops):  # it opened after the list was read
+        raise WindowsUnreadError("the active window is not in the list")
     above = True  # only what lies over the active window can be its menu
     layers = []
     front_queue = lists.record(active).queue if active else 0
     for offset, record in shown:
         region = _on_screen(record.corners, size)
         if region is not None:
-            mine = above and record.queue == front_queue
+            opened = above and record.queue == front_queue
+            mine = offset == active or (opened and record.style & STYLE_CAPTION != STYLE_CAPTION)
             inside = _on_screen(record.client, size)
-            if offset == active and lists.kind(record) == TASKBAR:
+            if lists.kind(record) == TASKBAR:
                 inside = None  # the letters of the keyboard's language look highlighted there
             layers.append(Layer(region, inside, mine))
         above = above and offset != active
@@ -340,13 +357,19 @@ def _on_screen(corners: Corners, size: Size) -> Region | None:
     return Region(left, top, right - left, bottom - top) if right > left and bottom > top else None
 
 
-def _read(memory: Memory, address: int, size: int) -> bytes:
+@contextlib.contextmanager
+def _asking(what: str) -> Iterator[None]:
+    """Tell a refusal of QEMU, or a full disk, as unread windows; a lost machine stays that."""
     try:
-        return memory.read_linear(address, size)
-    except QmpClosedError:
+        yield
+    except (QmpClosedError, ConnectionError, TimeoutError):
         raise
-    except (QmpError, UnmappedError) as error:
-        raise WindowsUnreadError(f"no memory at {address:#x}") from error
+    except (QmpError, UnmappedError, OSError) as error:
+        raise WindowsUnreadError(f"no {what}: {error}") from error
+
+
+def _read(memory: Memory, address: int, size: int) -> bytes:
+    return _asking(f"memory at {address:#x}")(memory.read_linear)(address, size)
 
 
 def _descriptor(raw: bytes) -> tuple[int, int]:
@@ -371,7 +394,8 @@ def _atom(table: bytes, atom: int) -> bytes:
 def _locate(guest: Guest, size: Size) -> Places:
     """Find the lists in a copy of the whole memory."""
     directory, table, count = _tables(guest)
-    memory = LinearMemory(guest.whole_memory(), directory)
+    with _asking("copy of the memory"):
+        memory = LinearMemory(guest.whole_memory(), directory)
     segments = list(_segments(memory, table, count))
     for heap, desktop in _desktops(memory, size):
         with contextlib.suppress(WindowsUnreadError):
@@ -393,7 +417,8 @@ def _tables(guest: Guest) -> tuple[int, int, int]:
     for turn in range(TURNS):
         if turn:
             time.sleep(TURN_S)
-        dump = guest.registers()
+        with _asking("CPU registers"):
+            dump = guest.registers()
         control = {number: int(value, 16) for number, value in _CONTROL.findall(dump)}
         if control.get("0", 0) & _PAGING != _PAGING:
             break

@@ -55,12 +55,15 @@ def test_windows_tells_what_is_in_front(
     assert highlighted(vm, capsys) == ["Завершение работы..."]
     vm.press("up")
     vm.wait(WaitSpec(stable=1))
-    (chosen,) = highlighted(vm, capsys)
-    assert chosen != "Завершение работы..."
-    while not chosen.startswith("Выполнить"):
+    seen = highlighted(vm, capsys)
+    assert seen != ["Завершение работы..."]
+    for _ in range(3):  # "Завершение сеанса" may be between them
+        if seen[-1].startswith("Выполнить"):
+            break
         vm.press("up")
         vm.wait(WaitSpec(stable=1))
-        (chosen,) = highlighted(vm, capsys)
+        seen += highlighted(vm, capsys)
+    assert seen[-1].startswith("Выполнить"), seen
     vm.press("ret")
     vm.wait_for_text("Открыть:")
     vm.wait(WaitSpec(stable=1))

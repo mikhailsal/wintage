@@ -24,7 +24,7 @@ HEAP, TABLE = 0x82166000, 0x80003000
 DESKTOP = 0x2050C
 TITLES, ATOMS = 0x2060, 0x2058  # selectors
 SIZE = (800, 600)
-VISIBLE, DISABLED = 0x10000000, 0x08000000
+VISIBLE, DISABLED, CAPTION = 0x10000000, 0x08000000, 0x00C00000
 Corners = tuple[int, int, int, int]
 
 
@@ -74,6 +74,10 @@ class Guest98:
         self.shell = self.add("Progman", "Program Manager", (0, 0, *SIZE))
 
     # the memory
+
+    def put_next(self, at: int) -> None:
+        """Choose where in the heap the next window is written."""
+        self._next["window"] = at
 
     def write(self, address: int, data: bytes) -> None:
         """Write at a linear address, and map the pages it needs."""

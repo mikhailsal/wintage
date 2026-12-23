@@ -2,22 +2,26 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import struct
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 import pytest
-from guest98 import ATOMS, DESKTOP, DISABLED, HEAP, SIZE, TITLES, VISIBLE, Guest98
+from guest98 import ATOMS, CAPTION, DESKTOP, DISABLED, HEAP, SIZE, TITLES, VISIBLE, Guest98
 
 from wintage.image import Region
 from wintage.pagetables import LinearMemory, UnmappedError
+from wintage.png import RgbImage
 from wintage.qemu import machine_paths
-from wintage.qmp import QmpClosedError
+from wintage.qmp import QmpClosedError, QmpError
 from wintage.throwaway import run_paths
+from wintage.vm import Vm
 from wintage.win9x import KNOWN, Front, Window, WindowsUnreadError, read_front
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from wintage.qmp import QmpClient
 
 
 @pytest.fixture
@@ -59,6 +63,17 @@ def test_a_western_windows_has_western_titles(tmp_path: Path) -> None:
     ]
 
 
+def test_a_codepage_may_have_another_spelling(tmp_path: Path) -> None:
+    guest = Guest98(machine_paths(tmp_path, "m"))
+    guest.machine = dataclasses.replace(guest.machine, codepage="IBM866")
+    notepad(guest)
+    assert read_front(guest, SIZE).lines()[0].startswith("active window: 'Блокнот'")
+
+
+def test_a_caption_of_several_lines_is_told_in_one() -> None:
+    assert Window("Button", "Yes\r\nto\tall", None).row() == "-\tButton\tYes to all"
+
+
 def test_no_window_may_be_active_for_a_moment(guest: Guest98) -> None:
     front = read_front(guest, SIZE)
     assert front == Front(None, None, front.layers)
@@ -76,12 +91,13 @@ def test_only_what_shows_of_the_active_window_is_its(guest: Guest98) -> None:
         "Notepad", "", (100, 100, 700, 500), queue=queue, client=(104, 140, 696, 496)
     )
     guest.add("#32768", "", (650, 450, 790, 550), queue=queue)  # its menu, reaching out of it
+    guest.add("#32770", "Find", (120, 420, 200, 480), queue=queue, style=VISIBLE | CAPTION)
     guest.add("Shell_TrayWnd", "", (-2, 540, 802, 602))
     guest.add("tooltip", "", (300, 300, 400, 320), style=0)  # hidden
     guest.bring_up(queue, active)
     front = read_front(guest, SIZE)
     places = {(110, 110): True, (350, 310): True, (780, 500): True, (780, 545): False}
-    places |= {(5, 5): False, (90, 200): False}
+    places |= {(5, 5): False, (90, 200): False, (150, 450): False}
     assert {place: front.holds(*place) for place in places} == places
     assert not front.holds(110, 110, inside=True)  # the title bar
     assert front.holds(110, 200, inside=True)
@@ -97,6 +113,28 @@ def test_nothing_on_the_taskbar_is_a_line_of_a_list(guest: Guest98) -> None:
     assert front.holds(720, 580)
     assert not front.holds(720, 580, inside=True)
     assert front.holds(100, 550, inside=True)  # its Start menu
+    guest.bring_up(queue, guest.shell)  # another window of the same thread
+    assert not read_front(guest, SIZE).holds(720, 580, inside=True)
+
+
+def test_the_topmost_thread_with_an_active_window_answers(guest: Guest98) -> None:
+    queues = guest.queue(), guest.queue(), guest.queue()
+    lower, upper = (
+        guest.add("Notepad", title, (0, 0, 9, 9), queue=queue)
+        for title, queue in zip(("lower", "upper"), queues, strict=False)
+    )
+    hidden = guest.add("Notepad", "hidden", (0, 0, 9, 9), queue=queues[2], style=0)
+
+    def active() -> str:
+        window = read_front(guest, SIZE).active
+        return window.title if window else ""
+
+    guest.bring_up(queues[2], hidden)
+    assert active() == "hidden"  # nothing else has one
+    guest.bring_up(queues[0], lower)
+    assert active() == "lower"
+    guest.bring_up(queues[1], upper)
+    assert active() == "upper"
 
 
 def test_a_minimised_window_is_not_on_the_screen(guest: Guest98) -> None:
@@ -155,6 +193,50 @@ def test_a_list_that_changes_while_it_is_read_is_read_again(
     assert (broken, guest.copies) == ([], 1)
 
 
+def test_an_active_window_that_is_not_in_the_list_is_looked_for_again(
+    guest: Guest98, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It opened after the list was read: its record is not there yet."""
+    queue, box, _ = notepad(guest)
+    guest.bring_up(queue, 0x20F00)
+    whole = guest.read_linear
+    looks: list[int] = []
+
+    def opening(address: int, size: int) -> bytes:
+        if address == HEAP + 0x20000 // 0x1000 * 0x1000:  # the page of the desktop: a new look
+            looks.append(address)
+            if len(looks) == 2:
+                guest.bring_up(queue, box)
+        return whole(address, size)
+
+    monkeypatch.setattr(guest, "read_linear", opening)
+    active = read_front(guest, SIZE).active
+    assert active is not None
+    assert active.title == "Блокнот"
+    assert len(looks) == 2
+
+
+def test_a_record_may_lie_on_two_pages(guest: Guest98) -> None:
+    queue = guest.queue()
+    guest.put_next(0x20FE0)
+    guest.bring_up(queue, guest.add("Notepad", "Two pages", (1, 2, 30, 40), queue=queue))
+    assert read_front(guest, SIZE).lines() == [
+        "active window: 'Two pages' 1,2,29,38 (Notepad)",
+    ]
+
+
+def test_what_only_looks_like_the_desktop_is_passed_over(guest: Guest98) -> None:
+    notepad(guest)
+    size = struct.pack("<8h", 0, 0, *SIZE, 0, 0, *SIZE)
+    decoy = 0x90000000  # mapped last, so it comes first in the physical memory
+    guest.write(decoy, struct.pack("<4I", 0, 0x200, 0, 0) + size + bytes(0x40))
+    guest.write(decoy + 0x200, struct.pack("<4I", 0x300, 0, 0, 0))
+    guest.write(decoy + 0x300, struct.pack("<4I", 0, 0, 0x77, 0))  # a child of another window
+    memory = bytes(guest.memory)
+    assert memory.find(size) < memory.rfind(size)
+    assert read_front(guest, SIZE).active is not None
+
+
 def test_a_list_without_an_end_is_given_up(guest: Guest98) -> None:
     window = guest.add("Notepad", "", (0, 0, 9, 9))
     read_front(guest, SIZE)
@@ -203,6 +285,54 @@ def test_a_lost_machine_is_not_taken_for_missing_windows(
         read_front(guest, SIZE)
 
 
+@pytest.mark.parametrize("part", ["whole_memory", "registers"])
+def test_a_refusal_of_qemu_is_unread_windows(
+    guest: Guest98, monkeypatch: pytest.MonkeyPatch, part: str
+) -> None:
+    error: Exception = QmpError("cannot save")
+
+    def refuse() -> bytes:
+        raise error
+
+    monkeypatch.setattr(guest, part, refuse)
+    with pytest.raises(WindowsUnreadError, match="cannot save"):
+        read_front(guest, SIZE)
+    error = OSError(28, "No space left on device")
+    with pytest.raises(WindowsUnreadError, match="No space left"):
+        read_front(guest, SIZE)
+    error = TimeoutError("silent")
+    with pytest.raises(TimeoutError):
+        read_front(guest, SIZE)
+
+
+class GuestQmp:
+    """QEMU's side of a guest: it saves memory to files."""
+
+    def __init__(self, guest: Guest98) -> None:
+        self.guest = guest
+
+    def execute(self, command: str, arguments: dict[str, object]) -> None:
+        address, size = cast("int", arguments["val"]), cast("int", arguments["size"])
+        if command == "memsave":
+            data = self.guest.read_linear(address, size)
+        else:
+            assert (command, address) == ("pmemsave", 0)
+            data = self.guest.whole_memory()
+        Path(str(arguments["filename"])).write_bytes(data)
+
+    def hmp(self, command: str) -> str:
+        assert command == "info registers"
+        return self.guest.registers()
+
+
+def test_a_machine_reads_its_windows_through_qemu(guest: Guest98) -> None:
+    notepad(guest)
+    vm = Vm(guest.machine, guest.paths, cast("QmpClient", GuestQmp(guest)))
+    front = vm.front(RgbImage(*SIZE, bytes(SIZE[0] * SIZE[1] * 3)))
+    assert front == read_front(guest, SIZE)
+    assert front.active is not None
+
+
 def test_pages_of_both_sizes_are_followed() -> None:
     memory = bytearray(0x800000 + 0x3000)
     memory[0x1000:0x1008] = struct.pack("<II", 0x400000 | 0x81, 0x2000 | 1)
@@ -212,7 +342,14 @@ def test_pages_of_both_sizes_are_followed() -> None:
     linear = LinearMemory(bytes(memory), 0x1000)
     assert linear.read_linear(0x12345, 5) == b"large"
     assert linear.read_linear(0x400FFE, 5) == b"small"
-    assert list(linear.find(b"large")) == [0x12345]
-    for nowhere in (0x402000, 0x900000):
+    memory[0x400000 + 0x54321 : 0x400000 + 0x54326] = b"large"
+    memory[0x2008:0x200C] = struct.pack("<I", 0x801000 | 1)  # one page at two addresses
+    linear = LinearMemory(bytes(memory), 0x1000)
+    assert list(linear.find(b"large")) == [0x12345, 0x54321]
+    assert list(linear.find(b"all")) == [0x401000, 0x402000]
+    assert list(linear.find(b"small")) == [0x400FFE]  # on two pages that lie apart
+    memory[0x801FFE:0x802001] = b"not"  # these two lie together, but are 0x401 and 0x400
+    assert list(LinearMemory(bytes(memory), 0x1000).find(b"not")) == []
+    for nowhere in (0x403000, 0x900000):
         with pytest.raises(UnmappedError):
             linear.read_linear(nowhere, 1)

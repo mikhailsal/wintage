@@ -21,7 +21,7 @@ from wintage.image import Region
 from wintage.matching import spans, spans_in
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
 
 UNKNOWN = "\N{REPLACEMENT CHARACTER}"
@@ -45,6 +45,23 @@ class TextLine:
     starts: tuple[int, ...]  # x of every character
     twins: Mapping[str, str] = field(default_factory=dict, repr=False, compare=False)
     """The characters that look the same in this line's font, by character."""
+
+    def pieces(self, wanted: Callable[[int, int], bool]) -> Iterator[TextLine]:
+        """Return the parts at wanted places: a line may go on into the window beside."""
+        ends = (*self.starts[1:], self.region.x + self.region.width)
+        y = self.region.center[1]
+        letters = zip(self.starts, ends, strict=True)
+        start = 0
+        for good, group in groupby([wanted((left + right) // 2, y) for left, right in letters]):
+            end = start + len(list(group))
+            text = self.text[start:end]
+            first = start + len(text) - len(text.lstrip())
+            last = first + len(text.strip())
+            if good and last > first:
+                yield TextLine(
+                    text.strip(), _part(self, first, last), self.starts[first:last], self.twins
+                )
+            start = end
 
 
 @dataclass(frozen=True)
