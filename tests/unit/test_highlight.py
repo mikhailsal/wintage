@@ -6,7 +6,9 @@ from letters import PAPER, WHITE, Canvas, make_font
 
 from wintage.highlight import Highlight, in_text, in_windows
 from wintage.image import Region
+from wintage.png import RgbImage
 from wintage.reading import Reader
+from wintage.screentext import ScreenText, TextLine
 from wintage.textscreen import TextScreen, VideoState
 from wintage.win9x import Front, Layer
 
@@ -72,6 +74,14 @@ def test_only_what_is_inside_the_active_window_counts() -> None:
     assert line.text in ("KOPA", "КОРА")
     assert line.region is not None
     assert (line.region.x, line.region.y) == (10, 45)
+
+
+def test_a_highlighted_line_that_goes_on_in_another_window_is_cut() -> None:
+    line = TextLine("Да OK", Region(0, 0, 5, 2), (0, 1, 2, 3, 4))
+    left = Region(0, 0, 2, 2)
+    front = Front(None, None, (Layer(left, left, active=True),))
+    frame = RgbImage(5, 2, bytes(NAVY) * 10)
+    assert [part.text for part in in_windows(ScreenText((line,)), front, frame)] == ["Да"]
 
 
 def test_a_highlight_in_words() -> None:
