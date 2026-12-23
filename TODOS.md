@@ -334,7 +334,7 @@ P4 someday.
 
 **What:** Write down what the guest asked for over HTTP and what came back: address, status code, time. Let tests and `ie-open` look at it.
 
-**Why:** A recipe sees only the screen. An empty 404 answer, or a site's own error page, looks like a page with another title: `ie-open` waits for a minute and says TIMEOUT. A test could also check which requests an old browser sends.
+**Why:** A recipe sees only the screen. An empty 404 answer, or a site's own error page, looks like a page with another title: `ie-open` waits for a minute and says TIMEOUT. So does the second of two error pages with the same title. A test could also check which requests an old browser sends.
 
 **Context:** All traffic of the guest goes through QEMU's user network; its `filter-dump` object writes that to a pcap file, which has to be parsed. A small HTTP proxy on this computer would be another way, with a setting in the browser. Not tried yet. A page from the browser's cache makes no request. HTTPS is encrypted: see the next item. Reading the code from the guest's memory was considered and dropped: old answers stay there, and nothing says which one belongs to the page on the screen.
 
