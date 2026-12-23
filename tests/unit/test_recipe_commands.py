@@ -19,6 +19,7 @@ from wintage.mcp_tools import Toolbox
 from wintage.png import RgbImage, decode_png
 from wintage.qemu import MachinePaths
 from wintage.targets import UsageError
+from wintage.win9x import Front, WindowsUnreadError
 from wintage.workspace import Workspace
 
 if TYPE_CHECKING:
@@ -49,6 +50,9 @@ class FakeVm:
 
     def read_screen(self, _frame: RgbImage | None = None) -> object:
         raise FontsMissingError("a graphics mode")
+
+    def front(self, _frame: RgbImage) -> Front:
+        raise WindowsUnreadError("not Windows")
 
     def type_text(self, text: str, _sleep: object) -> None:
         self.did.append(text)

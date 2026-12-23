@@ -53,6 +53,11 @@ their own tests.
   1-2 s. Before the fonts are copied, `text` and `find` in a graphics mode end with an error that
   names that command. What cannot be read, such as a letter under the mouse pointer, shows as "�". TrueType
   text (web pages, WordPad, often a DOS window) is not read yet.
+- What is in front: `wintage front` tells the active window and the control with the focus by their
+  real titles, read from the memory of Windows 98, and the highlighted line of a menu or a list, in
+  text modes too. `text --active` and `find --active` leave out the windows behind, and a click on a
+  text that is in several places, not a whole line in just one of them, goes to the one in the active
+  window.
 - Waiting on the screen instead of sleeping: for text, a picture, a change or
   stillness; `click`, `key` and `type` wait the same way after acting and can save a screenshot, so
   "act, wait, look" is one command. Blinking cursors are ignored. A wait fails fast when the

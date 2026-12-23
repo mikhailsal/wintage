@@ -128,18 +128,6 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
-### Highlighted line in `wintage text`
-
-**What:** Mark the highlighted (selected) line of text-mode menus in `text` output, for example with `>` in front, and let `wait` match it.
-
-**Why:** In the Windows 98 setup menus the text alone does not say which option is selected; on the "large disk support" screen the highlighted default was "No", and only a screenshot showed it.
-
-**Context:** The attribute bytes are already read with the characters (`textscreen.py`); a line whose background differs from the screen's main background is the selection.
-
-**Effort:** S
-**Priority:** P2
-**Depends on:** None
-
 ### Boot device of a running machine
 
 **What:** `wintage boot <machine> d|c`: the device for the next guest reboot.
@@ -198,16 +186,28 @@ P4 someday.
 **Priority:** P3
 **Depends on:** None
 
-### Which window is active, which control has the focus
+### Wait for a window or a highlighted line
 
-**What:** Tell the active window, and read only its text (`text --active`, `find --active`).
+**What:** `wait --window "regex"` (the title of the active window) and `wait --highlighted "regex"`, in `act` and in recipes too.
 
-**Why:** Text comes from all windows together, so "OK" of a window behind may be found first.
+**Why:** A recipe that walks a menu with the arrow keys, or waits for a dialog, now waits for a text anywhere on the screen; the same text may stand in a window behind.
 
-**Context:** The colour of the title bar gives the active window and its frame gives the edges; the dotted frame that `reading.py` erases marks the focused button.
+**Context:** `Vm.front()` and `highlight.py` tell both for one frame; `waiting.py` needs them as conditions of a `WaitSpec`. A look costs 0.1 s for the window, 1-2 s for the highlighted line in a graphics mode (the text must be read).
 
-**Effort:** M
-**Priority:** P2
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### The active window: known gaps
+
+**What:** Other colour schemes of Windows (the highlighted line is looked for in navy only); the highlighted line in lists whose window is not active; looks at a Windows that is still booting in a graphics mode search the whole memory each time (2-5 s); blinking text of a DOS program counts as highlighted (bit 7 of the colours is blinking or a bright background, the BIOS says which at 0x465); a window of a program in the background that has the focus in its own thread, if it lies higher than the active one, may be taken for it.
+
+**Why:** None of these is met with `win98se` as it is set up; another machine may have them.
+
+**Context:** The scheme's colours are in the memory of USER too (`GetSysColor`), not located yet. For the boot: remember in the run that the search failed, and search again only after some seconds. Windows 95 should have the same structures, never tried. Found while writing `win9x.py` and in the review of PR #9, 2026-12-23.
+
+**Effort:** S
+**Priority:** P4
 **Depends on:** None
 
 ### Refuse nonsense durations in `wait` and `health`
@@ -461,6 +461,22 @@ P4 someday.
 **Depends on:** None
 
 ## Completed
+
+### Which window is active, which control has the focus
+
+**What:** Tell the active window, and read only its text (`text --active`, `find --active`).
+
+**Why:** Text comes from all windows together, so "OK" of a window behind may be found first.
+
+**Completed:** 2026-12-23 (`win9x.py`, `wintage front`), read from the memory of Windows instead of guessed by the colour of the title bar. A click takes the text in the active window when there are several.
+
+### Highlighted line in `wintage text`
+
+**What:** Tell the highlighted line of menus and lists.
+
+**Why:** In the Windows 98 setup menus the text alone does not say which option is selected.
+
+**Completed:** 2026-12-23 (`highlight.py`), in text and graphics modes, as a line of its own in `wintage front` and in the MCP answers, so that `text` stays as it is on the screen. Waiting for it is a task of its own.
 
 ### `ie-open` takes a longer old title for the new one
 

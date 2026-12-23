@@ -15,6 +15,8 @@ interface.
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
   `waiting.py` (waits on the screen), `image.py` (picture templates), `health.py` (hang check),
   `pointer.py` (the mouse to a pixel), `clicking.py` (what to click),
+  `win9x.py` (the active window and the focus, out of Windows' memory), `pagetables.py`,
+  `highlight.py` (the chosen line of a menu or a list),
   `targets.py` (`name@run`, start, stop), `acting.py` (click, type, press, wait, look), `tables.py`
   (checked TOML tables), `recipe.py` (format), `playing.py`, `journal.py` (what was done with a
   run), `draft.py` (a recipe out of it), `mcp_server.py` (protocol), `mcp_tools.py` (tools),
@@ -74,6 +76,8 @@ Commands:
 uv run wintage up win98se [--boot-once d]   # d = boot from the CD once
 uv run wintage text win98se                 # any mode; a graphics one as x,y,w,h <tab> line
 uv run wintage find win98se "OK|Отмена"     # graphics modes: x,y to click <tab> line; 1 = none
+uv run wintage front win98se                # active window, focus, highlighted line: what, x,y,w,h, kind, title
+uv run wintage text win98se --active        # only the active window and its menus; `find` has it too
 uv run wintage fonts win98se                # once, machine off: fonts to read graphics modes with
 uv run wintage shot win98se /tmp/s.png [--region x,y,w,h]    # any mode
 uv run wintage key win98se alt-f4 ret
@@ -112,9 +116,10 @@ uv run wintage down win98se@try1            # stop and delete
 - Windows draws a menu or a window from the top down: wait for the last thing drawn, or add
   `--stable 1`, before you look for something else on the same screen.
 Mouse (`click`; in `act` and in recipes `click`, `click_at`, `button`, `double`):
-- The text must be in one place, or be a whole line in only one; else nothing is clicked (exit 1;
-  `act` says `NOT CLICKED`) and the message lists the places. It is matched line by line: the name of an icon
-  may take two lines, and either will do.
+- The text must be in one place, or be a whole line in only one. Failing that, the same is asked of
+  the places in the active window alone. Else nothing is clicked (exit 1; `act` says `NOT CLICKED`)
+  and the message lists the places. It is matched line by line: the name of an icon may take two
+  lines, and either will do.
 - The first click of a run takes about 5 s more: it looks for the pointer in the guest's memory.
 - After a click the pointer stays there: a tooltip may come up, and a menu item under it lights up.
 - Needs a guest with a mouse driver that is up: Windows, not DOS.
@@ -134,7 +139,8 @@ Waiting (`wait`, and `click`/`key`/`type` with the same options):
 - QMP serves one client at a time: while a `wait` runs, another `wintage` command on that
   machine waits for it (and gives up after 30 s).
 Text in graphics modes (`text`, `find`, `wait`):
-- Lines come top to bottom across all windows, the ones behind too: there is no "active window".
+- Lines come top to bottom across all windows, the ones behind too. `--active` (`active` in the MCP
+  tools) leaves those of the active window and its menus; `wait` still looks at the whole screen.
 - One or two letters count as text only with nothing drawn next to them, unless their font also
   writes a longer word on the screen: icons are full of letter-like dots.
 - Exact letters or "�": a mouse pointer over a word hides a letter, and a pattern with that letter
@@ -145,6 +151,14 @@ Text in graphics modes (`text`, `find`, `wait`):
 - `fonts` refuses while the machine runs, with no disk, without `mcopy` (mtools), or when
   `var/<name>/fonts` holds anything but plain `.fon` files; the old fonts stay then.
 - Left idle for a while, Windows 98 blanks the screen and `text` prints nothing: press `ctrl`.
+What is in front (`front`, and the first lines of an MCP answer):
+- Windows 95 and 98 themselves say which window is active and what has the focus, with the full
+  titles. In a full-screen DOS program there are no windows, only the highlighted line is told.
+- The highlighted line is found by its colours, in a graphics mode with the standard ones of Windows
+  only. It is not told in a DOS window or in what `text` cannot read.
+- The first look at a machine takes 2-5 s more: it finds the lists in the memory and keeps the
+  addresses in `var/<name>/windows.json` for all runs. While Windows is still booting each look costs
+  that, and the answer is an error (`active window unknown` in MCP).
 MCP: `.mcp.json` (gitignored, from `.mcp.example.json`) starts `wintage mcp`. If you have its tools,
 prefer them to the commands above: `act` clicks, types, presses, waits and returns the screen in one call;
 `play` and `draft` are the recipe commands.

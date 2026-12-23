@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 import time
 from dataclasses import dataclass, replace
@@ -12,6 +13,7 @@ from wintage.image import Region, crop
 from wintage.matching import SlowPatternError
 from wintage.pointer import NotClickedError
 from wintage.textscreen import TextScreen
+from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
     from wintage.png import RgbImage
@@ -79,20 +81,21 @@ def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> Rgb
     """Bring the pointer to what is to be clicked; return the screen as it is then.
 
     The way takes a second or more. So a text is looked for again if the picture of its line has
-    changed: another one may have come to its place.
+    changed: another one may have come to its place. So is one chosen for its window, if another
+    window has become active.
     """
-    place, line = _target(vm, click, frame)
+    target = _target(vm, click, frame)
     pointer: Place | None = None
     for _ in range(AIMS):
-        if place != pointer:
-            vm.move_to(place, sleep)
+        if target.place != pointer:
+            vm.move_to(target.place, sleep)
             sleep(DRAWN_S)
-            pointer = place
+            pointer = target.place
         now = vm.frame()  # reading takes a second too: the last thing before the click is a look
-        if line is None or _same(frame, now, line):
+        if target.line is None or (_same(frame, now, target.line) and _in_front(vm, now, target)):
             return now
         frame = now
-        place, line = _target(vm, click, frame)
+        target = _target(vm, click, frame)
     raise NotClickedError(f"{click.text!r} does not stay in one place")
 
 
@@ -102,10 +105,27 @@ def _same(frame: RgbImage, now: RgbImage, part: Region) -> bool:
     return sizes[0] == sizes[1] and crop(frame, part) == crop(now, part)
 
 
-def _target(vm: Vm, click: Click, frame: RgbImage) -> tuple[Place, Region | None]:
-    """Return the place to click on this frame, and its line without the row the pointer is on."""
+def _in_front(vm: Vm, frame: RgbImage, target: _Target) -> bool:
+    """Tell whether a text chosen for its window is still in the active one."""
+    if target.chosen:
+        with contextlib.suppress(WindowsUnreadError):
+            return vm.front(frame).holds(*target.place)
+    return not target.chosen
+
+
+@dataclass(frozen=True)
+class _Target:
+    """The place to click on a frame."""
+
+    place: Place
+    line: Region | None = None  # the line of the text without the row the pointer is on
+    chosen: bool = False  # of several places, because it is in the active window
+
+
+def _target(vm: Vm, click: Click, frame: RgbImage) -> _Target:
+    """Return what to click on this frame."""
     if click.at is not None:
-        return click.at, None
+        return _Target(click.at)
     pattern = click.text or ""
     try:
         screen = vm.read_screen(frame)
@@ -118,9 +138,22 @@ def _target(vm: Vm, click: Click, frame: RgbImage) -> tuple[Place, Region | None
             raise NotClickedError(f"{pattern!r} is not on the screen{across}")
     except (FontsMissingError, SlowPatternError) as error:
         raise NotClickedError(str(error)) from error
-    match = _only(matches, pattern)
+    match, chosen = _meant(vm, frame, matches, pattern)
     region = match.line.region
-    return _spot(match), replace(region, height=max(1, region.height - 1))
+    return _Target(_spot(match), replace(region, height=max(1, region.height - 1)), chosen)
+
+
+def _meant(vm: Vm, frame: RgbImage, matches: list[Match], pattern: str) -> tuple[Match, bool]:
+    """Return the match that is meant, and whether it is so only for being in the active window."""
+    try:
+        return _only(matches, pattern), False
+    except NotClickedError:
+        with contextlib.suppress(WindowsUnreadError, NotClickedError):
+            front = vm.front(frame)
+            inside = [match for match in matches if front.holds(*_spot(match))]
+            if inside:
+                return _only(inside, pattern), True
+        raise  # with all the places
 
 
 def _only(matches: list[Match], pattern: str) -> Match:

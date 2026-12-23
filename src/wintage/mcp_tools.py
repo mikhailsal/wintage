@@ -53,7 +53,10 @@ new one by hand? `draft` writes it down as a recipe.
 - `click` takes a text on the screen (a regular expression), `click_at` a place; "Пуск" is the \
 Start button of a Russian Windows. The keyboard is quicker where it does the same (ctrl-esc opens \
 Start, alt-f4 closes, tab, arrows, alt-letter for menus).
-- Text of a graphics screen comes from all windows, top to bottom, each line after its x,y,w,h. \
+- Text of a graphics screen comes from all windows, top to bottom, each line after its x,y,w,h; \
+with `active`, only from the active one. Above it stand the active window and the control with the \
+focus, by their real titles, as Windows 95 and 98 keep them, and the highlighted line of a menu or \
+a list. \
 A letter that cannot be read is \N{REPLACEMENT CHARACTER}; TrueType text (web pages) is not read: \
 ask for an image.
 """
@@ -106,6 +109,11 @@ _SHOW: dict[str, JsonObject] = {
         "description": "What to return: the text on the screen, a picture of it, a picture of "
         "only the part that changed; [] for none. By default the text, and the picture if no "
         "text can be read. Text is cheaper and exact",
+    },
+    "active": {
+        "type": "boolean",
+        "description": "Return only the text of the active window, with the menus it has open "
+        "(Windows 95 and 98); all the text if that window is unknown",
     },
     "crop": {"type": "string", "description": "x,y,w,h: only this part of the picture"},
 }
@@ -231,8 +239,9 @@ class Toolbox:
             "click": {
                 "type": "string",
                 "description": "Click first on the text this regular expression matches (one line "
-                "of the screen, case matters). NOT CLICKED if it is not there, or in several "
-                "places and none of them is a line of its own",
+                "of the screen, case matters). Of several places the only whole line is taken, "
+                "else the same is asked of the active window alone. NOT CLICKED if that leaves "
+                "no single place, or the text is not there",
             },
             "click_at": {"type": "string", "description": "Or click at this place: x,y"},
             "button": {"type": "string", "enum": list(BUTTONS), "description": "left if not given"},

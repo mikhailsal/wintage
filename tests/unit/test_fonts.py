@@ -9,7 +9,7 @@ import pytest
 from letters import ASCENT, HEIGHT, fnt, fon, make_font
 
 from wintage.fontfiles import _belongs, _uses_large_fonts
-from wintage.fonts import Font, load_fonts, parse_fon
+from wintage.fonts import Font, Glyph, load_fonts, parse_fon
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -75,3 +75,9 @@ def test_only_the_set_windows_draws_with_is_taken() -> None:
     assert [f for f in files if _belongs(f, large=True)] == [
         "sseriff.fon", "8514sys.fon", "dosapp.fon",
     ]  # fmt: skip
+
+
+def test_a_letter_that_is_a_filled_box_is_no_proof_of_text() -> None:
+    assert not Glyph("Ш", (0x1FF,) * 7 + (0,)).distinct
+    assert Glyph("Ш", (0x1FF, 0x100, 0x1FF, 0x100, 0x1FF, 0)).distinct
+    assert Glyph("l", (0x1FF, 0x1FF, 0)).distinct  # bold

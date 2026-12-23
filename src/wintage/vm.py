@@ -39,6 +39,7 @@ from wintage.textscreen import (
     parse_bios_data_area,
 )
 from wintage.waiting import WaitSpec, telling_loss, wait
+from wintage.win9x import read_front
 from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
@@ -49,6 +50,7 @@ if TYPE_CHECKING:
     from wintage.qemu import MachinePaths
     from wintage.screentext import ScreenText
     from wintage.waiting import AnyScreen, WaitResult
+    from wintage.win9x import Front
 
     Sleep = Callable[[float], None]
 
@@ -106,6 +108,10 @@ class Vm:
         """Bytes of the guest's physical memory."""
         return self._dump(".bin", "pmemsave", val=address, size=size)
 
+    def read_linear(self, address: int, size: int) -> bytes:
+        """Bytes of the guest's memory by the address its running program would use."""
+        return self._dump(".bin", "memsave", val=address, size=size)
+
     def whole_memory(self) -> bytes:
         """Return all of the guest's physical memory."""
         return self.read_memory(0, self.machine.qemu.memory_mb << 20)
@@ -133,6 +139,15 @@ class Vm:
             self._last_read = frame, self._reader.read(frame)
         return self._last_read[1]
 
+    def front(self, frame: RgbImage | None = None) -> Front:
+        """Return the active window and what has the focus, as Windows 95 or 98 itself says.
+
+        A WindowsUnreadError tells why there is nothing to say. The places are cut to the screen
+        (this frame of it, if one is given).
+        """
+        frame = frame or self.frame()
+        return read_front(self, (frame.width, frame.height))
+
     @cached_property
     def _reader(self) -> Reader:
         return reader_of(self.machine, self.paths)
@@ -145,11 +160,15 @@ class Vm:
         """Save the screen (or a region of it) as PNG; returns (width, height)."""
         return save_png(crop(self.frame(), region), out)
 
+    def registers(self) -> str:
+        """Return the CPU registers as QEMU prints them."""
+        return self.qmp.hmp("info registers")
+
     def probe(self) -> Probe:
         """Look at the run state, the BIOS timer and the CPU registers."""
         status = self.status()
         ticks = int.from_bytes(self.read_memory(BIOS_TICKS, 4), "little")
-        registers = parse_registers(self.qmp.hmp("info registers"))
+        registers = parse_registers(self.registers())
         return Probe(time.monotonic(), status, ticks, registers)
 
     def wait(

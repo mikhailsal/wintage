@@ -95,6 +95,7 @@ def test_a_machine_whose_timer_stopped_fails_the_wait_fast(vm: Vm) -> None:
     vm.wait_for_text(r"Press ESC for boot menu", timeout=60)
     probe = vm.probe()
     assert probe.registers.real_mode
+    assert vm.read_linear(0x400, 256)[:0x60] == vm.read_memory(0x400, 256)[:0x60]
     vm.qmp.hmp("o /b 0x21 0xff")  # mask every IRQ on the first PIC: the BIOS timer stops
     with pytest.raises(MachineStateError, match="hung: the BIOS timer stood still"):
         vm.wait(WaitSpec(change=True, timeout=60, hang_after=3))

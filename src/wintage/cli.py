@@ -4,6 +4,7 @@ wintage machines
 wintage up win98se --boot-once d     # first boot from the CD, later boots from the disk
 wintage text win98se                 # the text on the screen (video memory, or by the fonts)
 wintage find win98se "OK"            # where to click: x,y and the line
+wintage front win98se                # the active window, the focus, the highlighted line
 wintage fonts win98se                # once: copy the fonts that graphics modes are read with
 wintage shot win98se screen.png [--region x,y,w,h]
 wintage key win98se ret              # or ctrl-alt-delete, alt-f4, ...
@@ -38,7 +39,7 @@ from typing import TYPE_CHECKING
 
 from wintage.acting import Step, give_input
 from wintage.cli_recipe import add_recipe_commands
-from wintage.cli_text import checked_pattern, cmd_fonts, print_places, print_text
+from wintage.cli_text import checked_pattern, cmd_fonts, print_front, print_places, print_text
 from wintage.cli_wait import (
     EXIT_FAILED,
     EXIT_MACHINE,
@@ -122,13 +123,20 @@ def cmd_status(workspace: Workspace, args: argparse.Namespace) -> int:
 
 def cmd_text(workspace: Workspace, args: argparse.Namespace) -> int:
     """Print the text on the screen."""
-    return _with_vm(workspace, args.machine, print_text)
+    return _with_vm(workspace, args.machine, lambda vm: print_text(vm, active=args.active))
+
+
+def cmd_front(workspace: Workspace, args: argparse.Namespace) -> int:
+    """Say which window is active, what has the focus and what is highlighted."""
+    return _with_vm(workspace, args.machine, print_front)
 
 
 def cmd_find(workspace: Workspace, args: argparse.Namespace) -> int:
     """Say where a text is on a graphics screen."""
     pattern = checked_pattern(args.pattern)
-    return _with_vm(workspace, args.machine, lambda vm: print_places(vm, pattern))
+    return _with_vm(
+        workspace, args.machine, lambda vm: print_places(vm, pattern, active=args.active)
+    )
 
 
 def cmd_shot(workspace: Workspace, args: argparse.Namespace) -> int:
@@ -222,7 +230,7 @@ def build_parser() -> argparse.ArgumentParser:
     simple: list[tuple[str, Handler, str]] = [
         ("down", cmd_down, "power off"),
         ("status", cmd_status, "run state"),
-        ("text", cmd_text, "print the text on the screen"),
+        ("front", cmd_front, "the active window, the focus and the highlighted lines"),
         ("fonts", cmd_fonts, "copy the screen fonts from the disk, to read graphics modes"),
     ]
     for name, handler, text in simple:
@@ -241,10 +249,14 @@ def build_parser() -> argparse.ArgumentParser:
     shot.add_argument("out")
     shot.add_argument("--region", type=region, metavar="X,Y,W,H", help="only this part")
     shot.set_defaults(handler=cmd_shot)
+    whole = sub.add_parser("text", help="print the text on the screen")
+    whole.set_defaults(handler=cmd_text)
     find = sub.add_parser("find", help="where is this text? (graphics modes)")
-    find.add_argument("machine")
-    find.add_argument("pattern", help="regular expression")
     find.set_defaults(handler=cmd_find)
+    for reading in (whole, find):
+        reading.add_argument("machine")
+        reading.add_argument("--active", action="store_true", help="only in the active window")
+    find.add_argument("pattern", help="regular expression")
     check = sub.add_parser("health", help="running, hung or stopped?")
     check.add_argument("machine")
     check.add_argument("--seconds", type=float, default=2.0, help="how long to watch")
