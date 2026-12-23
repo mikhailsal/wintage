@@ -38,6 +38,11 @@ class Region:
             raise ValueError(f"empty region: {text!r}")
         return cls(x, y, width, height)
 
+    @property
+    def center(self) -> tuple[int, int]:
+        """The pixel in the middle."""
+        return self.x + self.width // 2, self.y + self.height // 2
+
     def within(self, width: int, height: int) -> Region | None:
         """Return the part of the region inside a screen of this size, or None if none is."""
         right = min(self.x + self.width, width)

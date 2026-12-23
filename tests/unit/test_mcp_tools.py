@@ -23,8 +23,10 @@ from wintage.mcp_view import View, wait_spec
 from wintage.png import RgbImage, decode_png, encode_png
 from wintage.qemu import LaunchError
 from wintage.qmp import QmpClosedError
-from wintage.screentext import ScreenText
+from wintage.screentext import ScreenText, TextLine
 from wintage.targets import UsageError
+from wintage.textscreen import TextScreen, VideoState
+from wintage.win9x import Front, Layer, Window, WindowsUnreadError
 from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
@@ -33,6 +35,7 @@ if TYPE_CHECKING:
 
     from wintage.targets import StartOptions
     from wintage.vm import Vm
+    from wintage.waiting import AnyScreen
 
 FRAME = RgbImage(4, 2, bytes(range(24)))
 CHANGED = Region(1, 0, 2, 1)
@@ -42,8 +45,14 @@ OUTCOME = Outcome(ok=True, message="done", frame=FRAME, changed=CHANGED)
 class Screen:
     """A Vm that only reads its screen."""
 
-    def __init__(self, words: str | Exception) -> None:
+    def __init__(self, words: str | Exception, windows: Front | None = None) -> None:
         self.words = words
+        self.windows = windows
+
+    def front(self, _frame: RgbImage) -> Front:
+        if self.windows is None:
+            raise WindowsUnreadError("this is not Windows 95 or 98")
+        return self.windows
 
     def read_screen(self, _frame: RgbImage) -> ScreenText:
         if isinstance(self.words, Exception):
@@ -76,6 +85,39 @@ def test_text_is_returned_unless_there_is_none() -> None:
     no_fonts = render(FontsMissingError("run `wintage fonts m`"))
     assert "run `wintage fonts m`" in no_fonts[0]["text"]
     assert pictures(no_fonts) == [FRAME]
+
+
+def test_the_active_window_stands_above_the_text() -> None:
+    (told,) = render("0,0,9,9\tПуск")
+    assert "active window unknown: this is not Windows" in told["text"]
+    line = TextLine("Да", Region(0, 0, 2, 2), (0, 1))
+    shown = ScreenText((line, TextLine("OK", Region(2, 0, 2, 2), (2, 3))))
+    left = Region(0, 0, 2, 2)
+    front = Front(
+        Window("dialog", "Блокнот", left),
+        Window("Button", "Да", left),
+        (Layer(left, left, active=True),),
+    )
+
+    def said(frame: RgbImage, screen: AnyScreen, **arguments: object) -> list[str]:
+        outcome = Outcome(ok=True, message="done", frame=frame, screen=screen)
+        vm = cast("Vm", Screen(AssertionError("read already"), front))
+        return str(View.of(arguments).render(vm, outcome)[0]["text"]).splitlines()[2:]
+
+    navy = RgbImage(4, 2, bytes((0, 0, 128)) * 8)
+    windows = [
+        "active window: 'Блокнот' 0,0,2,2 (dialog)",
+        "focus: 'Да' 0,0,2,2 (Button)",
+        "highlighted: 'Да' 0,0,2,2",
+    ]
+    text = "text on the screen, each line after its x,y,w,h:"
+    assert said(navy, shown) == [*windows, text, "0,0,2,2\tДа", "2,0,2,2\tOK"]
+    text = "text in the active window, each line after its x,y,w,h:"
+    assert said(navy, shown, active=True) == [*windows, text, "0,0,2,2\tДа"]
+    dos = TextScreen(
+        VideoState(3, 9, 2, 0, 0, 0), ("Exit     ", "Help"), (b"ppppp\7\7\7\7", b"\7" * 9)
+    )
+    assert said(FRAME, dos) == ["highlighted: 'Exit'", "text mode:", "Exit", "Help"]
 
 
 def test_only_what_was_asked_for_is_returned(tmp_path: Path) -> None:

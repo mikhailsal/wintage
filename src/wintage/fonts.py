@@ -42,6 +42,7 @@ MAX_SIZE = 255  # pixels, either way; a bigger letter means a damaged file
 MIN_HEIGHT = 8  # smaller faces are for page previews: their letters are not legible
 MIN_LETTER_INK = 7  # pixels
 MIN_LETTER_COLUMNS = 2  # an "l" is any short vertical stroke
+STROKE = 2  # pixels: that of a bold letter
 
 
 @dataclass(frozen=True)
@@ -56,11 +57,14 @@ class Glyph:
     def __post_init__(self) -> None:
         """Work these out once: reading a screen asks for them all the time."""
         ink = sum(column.bit_count() for column in self.columns)
-        drawn = sum(1 for column in self.columns if column)
+        drawn = [column for column in self.columns if column]
+        box = len(set(drawn)) == 1 and len(drawn) > STROKE  # a bold "Ш" may be one: any background
         letter = any(char.isalnum() for char in self.chars)
         object.__setattr__(self, "ink", ink)
         object.__setattr__(
-            self, "distinct", letter and ink >= MIN_LETTER_INK and drawn >= MIN_LETTER_COLUMNS
+            self,
+            "distinct",
+            letter and ink >= MIN_LETTER_INK and len(drawn) >= MIN_LETTER_COLUMNS and not box,
         )
 
     @property

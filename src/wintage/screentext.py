@@ -58,8 +58,7 @@ class Match:
     @property
     def center(self) -> tuple[int, int]:
         """The middle of the matching part: a place to click."""
-        region = self.region
-        return region.x + region.width // 2, region.y + region.height // 2
+        return self.region.center
 
 
 @dataclass(frozen=True)

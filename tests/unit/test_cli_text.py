@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from letters import Canvas, fnt, fon, make_font
+from letters import WHITE, Canvas, fnt, fon, make_font
 
 from wintage import cli
-from wintage.cli_text import print_places, print_text
+from wintage.cli_text import print_front, print_places, print_text
 from wintage.fontfiles import (
     FontsMissingError,
     _partition_offset,
@@ -21,6 +22,7 @@ from wintage.fontfiles import (
     fetch_fonts,
 )
 from wintage.health import Probe, parse_registers
+from wintage.image import Region
 from wintage.machine import Disk, load_machine
 from wintage.png import RgbImage
 from wintage.qemu import LaunchError, MachinePaths, machine_paths
@@ -29,6 +31,7 @@ from wintage.textscreen import TextScreen, VideoState
 from wintage.throwaway import run_paths
 from wintage.vm import Vm, _reader_for
 from wintage.waiting import WaitSpec, WaitTimeoutError
+from wintage.win9x import Front, Layer, Window
 
 if TYPE_CHECKING:
     from wintage.qmp import QmpClient
@@ -46,10 +49,14 @@ class DesktopVm(Vm):
         super().__init__(MACHINE, paths, cast("QmpClient", None))
         self.canvas = Canvas()
         self.dos: TextScreen | None = None
+        self.windows = Front(None, None)
         self.stale = False  # Windows switched to graphics and did not tell the BIOS
 
     def text_screen(self) -> TextScreen | None:
         return self.dos
+
+    def front(self, _frame: RgbImage | None = None) -> Front:
+        return self.windows
 
     def probe(self) -> Probe:
         return Probe(0, "running", 0, RUNNING)
@@ -79,6 +86,47 @@ def test_text_and_find_on_a_graphics_screen(
     assert capsys.readouterr().out == "48,8\tДОСКА PYO\n"
     assert print_places(vm, "HYDPA") == 1
     assert "not on the screen" in capsys.readouterr().err
+
+
+def test_only_the_active_window_is_read_and_searched(
+    paths: MachinePaths, capsys: pytest.CaptureFixture[str]
+) -> None:
+    vm = DesktopVm(paths)
+    vm.canvas.write((5, 3), "ДОСКА", FONT)
+    vm.canvas.box((3, 19, 60, 13), (0, 0, 128))
+    vm.canvas.write((5, 20), "ЖАРКО", FONT, WHITE)
+    lower = Region(0, 18, 160, 22)
+    vm.windows = Front(Window("Notepad", "Кот", lower), None, (Layer(lower, lower, active=True),))
+    assert print_text(vm, active=True) == 0
+    assert capsys.readouterr().out.endswith("\tЖАРКО\n")
+    assert print_places(vm, "ДОСКА", active=True) == 1
+    assert "not in the active window" in capsys.readouterr().err
+    assert print_front(vm) == 0
+    active, highlighted = capsys.readouterr().out.splitlines()
+    assert active == "active\t0,18,160,22\tNotepad\tКот"
+    assert re.fullmatch(r"highlighted\t5,20,\d+,11\ttext\tЖАРКО", highlighted)
+
+
+def test_what_is_in_front_without_fonts_and_in_a_text_mode(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    vm = DesktopVm(machine_paths(tmp_path, "m"))  # no fonts
+    vm.windows = Front(None, Window("Button", "Да", None))
+    assert print_front(vm) == 0
+    said = capsys.readouterr()
+    assert said.out == "focus\t-\tButton\tДа\n"
+    assert "wintage fonts m" in said.err
+    rows = ("Setup", "Exit", "Help")
+    lines, colours = tuple(row.ljust(80) for row in rows), (0x07, 0x70, 0x07)
+    cells = tuple(bytes([colour] * 9 + [0x07] * 71) for colour in colours)
+    vm.dos = TextScreen(VideoState(3, 80, 25, 0, 0, 0), lines, cells)
+    assert print_front(vm) == 0
+    assert capsys.readouterr().out == "highlighted\t-\ttext\tExit\n"
+    assert print_text(vm, active=True) == 0  # a full-screen program is all there is
+    assert "Setup" in capsys.readouterr().out
+    vm.dos = TextScreen(VideoState(3, 80, 25, 0, 0, 0), lines[:1], cells[:1])
+    assert print_front(vm) == 1
+    assert "nothing is highlighted" in capsys.readouterr().err
 
 
 def test_a_picture_is_read_again_only_when_it_changes(paths: MachinePaths) -> None:

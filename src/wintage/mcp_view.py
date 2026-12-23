@@ -10,12 +10,14 @@ from typing import TYPE_CHECKING
 
 from wintage.clicking import Click
 from wintage.fontfiles import FontsMissingError
+from wintage.highlight import in_text, in_windows
 from wintage.image import Region, crop
 from wintage.mcp_server import JsonObject, text
 from wintage.png import encode_png, read_png
 from wintage.screentext import ScreenText
 from wintage.targets import UsageError
 from wintage.waiting import MachineStateError, WaitSpec, telling_loss
+from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
     from wintage.acting import Outcome
@@ -97,6 +99,7 @@ class View:
     show: tuple[str, ...] | None  # None: the text, or the picture if there is none
     crop: Region | None
     save_to: Path | None
+    active: bool = False  # only the text of the active window
 
     @classmethod
     def of(cls, arguments: JsonObject) -> View:
@@ -107,7 +110,7 @@ class View:
             raise UsageError(f"{save_to} exists already: give a new name")
         if save_to is not None and not save_to.parent.is_dir():
             raise UsageError(f"no folder {save_to.parent}")
-        return cls(show, _region(arguments, "crop"), save_to)
+        return cls(show, _region(arguments, "crop"), save_to, arguments.get("active") is True)
 
     def render(self, vm: Vm, outcome: Outcome) -> list[JsonObject]:
         """Return the outcome of a step as the content of a tool's result."""
@@ -122,8 +125,8 @@ class View:
         if part is None:  # the input may have changed the video mode; what it did matters more
             head.append(f"NO PICTURE of crop {self.crop}: it is outside this screen")
         if self.show is None or "text" in self.show:
-            words, note = _read(vm, frame, outcome.screen)
-            head.append(note)
+            words, notes = _read(vm, frame, outcome.screen, active=self.active)
+            head += notes
         if part and ((self.show is None and not words) or "image" in (self.show or ())):
             pictures.append(part)
         if "changes" in (self.show or ()) and outcome.changed is not None:
@@ -158,18 +161,37 @@ def _save(picture: RgbImage, path: Path) -> str:
     return f"saved: {path}"
 
 
-def _read(vm: Vm, frame: RgbImage, screen: AnyScreen | None) -> tuple[str, str]:
-    """Return the text of the screen, unless it was read already, and a line about it."""
+def _read(
+    vm: Vm, frame: RgbImage, screen: AnyScreen | None, *, active: bool
+) -> tuple[str, list[str]]:
+    """Return the text of the screen, which may have been read already, and lines about it."""
     try:
         with telling_loss():
             screen = screen or vm.read_screen(frame)
     except (FontsMissingError, MachineStateError) as error:  # what the step did is told anyway
-        return "", f"no text: {error}"
+        return "", [f"no text: {error}"]
     if isinstance(screen, ScreenText):
-        words = screen.listing()
-        return words, "text, each line after its x,y,w,h:" if words else "no text on the screen"
+        return _windows(vm, frame, screen, active=active)
     words = screen.text()
-    return words, "text mode:" if words.strip() else "text mode, the screen is empty"
+    notes = [line.describe() for line in in_text(screen)]
+    return words, [*notes, "text mode:" if words.strip() else "text mode, the screen is empty"]
+
+
+def _windows(vm: Vm, frame: RgbImage, screen: ScreenText, *, active: bool) -> tuple[str, list[str]]:
+    """Return the text of a graphics screen, and lines about its windows and the text."""
+    where = "on the screen"
+    try:
+        with telling_loss():
+            front = vm.front(frame)
+    except (WindowsUnreadError, MachineStateError) as error:
+        notes = [f"active window unknown: {error}"]
+    else:
+        notes = [*front.lines(), *(h.describe() for h in in_windows(screen, front, frame))]
+        if active:
+            screen, where = front.part_of(screen), "in the active window"
+    words = screen.listing()
+    said = f"text {where}, each line after its x,y,w,h:" if words else f"no text {where}"
+    return words, [*notes, said]
 
 
 def _image(picture: RgbImage) -> JsonObject:

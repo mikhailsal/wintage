@@ -39,6 +39,16 @@
   - keyboard: QMP `input-send-event` with QEMU qcodes; text typed with the US layout. A
     combination stays down until the BIOS shift flags at 0x417 show that the guest has seen it,
     and 0.6 s more: Windows 98 loses one released too soon;
+  - the active window and the focus (`win9x.py`, `pagetables.py`): Windows 95 and 98 keep the list
+    of their windows in memory that every program shares, and so does the place of each window, its
+    title, its class and which one is active. It is read from outside, with no program in the guest.
+    Where the lists are is found once by a search through a copy of the whole memory (the desktop is
+    a window without a parent, as large as the screen), kept in `var/<name>/windows.json` and checked
+    at every use by the shell's window, "Program Manager". The lists may change while they are read:
+    then they are read again;
+  - the highlighted line (`highlight.py`): in a text mode a strip whose background differs from the
+    cells above and below it; in a graphics mode a line on the selection colour inside the active
+    window or a menu of it;
   - waiting (`waiting.py`): polls the text or the pixels (`screendump` read in memory)
     until text, a template picture (`image.py`, exact match), a change or stillness shows;
     a cursor-sized change counts only after it has lasted a second, so blinking cursors do not;
@@ -73,7 +83,8 @@
     place in its memory. The address is found by going to three corners of the screen (about 5 s,
     once for each start) and kept in `pointer.json` of the run. An address is believed only after
     it has followed a move, so one of an earlier start does no harm. No driver, no guest agent;
-  - `clicking.py` finds the text to click on, and clicks in its lowest row of pixels: the arrow
+  - `clicking.py` finds the text to click on (of several places the only one in the active window),
+    and clicks in its lowest row of pixels: the arrow
     hangs down from there and hides no letter from the next look. If the picture of the line has
     changed while the pointer was on its way, the text is looked for again before the button goes
     down: another one may have taken its place;

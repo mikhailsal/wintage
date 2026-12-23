@@ -19,6 +19,7 @@ from wintage.recipe import parse_recipe
 from wintage.screentext import ScreenText, TextLine
 from wintage.textscreen import TextScreen, VideoState
 from wintage.waiting import WaitResult, WaitSpec
+from wintage.win9x import Front, Layer, WindowsUnreadError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -44,8 +45,9 @@ SCREEN = ScreenText(
 class FakeVm:
     """A machine whose picture changes with the pointer, then with the button."""
 
-    def __init__(self, screen: AnyScreen = SCREEN) -> None:
+    def __init__(self, screen: AnyScreen = SCREEN, windows: Front | None = None) -> None:
         self.screen = screen
+        self.windows = windows
         self.did: list[str] = []
         self.at = (-1, -1)
         self.reference: RgbImage | None = None
@@ -55,6 +57,11 @@ class FakeVm:
 
     def read_screen(self, _frame: RgbImage) -> AnyScreen:
         return self.screen
+
+    def front(self, _frame: RgbImage) -> Front:
+        if self.windows is None:
+            raise WindowsUnreadError("not Windows")
+        return self.windows
 
     def move_to(self, place: tuple[int, int], _sleep: object) -> None:
         self.at = place
@@ -75,8 +82,10 @@ class FakeVm:
         return WaitResult(AFTER, None, None, 1.0)
 
 
-def place(pattern: str, screen: AnyScreen = SCREEN) -> tuple[int, int]:
-    vm = FakeVm(screen)
+def place(
+    pattern: str, screen: AnyScreen = SCREEN, windows: Front | None = None
+) -> tuple[int, int]:
+    vm = FakeVm(screen, windows)
     aim(cast("Vm", vm), Click(pattern), BEFORE, lambda _seconds: None)
     return vm.at
 
@@ -102,6 +111,18 @@ def test_a_line_of_its_own_wins_over_a_part_of_another() -> None:
 def test_no_place_or_several_are_refused(pattern: str, words: str) -> None:
     with pytest.raises(NotClickedError, match=words):
         place(pattern)
+
+
+def test_of_several_places_the_one_in_the_active_window_is_meant() -> None:
+    def in_front(*regions: Region) -> Front:
+        return Front(None, None, tuple(Layer(region, None, active=True) for region in regions))
+
+    right, both = Region(80, 0, 100, 100), Region(0, 0, 200, 100)
+    assert place("Copy", windows=in_front(right)) == (102, 52)
+    assert place("Open with", windows=in_front(right))[0] < 80  # the only one, wherever it is
+    for windows in (in_front(both), in_front(), None):
+        with pytest.raises(NotClickedError, match="2 times: 22,52 'Copy', 102,52 'Copy'"):
+            place("Copy", windows=windows)
 
 
 def test_a_text_twice_in_a_line_is_in_two_places() -> None:

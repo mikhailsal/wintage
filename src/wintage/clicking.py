@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 import time
 from dataclasses import dataclass, replace
@@ -12,6 +13,7 @@ from wintage.image import Region, crop
 from wintage.matching import SlowPatternError
 from wintage.pointer import NotClickedError
 from wintage.textscreen import TextScreen
+from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
     from wintage.png import RgbImage
@@ -118,9 +120,23 @@ def _target(vm: Vm, click: Click, frame: RgbImage) -> tuple[Place, Region | None
             raise NotClickedError(f"{pattern!r} is not on the screen{across}")
     except (FontsMissingError, SlowPatternError) as error:
         raise NotClickedError(str(error)) from error
-    match = _only(matches, pattern)
+    match = _meant(vm, frame, matches, pattern)
     region = match.line.region
     return _spot(match), replace(region, height=max(1, region.height - 1))
+
+
+def _meant(vm: Vm, frame: RgbImage, matches: list[Match], pattern: str) -> Match:
+    """Return the match that is meant; if there are several, that in the active window."""
+    try:
+        return _only(matches, pattern)
+    except NotClickedError:
+        inside = []
+        with contextlib.suppress(WindowsUnreadError):
+            front = vm.front(frame)
+            inside = [match for match in matches if front.holds(*match.center)]
+        if not inside:
+            raise
+    return _only(inside, pattern)
 
 
 def _only(matches: list[Match], pattern: str) -> Match:
