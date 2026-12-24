@@ -259,6 +259,25 @@ def test_a_text_of_a_page_is_clicked_once_it_was_told_twice(
     assert PAGE_LAG_S in slept
 
 
+def test_a_page_drawn_anew_is_given_time_to_tell_its_places() -> None:
+    """The third look comes at once after the second, and hears the same old place."""
+
+    class Page(FakeVm):
+        reads = -1
+
+        def frame(self) -> RgbImage:
+            return BEFORE if self.reads < 1 else POINTED
+
+        def read_screen(self, _frame: RgbImage, _page: PageView | None = None) -> AnyScreen:
+            self.reads += 1
+            return on_page("OK", 0 if self.reads < 3 else 20)
+
+    vm, slept = Page(), list[float]()
+    aim(cast("Vm", vm), Click("OK"), BEFORE, slept.append)
+    assert vm.did == ["to 16,12", "to 16,32"]
+    assert slept.count(PAGE_LAG_S) == 3
+
+
 def test_a_failure_that_a_page_tells_after_the_click_is_a_new_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

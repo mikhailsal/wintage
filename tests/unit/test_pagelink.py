@@ -119,6 +119,15 @@ def test_what_lies_over_the_edge_of_a_page_text_keeps_its_own(guest: Guest) -> N
     assert texts == ["Home", "Open", "Help", "[x]", "( )", "on", "[____]"]
 
 
+def test_a_wide_button_with_its_middle_covered_is_not_whole(guest: Guest, proxy: WebProxy) -> None:
+    page = "page%091%090%0950%09Home%09http://a.test/"
+    button = "submit%0950%09100%09200%0924%09OK"
+    proxy.page.take(f"/page?s=2000.5&n=1&i=0&of=1&d={page}%0A{button}")
+    assert guest.read().text().splitlines() == ["Home", "OK"]
+    guest.layers = (Layer(Region(115, 90, 60, 40), None, active=True), BROWSER)
+    assert guest.read().text() == "Home"
+
+
 def test_lines_at_the_same_height_go_from_left_to_right(guest: Guest) -> None:
     right = TextLine("Done", Region(200, 142, 24, 13), (200, 206, 212, 218))
     assert "Help\nDone" in guest.read(right).text()

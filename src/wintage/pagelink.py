@@ -39,6 +39,7 @@ ANSWER_S = 5.0
 HIGHEST_PORT = 65535
 TITLE_CUT = 120  # letters: Internet Explorer cuts the title of its window a little after them
 OK = 200
+GAP = 8  # pixels between the places of a letter, or of a wide mark, that must be seen
 EDGE = 2  # pixels: the frame of a button, the space under the letters of a link
 MARKS = {
     ("checkbox", "on"): "[x]",
@@ -140,7 +141,17 @@ def _seen(line: TextLine, shows: Callable[[int, int], bool]) -> Iterator[TextLin
     """Return the parts of a line that nothing lies over, neither at the top nor at the bottom."""
     area = line.region
     rows = {area.y, area.center[1], area.y + area.height - 1}  # a click goes to the lowest
-    return line.pieces(lambda x, _y: all(shows(x, row) for row in rows))
+    ends = (*line.starts[1:], area.x + area.width)
+    widths = {
+        (left + right) // 2: (left, right) for left, right in zip(line.starts, ends, strict=True)
+    }
+
+    def seen(middle: int, _y: int) -> bool:
+        left, right = widths[middle]
+        spots = (*range(left, right, GAP), max(left, right - 1))
+        return all(shows(x, y) for x in spots for y in rows)
+
+    return line.pieces(seen)
 
 
 def is_title_of(title: str, page: Page, codepage: str) -> bool:

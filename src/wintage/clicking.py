@@ -103,6 +103,8 @@ def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> Rgb
         same = target.line is None or _same(frame, now, target.line)
         if settled and same and _in_front(vm, now, target):
             return now
+        if not same:
+            told = None  # the page may not know yet what is seen already
         frame = now
         target = _target(vm, click, frame)
     raise NotClickedError(f"{click.text!r} does not stay in one place")

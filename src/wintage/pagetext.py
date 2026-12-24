@@ -40,14 +40,14 @@ NOT_FOUND = 408  # the status of an answer to `wintage page`: it was waited for 
 # over several cells of a table it is that of the whole table: so only single words are asked.
 SCRIPT = """
 var wintage={start:wintageStart+"."+Math.floor(Math.random()*1e6),
-count:0,walk:0,walking:false,seen:null,told:"",lie:null,moved:false,pictures:new Array()};
+count:0,walk:0,walking:false,seen:null,told:"",sent:0,lie:null,moved:false,pictures:new Array()};
 function wintageLook(){
 var w=wintage,b=document.body,d=document,t=new Date().getTime(),all,i;
 if(w.walking&&t-w.busy<5000)return;
 if(w.walking){w.walking=false;w.seen=null;}
 if(!b||d.readyState=="loading")return;
 var now=[d.title,wintagePlace(),b.scrollHeight,wintageFields(false),b.innerText].join("|"),
-lie=wintagePlace()+"|"+b.scrollHeight;
+lie=wintageLie();
 if(now==w.seen&&t<w.again)return;
 if(w.lie!=null&&lie!=w.lie)wintageMoved();
 w.lie=lie;
@@ -64,6 +64,7 @@ setTimeout("wintageWalk("+w.walk+")",10);}
 function wintagePlace(){
 var b=document.body;
 return [screenLeft,screenTop,b.clientWidth,b.clientHeight,b.scrollLeft,b.scrollTop].join("|");}
+function wintageLie(){return wintagePlace()+"|"+document.body.scrollHeight;}
 function wintageMoved(){
 var w=wintage;
 if(w.moved)return;
@@ -101,6 +102,7 @@ function wintageWalk(walk){
 var w=wintage,r=w.range,until=new Date().getTime()+60,word,place,far,side;
 if(walk!=w.walk)return;
 if(!document.body||wintagePlace()!=w.place){w.walking=false;w.seen=null;wintageMoved();return;}
+if(wintageLie()!=w.lie)wintageMoved();
 while(r&&new Date().getTime()<until){
 word=r.duplicate();word.expand("word");place=word.getBoundingClientRect();
 side=wintageHidden(place);
@@ -117,7 +119,9 @@ if(r){setTimeout("wintageWalk("+walk+")",20);return;}
 wintageEnd();
 word=w.rows.join("\\n")+wintageFields(true);
 w.walking=false;w.again=w.busy+Math.max(5000,5*(w.busy-w.began));
-if(word!=w.told||w.moved){w.told=word;w.moved=false;wintageSend(word);}}
+if(word!=w.told||w.moved||w.busy>w.sent+30000){
+w.told=word;w.moved=false;w.sent=w.busy;wintageSend(word);}
+if(wintageLie()!=w.lie){w.seen=null;wintageMoved();}}
 function wintageFields(whole){
 var out="",tags=["INPUT","BUTTON","TEXTAREA","SELECT","IMG"],i,j,all,e,p,kind,text,row;
 for(i=0;i<tags.length;i++){
@@ -219,7 +223,7 @@ class PageText:
             mark, count = words["s"], int(words["n"])
             if "moved" in words and _MARK.fullmatch(mark):
                 with self._news:
-                    self._moved[mark] = count
+                    self._moved[mark] = max(count, self._moved.get(mark, 0))
                 return
             number, total = int(words["i"]), int(words["of"])
         except (KeyError, ValueError):

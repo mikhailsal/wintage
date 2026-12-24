@@ -360,6 +360,18 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P3
 **Depends on:** None
 
+### Rare moments in which the text of a page is wrong
+
+**What:** Close the moments that the reviews of the text of web pages found and that were left.
+
+**Why:** Each needs events within a fraction of a second. (1) The first report of a frame that is already gone, late after a new page, clears the text of that page until it tells it again. (2) What the page says in the last look before a click is used for `fail_text` only: a move told just then does not stop the click. (3) A wait for a window and a text may take the text of a page that a dialog left open for less than one look.
+
+**Context:** (1) `PageText._show` in `src/wintage/pagetext.py`: a guest whose clock is behind looks the same. (2) `_give` in `src/wintage/acting.py`. (3) `_check_page` in `src/wintage/waiting.py`: compare with the `PageView.front` that let the text in.
+
+**Effort:** M
+**Priority:** P4
+**Depends on:** None
+
 ## Backends
 
 ### VMware backend

@@ -86,6 +86,7 @@ def test_a_page_that_moves_is_told_of_until_its_new_places_come() -> None:
     page = PageText()
     show(page, "a")
     page.take("/page?s=1000.5&n=2&moved=1")
+    page.take("/page?s=1000.5&n=1&moved=1")  # of a move before
     assert [each.moved for each in read_pages(answer_question(page, WHOLE)[1])] == [True]
     show(page, "a", count=2)
     page.take("/page?s=1000.5&n=2&moved=1")  # late

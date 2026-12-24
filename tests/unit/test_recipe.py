@@ -71,12 +71,12 @@ def test_ie_open_tells_a_page_by_its_whole_title(title: str, *, comes: bool, fai
     recipe = load_recipe(default_root() / "recipes" / "win98se" / "ie-open.toml")
     wait = recipe.fill({"url": "http://10.0.2.2/", "title": "Home"})[-1].wait
     assert wait is not None
-    assert wait.window is not None
+    assert wait.text is not None
     assert wait.fail_text is not None
     texts = ("Пуск", f"{title} - Microsoft Internet Explorer", "Файл")
     lines = [TextLine(text, Region(20, 0, 9, 9), tuple(range(len(text)))) for text in texts]
     screen = ScreenText(tuple(lines))
-    assert (re.search(wait.window, texts[1]) is not None) == comes
+    assert screen.contains(wait.text) == comes
     assert screen.contains(wait.fail_text) == fails
 
 
