@@ -291,7 +291,7 @@ def _hand_on(old: Path, new: Path) -> None:
     That is where the pointer's place is, and which proxy the browser has been told.
     """
     for name in (POINTER_SPOTS, PROXY):
-        with contextlib.suppress(OSError):  # nobody has clicked yet, or there is no proxy
+        with contextlib.suppress(FileNotFoundError):  # nobody has clicked yet, or there is no proxy
             shutil.copyfile(old / name, new / name)
 
 

@@ -16,6 +16,7 @@ import heapq
 import http.client
 import json
 import re
+from dataclasses import dataclass
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
@@ -25,8 +26,9 @@ from wintage.screentext import ScreenText, TextLine
 from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping
 
+    from wintage.front import Front
     from wintage.pagetext import Page
     from wintage.png import RgbImage
     from wintage.qemu import MachinePaths
@@ -35,7 +37,8 @@ if TYPE_CHECKING:
 PROXY = "proxy.json"  # in the machine's folder: the port of the proxy its browser goes through
 ANSWER_S = 5.0
 HIGHEST_PORT = 65535
-TITLE_CUT = 60  # Internet Explorer cuts a title of some 95 letters or more
+TITLE_CUT = 120  # letters: Internet Explorer cuts the title of its window a little after them
+OK = 200
 EDGE = 2  # pixels: the frame of a button, the space under the letters of a link
 MARKS = {
     ("checkbox", "on"): "[x]",
@@ -45,6 +48,7 @@ MARKS = {
 }
 EMPTY = "[____]"  # a field with nothing in it
 _SPACE = re.compile(r"\s+")
+_BROWSER = re.compile(r"(.*) - Microsoft Internet Explorer\b.*", re.DOTALL)
 _NO_TWINS: Mapping[str, str] = {}  # a page tells its real letters; one object, as for one font
 
 
@@ -72,46 +76,71 @@ def ask_proxy(port: int, question: str, timeout: float = ANSWER_S) -> tuple[int,
     try:
         connection.request("GET", question)
         answer = connection.getresponse()
-        text = answer.read().decode()
+        ours = answer.getheader(ANSWERS) is not None
+        text = answer.read().decode() if ours else ""  # another's may have no end
     except (OSError, http.client.HTTPException, UnicodeDecodeError) as error:
         raise NoProxyError(f"no `wintage proxy` answers at port {port}: {error}") from error
     finally:
         connection.close()
-    if answer.getheader(ANSWERS) is None:
+    if not ours:
         raise NoProxyError(f"another program answers at port {port}")
     return answer.status, text
 
 
-def with_page(vm: Vm, screen: ScreenText, frame: RgbImage) -> ScreenText:
-    """Put the lines of the web page among those that were read off this frame."""
+@dataclass(frozen=True)
+class PageView:
+    """What the page has told at one moment, and which windows were on the screen then."""
+
+    pages: tuple[Page, ...] = ()
+    front: Front | None = None
+    codepage: str = ""
+
+    def on(self, screen: ScreenText) -> ScreenText:
+        """Put the lines of the web page among those that were read off the screen."""
+        top = next((page for page in self.pages if page.is_top), None)
+        front = self.front
+        if top is None or front is None:
+            return screen
+        titles = {layer.title for layer in front.layers}
+        browsers = {title for title in titles if is_title_of(title, top, self.codepage)}
+
+        def shows(x: int, y: int) -> bool:
+            layer = front.layer_at(x, y)
+            return (
+                layer is not None
+                and layer.title in browsers
+                and layer.inside is not None
+                and layer.inside.contains(Region(x, y, 1, 1))
+            )
+
+        lines = [
+            part
+            for page in self.pages
+            for piece in page.pieces
+            for part in _seen(_line(piece, moved=page.moved), shows)
+        ]
+        return merged(screen, lines, shows)
+
+
+def look_at_page(vm: Vm, frame: RgbImage) -> PageView:
+    """Ask the proxy of the machine, if it was told one, what its browser shows."""
     port = known_proxy(vm.paths)
     if port is None:
-        return screen
-    pages: list[Page] = []
+        return PageView()
     with contextlib.suppress(NoProxyError, ValueError):  # it is not running; or an older one
-        _status, told = ask_proxy(port, WHOLE)
-        pages = read_pages(told)
-    top = next((page for page in pages if page.is_top), None)
-    if top is None:
-        return screen
-    try:
-        front = vm.front(frame)
-    except WindowsUnreadError:
-        return screen
-    codepage = vm.machine.windows_codepage
+        status, told = ask_proxy(port, WHOLE)
+        pages = read_pages(told) if status == OK else []
+        if pages:
+            with contextlib.suppress(WindowsUnreadError):
+                return PageView(tuple(pages), vm.front(frame), vm.machine.windows_codepage)
+    return PageView()
 
-    def shows(x: int, y: int) -> bool:
-        layer = front.layer_at(x, y)
-        return (
-            layer is not None
-            and layer.inside is not None
-            and layer.inside.contains(Region(x, y, 1, 1))
-            and is_title_of(layer.title, top, codepage)
-        )
 
-    pieces = [piece for page in pages for piece in page.pieces]
-    lines = [part for piece in pieces for part in _line(piece).pieces(shows)]
-    return merged(screen, lines)
+def _seen(line: TextLine, shows: Callable[[int, int], bool]) -> Iterator[TextLine]:
+    """Return the parts of a line that nothing lies over, neither at the top nor at the bottom."""
+    area = line.region
+    rows = {area.y, area.center[1], area.y + area.height - 1}  # a click goes to the lowest
+    return line.pieces(lambda x, _y: all(shows(x, row) for row in rows))
 
 
 def is_title_of(title: str, page: Page, codepage: str) -> bool:
@@ -120,9 +149,12 @@ def is_title_of(title: str, page: Page, codepage: str) -> bool:
     The browser adds its own name, and cuts a long title. A letter that Windows does not have in
     its code page may be any other there. A page without a title is called by its address.
     """
-    shown = _SPACE.sub(" ", title.rpartition(" - ")[0]).strip()
+    browser = _BROWSER.fullmatch(title)
+    if browser is None:
+        return False
+    shown = _SPACE.sub(" ", browser[1]).strip()
     name = _SPACE.sub(" ", page.title).strip() or page.url
-    if len(shown) >= TITLE_CUT:
+    if len(title) >= TITLE_CUT:
         name = name[: len(shown)]
     letters = (re.escape(char) if _has(codepage, char) else "." for char in name)
     return bool(shown) and re.fullmatch("".join(letters), shown) is not None
@@ -136,7 +168,7 @@ def _has(codepage: str, char: str) -> bool:
     return True
 
 
-def _line(piece: Piece) -> TextLine:
+def _line(piece: Piece, *, moved: bool) -> TextLine:
     """Write a piece of a page as a line of the screen."""
     text = MARKS.get((piece.kind, piece.text), piece.text) or EMPTY
     area = piece.region
@@ -152,19 +184,22 @@ def _line(piece: Piece) -> TextLine:
     starts: list[int] = []
     for (at, x), (end, right) in pairwise(known):
         starts += [x + (right - x) * step // (end - at) for step in range(end - at)]
-    return TextLine(text, area, tuple(starts[: len(text)]), _NO_TWINS, on_page=True)
+    return TextLine(text, area, tuple(starts[: len(text)]), _NO_TWINS, on_page=True, moved=moved)
 
 
-def merged(screen: ScreenText, lines: Iterable[TextLine]) -> ScreenText:
-    """Put lines of a page among the others, instead of what was read in the same places."""
+def merged(
+    screen: ScreenText, lines: Iterable[TextLine], shows: Callable[[int, int], bool]
+) -> ScreenText:
+    """Put lines of a page among the others, instead of what was read in the same places of it."""
     ours = sorted(lines, key=_place)
     areas = [line.region for line in ours]
     rest = [
         line
         for line in screen.lines
         if not any(area.contains(Region(*line.region.center, 1, 1)) for area in areas)
+        or not shows(*line.region.center)
     ]
-    return ScreenText(tuple(heapq.merge(rest, ours, key=lambda line: line.region.y)))
+    return ScreenText(tuple(heapq.merge(rest, ours, key=_place)))
 
 
 def _place(line: TextLine) -> tuple[int, int]:

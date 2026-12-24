@@ -46,6 +46,7 @@ class TextLine:
     twins: Mapping[str, str] = field(default_factory=dict, repr=False, compare=False)
     """The characters that look the same in this line's font, by character."""
     on_page: bool = False  # told by the web page in the browser, not read off the screen
+    moved: bool = False  # the page has said that it moves, and not yet where to
 
     def pieces(self, wanted: Callable[[int, int], bool]) -> Iterator[TextLine]:
         """Return the parts at wanted places: a line may go on into the window beside."""

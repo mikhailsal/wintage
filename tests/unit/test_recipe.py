@@ -71,12 +71,12 @@ def test_ie_open_tells_a_page_by_its_whole_title(title: str, *, comes: bool, fai
     recipe = load_recipe(default_root() / "recipes" / "win98se" / "ie-open.toml")
     wait = recipe.fill({"url": "http://10.0.2.2/", "title": "Home"})[-1].wait
     assert wait is not None
-    assert wait.text is not None
+    assert wait.window is not None
     assert wait.fail_text is not None
     texts = ("Пуск", f"{title} - Microsoft Internet Explorer", "Файл")
     lines = [TextLine(text, Region(20, 0, 9, 9), tuple(range(len(text)))) for text in texts]
     screen = ScreenText(tuple(lines))
-    assert screen.contains(wait.text) == comes
+    assert (re.search(wait.window, texts[1]) is not None) == comes
     assert screen.contains(wait.fail_text) == fails
 
 
@@ -168,6 +168,11 @@ def test_a_text_with_braces_can_be_written_down(text: str) -> None:
 def test_mistakes_are_refused(source: str, words: str) -> None:
     with pytest.raises(DefinitionError, match=words):
         parse(source)
+
+
+def test_a_port_alone_uses_its_parameter() -> None:
+    recipe = parse(HEAD + "params = ['port']\npage_port = '{port}'\n[[step]]\nstable = 1")
+    assert recipe.proxy_port({"port": "81"}) == 81
 
 
 def test_a_picture_lies_next_to_the_recipe(tmp_path: Path) -> None:

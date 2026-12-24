@@ -162,6 +162,7 @@ def parse_recipe(name: str, data: Mapping[str, object], folder: Path) -> Recipe:
             _filled(step, dict.fromkeys(params, "x"))
         except ValueError as error:
             raise table.fail(str(error)) from error
+    used |= _places([port])
     if unknown := sorted(_places([port]) - set(params)):
         raise top.fail(f"page_port: {{{unknown[0]}}} is not in params")
     if unused := [param for param in params if param not in used]:

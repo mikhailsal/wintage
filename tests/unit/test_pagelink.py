@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import http.server
+import json
+import threading
+import time
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -15,8 +20,8 @@ from wintage.pagelink import (
     ask_proxy,
     is_title_of,
     known_proxy,
+    look_at_page,
     remember_proxy,
-    with_page,
 )
 from wintage.pagetext import WHOLE, Page, read_pages
 from wintage.png import RgbImage
@@ -60,7 +65,7 @@ class Guest:
         return Front(None, None, self.layers)
 
     def read(self, *others: TextLine) -> ScreenText:
-        return with_page(cast("Vm", self), ScreenText((TITLE, *others)), FRAME)
+        return look_at_page(cast("Vm", self), FRAME).on(ScreenText((TITLE, *others)))
 
 
 @pytest.fixture
@@ -104,6 +109,49 @@ def test_another_window_covers_the_page(guest: Guest) -> None:
     assert texts == ["Home", "Log", "H", "[x]", "Se", "[__"]
 
 
+def test_what_lies_over_the_edge_of_a_page_text_keeps_its_own(guest: Guest) -> None:
+    """A click goes to the lowest row of a text: a button half covered there is not to be seen."""
+    menu = Layer(Region(10, 60, 100, 44), None, active=True)
+    low = Layer(Region(10, 236, 100, 20), None, active=True)
+    guest.layers = (menu, low, BROWSER)
+    entry = TextLine("Open", Region(20, 90, 24, 13), (20, 26, 32, 38))
+    texts = guest.read(entry).text().splitlines()
+    assert texts == ["Home", "Open", "Help", "[x]", "( )", "on", "[____]"]
+
+
+def test_lines_at_the_same_height_go_from_left_to_right(guest: Guest) -> None:
+    right = TextLine("Done", Region(200, 142, 24, 13), (200, 206, 212, 218))
+    assert "Help\nDone" in guest.read(right).text()
+
+
+def test_a_page_that_has_moved_says_so(guest: Guest, proxy: WebProxy) -> None:
+    assert not guest.read().find("Help")[0].line.moved
+    proxy.page.take("/page?s=1000.5&n=2&moved=1")
+    assert guest.read().find("Help")[0].line.moved
+
+
+def test_a_program_that_never_ends_its_answer_is_left_alone(tmp_path: Path) -> None:
+    class Endless(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+            with contextlib.suppress(OSError):
+                while True:
+                    self.wfile.write(b"x")
+                    time.sleep(0.01)
+
+        def log_message(self, *args: object) -> None:
+            """Say nothing."""
+
+    guest = Guest(tmp_path, BROWSER)
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Endless) as server:
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        remember_proxy(guest.paths, server.server_address[1])
+        assert guest.read().text() == "Home"
+        server.shutdown()
+
+
 @pytest.mark.parametrize(
     "layers",
     [
@@ -136,7 +184,16 @@ def test_a_damaged_note_of_the_port_is_none(tmp_path: Path, told: str) -> None:
     assert known_proxy(MachinePaths(tmp_path)) is None
 
 
-@pytest.mark.parametrize("told", ["", "x", "[1]", '[{"url": "a"}]', "10,2,3,4\ttext\ta"])
+PAGE = {"url": "u", "title": "t", "is_top": True, "mark": "1.1", "corner": [0, 0], "moved": False}
+NO_TITLE = json.dumps([{**PAGE, "title": None, "pieces": []}])
+NO_PLACE = json.dumps(
+    [{**PAGE, "pieces": [{"kind": "text", "text": "a", "words": [], "region": 1}]}]
+)
+
+
+@pytest.mark.parametrize(
+    "told", ["", "x", "[1]", NO_TITLE, NO_PLACE, '[{"url": "a"}]', "10,2,3,4\ttext\ta"]
+)
 def test_the_answer_of_something_else_is_refused(told: str) -> None:
     with pytest.raises(ValueError, match=r"not the pages of a proxy|Expecting value|Extra data"):
         read_pages(told)
@@ -154,6 +211,9 @@ LONG = "Очень длинный заголовок " * 8
         ("a - b - Microsoft Internet Explorer", "a  - b", True),
         ("Cafe O - Microsoft Internet Explorer", "Café ☺", True),
         ("Cafe O - Microsoft Internet Explorer", "Cafä ☺☺", False),
+        ("Home - Notepad", "Home", False),
+        ("Home - Microsoft Internet Explorer provided by A - B", "Home", True),
+        (LONG[:61] + " - Microsoft Internet Explorer", LONG, False),
         (LONG[:95] + " - Microsoft Internet Explorer", LONG, True),
         (LONG[:50] + " - Microsoft Internet Explorer", LONG, False),
         ("http://a.test/x - Microsoft Internet Explorer", "", True),

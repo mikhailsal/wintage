@@ -60,10 +60,13 @@ uv run wintage click win98se@try1 "\[____\]"                       # the only em
   a password stars, a picture its `alt` or, if it is a link, the name of its file.
 - A line counts only where the window on top has the title of the page: a message, a menu or an open list
   hides what is under it, and a page of the browser's own ("cannot be displayed") hides the page before.
-- A page tells of a change up to 1-3 s after it. A click asks twice, 0.7 s apart, that the place is still the same. But a wait
-  for a text that the page before had too is done at once: take one that only the new page has. Two pages with the
-  same title cannot be told apart in that time.
-- The letters are the real ones: a Latin "C" does not match a Cyrillic one, as it does in text read off the screen.
+- A page tells of a change up to 1-3 s after it. A wait for a text that the page before had too is done at once:
+  take one that only the new page has. Two pages with the same title cannot be told apart in that time.
+- A page that is scrolled says so within half a second, and its new places when it knows them. A click on a text of
+  a page asks twice, 1 s apart, and waits for them. What has moved with no change of the page's height, by a script
+  for one, may be told only 5 s later.
+- The letters are the real ones: a Latin "C" does not match a Cyrillic one, as it does in text read off the screen
+  (but it does in a pattern that goes over lines of both kinds).
 - With the proxy stopped, the screen is read as before, without the page. A ready point keeps the port.
 - `wintage draft` does not know these texts yet: it suggests only what it can read off the pictures.
 

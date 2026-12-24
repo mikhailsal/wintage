@@ -18,7 +18,7 @@ from wintage.health import BIOS_TICKS, Probe, parse_registers
 from wintage.image import Region, crop
 from wintage.keys import button_events, key_events, move_events, parse_combo
 from wintage.layouts import check_text
-from wintage.pagelink import with_page
+from wintage.pagelink import PageView, look_at_page
 from wintage.playing import RecipeFailedError, play, words_on_screen
 from wintage.png import RgbImage, encode_png, parse_ppm
 from wintage.pointer import Pointer
@@ -118,12 +118,13 @@ class Vm:
         buffer = self.read_memory(address, state.buffer_size)
         return decode_text_buffer(buffer, state, self.machine.codepage)
 
-    def read_screen(self, frame: RgbImage | None = None) -> AnyScreen:
+    def read_screen(self, frame: RgbImage | None = None, page: PageView | None = None) -> AnyScreen:
         """Return the text on the screen in any mode; of this frame of it, if one is given.
 
         A graphics mode is read with the bitmap fonts of the machine's own Windows; without
         them this is a FontsMissingError. The text of a web page comes from the proxy, if the
-        browser goes through one (see :mod:`wintage.pagelink`).
+        browser goes through one (see :mod:`wintage.pagelink`): what it says now, or what was
+        seen of it before.
         """
         screen = self.text_screen()  # first: a frame taken here is not older than the text
         frame = frame or self.frame()
@@ -131,7 +132,7 @@ class Vm:
             return screen
         if self._last_read is None or self._last_read[0] != frame:
             self._last_read = frame, self._reader.read(frame)
-        return with_page(self, self._last_read[1], frame)
+        return (page or look_at_page(self, frame)).on(self._last_read[1])
 
     def front(self, frame: RgbImage | None = None) -> Front:
         """Return the active window and what has the focus, as Windows 95 or 98 itself says.
