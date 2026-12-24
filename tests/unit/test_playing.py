@@ -92,6 +92,9 @@ def test_a_test_gets_the_step_the_screen_and_a_picture(
     assert f"picture: {picture}" in str(told.value)
     assert decode_png(picture.read_bytes()) == told.value.outcome.frame == FRAME
     assert done == ["type 'fine'", "type 'bad'"]
+    machine.pictures = file / "not-a-folder"
+    with pytest.raises(RecipeFailedError, match=r"\nno picture: .*\nscreen:\nError 5"):
+        machine.play(str(file), x="bad")
 
 
 class _Named:

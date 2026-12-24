@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage import cli
-from wintage.cli_wait import EXIT_MACHINE, health, run_wait, spec_from_args
+from wintage.cli_wait import EXIT_MACHINE, EXIT_USAGE, health, run_wait, spec_from_args
 from wintage.health import Probe, parse_registers
 from wintage.png import RgbImage, decode_png
 from wintage.qmp import QmpClosedError, QmpError
@@ -117,6 +117,9 @@ def test_the_window_and_the_line_come_from_their_own_options() -> None:
         (["wait", "m", "--window", "("], 2, "bad regular expression"),
         (["key", "m", "ret", "--highlighted", "a", "--change"], 2, "not several"),
         (["type", "m", "x", "--image", "{tmp}/not.png"], 1, "not a PNG"),
+        (["key", "m", "ret", "--stable", "-1"], 2, "stable must be 0 or more"),
+        (["wait", "m", "x", "--hang-after", "nan"], 2, "hang_after must be 0 or more"),
+        (["wait", "m", "x", "--hang-after", "-1"], 2, "hang_after must be 0 or more"),
     ],
 )
 def test_a_wait_that_cannot_be_built_fails_before_the_machine_is_touched(
@@ -175,13 +178,30 @@ def probe(when: float, ticks: int, status: str = "running") -> Probe:
     ],
 )
 def test_health_exit_code_follows_the_verdict(
-    capsys: pytest.CaptureFixture[str], last: Probe, code: int, words: str
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    last: Probe,
+    code: int,
+    words: str,
 ) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr("wintage.cli_wait.time.sleep", slept.append)
     fake = FakeVm(probes=[probe(0, 0), last], frames=[BLACK, WHITE])
-    assert health(as_vm(fake), 0) == code
+    assert health(as_vm(fake), 2) == code
+    assert slept == [2]
     out = capsys.readouterr().out
     assert words in out
     assert "changed in 0,0,4,2" in out
+
+
+@pytest.mark.parametrize("seconds", ["0", "0.1", "-1", "nan", "inf", "x"])
+def test_health_refuses_a_watch_too_short_to_see_the_timer_tick(
+    seconds: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as told:
+        cli.main(["health", "m", "--seconds", seconds])
+    assert told.value.code == EXIT_USAGE
+    assert "--seconds" in capsys.readouterr().err
 
 
 class ClosedQmp:
@@ -247,3 +267,34 @@ def test_a_stopped_or_hung_machine_still_leaves_its_screen(tmp_path: Path) -> No
     with pytest.raises(MachineStateError, match="QEMU exited"):
         run_wait(as_vm(gone), WaitSpec(stable=1), args)
     assert not args.shot.exists()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        WaitTimeoutError("late", "", WHITE),
+        FailureSeenError("the screen shows 'E'", "E 5", WHITE),
+        MachineStateError("the machine is hung"),
+    ],
+)
+def test_a_picture_that_cannot_be_written_does_not_hide_the_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], error: Exception
+) -> None:
+    args = argparse.Namespace(shot=tmp_path / "no-such-folder" / "s.png")
+    with pytest.raises(type(error)) as told:
+        run_wait(as_vm(FakeVm(error)), WaitSpec(stable=1), args)
+    assert told.value is error
+    assert f"no picture in {args.shot}" in capsys.readouterr().err
+
+
+def test_a_picture_cut_short_does_not_hide_the_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def cut_short() -> RgbImage:
+        raise ValueError("a PPM cut short")
+
+    args = argparse.Namespace(shot=tmp_path / "s.png")
+    fake = FakeVm(MachineStateError("the machine is hung"))
+    monkeypatch.setattr(fake, "frame", cut_short)
+    with pytest.raises(MachineStateError, match="hung"):
+        run_wait(as_vm(fake), WaitSpec(stable=1), args)

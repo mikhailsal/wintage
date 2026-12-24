@@ -7,6 +7,9 @@ while QEMU runs), 5 the screen shows the text of --fail-text, or a step of a rec
 
 from __future__ import annotations
 
+import argparse
+import math
+import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -27,8 +30,6 @@ from wintage.waiting import (
 )
 
 if TYPE_CHECKING:
-    import argparse
-
     from wintage.png import RgbImage
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen, WaitResult
@@ -37,11 +38,20 @@ EXIT_USAGE = 2
 EXIT_TIMEOUT = 3
 EXIT_MACHINE = 4
 EXIT_FAILED = 5
+SHORTEST_WATCH = 0.5  # seconds: some 9 ticks of the BIOS timer
 
 
 def region(text: str) -> Region:
     """Parse ``x,y,width,height`` for argparse (its error names this function)."""
     return Region.parse(text)
+
+
+def watch_time(text: str) -> float:
+    """Parse the seconds `health` watches for; in a shorter time a sound timer may not tick."""
+    seconds = float(text)
+    if not math.isfinite(seconds) or seconds < SHORTEST_WATCH:
+        raise argparse.ArgumentTypeError(f"at least {SHORTEST_WATCH} seconds, not {text}")
+    return seconds
 
 
 def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> None:
@@ -95,7 +105,7 @@ def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> 
 def spec_from_args(args: argparse.Namespace) -> WaitSpec | None:
     """Build the wait the options ask for, or None when they ask for none."""
     said = (args.pattern, args.window, args.highlighted, args.image)
-    if all(each is None for each in said) and not args.change and args.stable <= 0:
+    if all(each is None for each in said) and not args.change and args.stable == 0:
         if args.fail_text is not None:
             raise UsageError(
                 "--fail-text goes with a wait: a text, --window, --highlighted, --image, "
@@ -121,22 +131,20 @@ def spec_from_args(args: argparse.Namespace) -> WaitSpec | None:
         raise UsageError(str(error)) from error
 
 
-def _save_shot(vm: Vm, out: Path | None, frame: RgbImage | None) -> None:
+def save_shot(vm: Vm, out: Path | None, frame: RgbImage | None) -> None:
+    """Save the frame, or the screen as it is now, if a file is asked for."""
     if out is None:
         return
     width, height = save_png(frame or vm.frame(), out)
     print(f"{out}: {width}x{height}")
 
 
-def _save_last_screen(vm: Vm, out: Path | None) -> None:
-    """After a stop or a hang: save the screen if QEMU still has one to give."""
-    if out is None:
-        return
+def save_failure(vm: Vm, out: Path | None, frame: RgbImage | None) -> None:
+    """Save the screen after a failure; if that fails too, only warn: the first failure counts."""
     try:
-        frame = vm.frame()
-    except (QmpError, OSError):
-        return  # QEMU has exited: there is no screen left
-    _save_shot(vm, out, frame)
+        save_shot(vm, out, frame)
+    except (QmpError, OSError, ValueError) as error:  # QEMU has exited, a dump is cut short
+        print(f"wintage: no picture in {out}: {error}", file=sys.stderr)
 
 
 def print_screen(screen: AnyScreen) -> None:
@@ -159,18 +167,18 @@ def run_wait(
 ) -> int:
     """Wait (if there is anything to wait for), print the outcome, save --shot."""
     if spec is None:
-        _save_shot(vm, args.shot, None)
+        save_shot(vm, args.shot, None)
         return 0
     try:
         result = vm.wait(spec, reference)
     except (WaitTimeoutError, FailureSeenError, UnwatchedError) as error:
-        _save_shot(vm, args.shot, error.frame)
+        save_failure(vm, args.shot, error.frame)
         raise
     except MachineStateError:
-        _save_last_screen(vm, args.shot)
+        save_failure(vm, args.shot, None)
         raise
     _report(spec, result)
-    _save_shot(vm, args.shot, result.frame)
+    save_shot(vm, args.shot, result.frame)
     return 0
 
 

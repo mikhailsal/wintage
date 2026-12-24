@@ -31,7 +31,7 @@ win98se-ru-key = "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
 ```
 
 Below, `hmp` means an HMP command sent through QMP (`Vm.qmp.hmp(...)`); TODOS.md has
-`wintage boot` and `wintage monitor` to replace it.
+`wintage monitor` to replace it.
 
 ## Steps
 1. `uv run wintage up win98se --boot-once d`, then at once
@@ -47,8 +47,10 @@ Below, `hmp` means an HMP command sent through QMP (`Vm.qmp.hmp(...)`); TODOS.md
    - "Подготовить свободное пространство на дисках (рекомендуется)": Enter.
    - "Включить поддержку больших дисков?": the highlighted default is **"Нет"**. Press Down,
      then Enter, for "Да" (FAT32). `wintage text` does not show the highlight; use `wintage shot`.
-   - "Сейчас компьютер будет перезагружен": first `hmp boot_set d` (the boot-once is spent),
-     then Enter. At the CD menu again choose 2 (same as step 1).
+   - "Сейчас компьютер будет перезагружен": first `wintage boot win98se d` (the boot-once is spent),
+     then Enter. At the CD menu again choose 2 (same as step 1). If the CD's menu does not come,
+     this was the first reset since `--boot-once`, and QEMU undid the order with it: give the same
+     `boot` command again, then `wintage key win98se ctrl-alt-delete`.
    - Setup formats the disk, then "Сейчас программа установки проведет общую проверку
      системы": Enter. ScanDisk runs, setup copies its files and switches to graphics.
 4. Graphical setup, 640x480. The vnc-controller (`vnc_screenshot`, `vnc_key_press`) works here;
@@ -62,7 +64,7 @@ Below, `hmp` means an HMP command sent through QMP (`Vm.qmp.hmp(...)`); TODOS.md
      the focus to the window menu). The first install used the name `1998`, to be renamed
      `WIN98SE` afterwards. Workgroup `WORKGROUP`.
    - "Ваше местоположение": "Россия" is preselected, Enter.
-   - "Начало копирования файлов": first `hmp boot_set c`, then Enter. Copying took about
+   - "Начало копирования файлов": first `wintage boot win98se c`, then Enter. Copying took about
      30 minutes on TCG.
 5. Setup reboots from the hard disk by itself: DOS loads code page 866 and `keyb ru`, then
    "Программа установки обновляет файлы конфигурации", then a blue screen with an hourglass

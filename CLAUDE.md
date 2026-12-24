@@ -94,6 +94,7 @@ uv run wintage key win98se down --highlighted "^Открыть"     # the chosen
 uv run wintage wait win98se --image ok.png  # or --change, or --stable 2: any screen
 uv run wintage key win98se ret --change --stable 1 --shot /tmp/s.png   # act, wait, look
 uv run wintage health win98se               # running, hung or stopped?
+uv run wintage boot win98se@prep d          # boot from the CD from the next reset on; c = the disk
 uv run wintage save win98se tag; uv run wintage load win98se tag
 uv run wintage down win98se
 ```
@@ -162,7 +163,8 @@ Waiting (`wait`, and `click`/`key`/`type` with the same options):
   (exact match; cut templates with `shot --region`, in the same video mode and colour depth),
   a text regex (any mode), `--window` and `--highlighted` (below), `--region` to look at one part
   of the picture (not text).
-  `--shot` saves the screen at the end, also on a timeout or a hang. Blinking cursors are
+  `--shot` saves the screen at the end, also on a timeout or a hang; if the file cannot be written
+  then, that is only a warning, and the exit code stays that of the failure. Blinking cursors are
   ignored.
 - `--window REGEX` is the title of the active window (Windows 95 and 98), `--highlighted REGEX` a
   highlighted line, each matched on its own. Both go with a text, and then all must hold at once.
