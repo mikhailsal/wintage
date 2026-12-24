@@ -135,6 +135,7 @@ def recording(vm: Vm, did: Fields) -> Iterator[Result]:
     except FileNotFoundError:
         run = None
     before = _look(vm)
+    lost = vm.qmp.silent  # then nothing can be done here: a draft must not repeat it
     alive = True
     try:
         yield result
@@ -157,7 +158,7 @@ def recording(vm: Vm, did: Fields) -> Iterator[Result]:
         after = _look(vm, result.frame, result.screen) if alive else None
         if run is not None:
             try:
-                if _still_there(vm.paths, run):
+                if not lost and _still_there(vm.paths, run):
                     _write(vm.paths, did, result, (before, after))
             finally:
                 os.close(run)

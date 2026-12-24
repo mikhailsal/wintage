@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -13,7 +14,7 @@ from wintage.image import Region
 from wintage.journal import Entry, Shown, picture, read_journal, recording, step_fields
 from wintage.png import RgbImage
 from wintage.qemu import MachinePaths
-from wintage.qmp import QmpClosedError
+from wintage.qmp import QmpClient, QmpClosedError
 from wintage.screentext import ScreenText, TextLine
 from wintage.textscreen import TextScreen, VideoState
 from wintage.typist import NotTypedError
@@ -21,10 +22,7 @@ from wintage.vm import Vm
 from wintage.waiting import FailureSeenError, MachineStateError, WaitSpec, WaitTimeoutError
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from wintage.machine import Machine
-    from wintage.qmp import QmpClient
 
 DOT, SPOT = RgbImage(1, 1, b"\1\2\3"), RgbImage(1, 1, b"\4\5\6")
 TEXT_MODE = RgbImage(640, 400, bytes(640 * 400 * 3))
@@ -37,6 +35,7 @@ class Screens:
     paths: MachinePaths
     frames: list[RgbImage | Exception] = field(default_factory=lambda: [DOT, SPOT])
     words: str = ""
+    qmp: QmpClient = field(default_factory=lambda: QmpClient(Path("none")))
 
     def frame(self) -> RgbImage:
         frame = self.frames.pop(0)
@@ -239,6 +238,7 @@ def test_a_run_deleted_meanwhile_does_not_come_back(paths: MachinePaths, deleted
         """QEMU that is gone; at one of the questions its run is deleted too."""
 
         asked = 0
+        silent = False
 
         def execute(self, *_command: object) -> None:
             self.asked += 1
@@ -302,3 +302,12 @@ def test_a_run_deleted_during_a_screendump_is_a_machine_that_stopped(paths: Mach
     vm = Vm(cast("Machine", None), paths, cast("QmpClient", Deleted()))
     with pytest.raises(QmpClosedError, match="is deleted"):
         vm.frame()
+
+
+def test_an_input_that_could_not_be_sent_is_not_written_down(paths: MachinePaths) -> None:
+    """QEMU went silent on the look before it. A draft with it would press the key twice."""
+    record(Screens(paths))
+    screens = Screens(paths)
+    screens.qmp.silent = True
+    record(screens, TimeoutError("this one was not sent"))
+    assert len(read_journal(paths)) == 1

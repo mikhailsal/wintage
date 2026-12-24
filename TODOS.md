@@ -244,22 +244,10 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 **Why:** They are noise in every answer to an agent, and a search for one such letter could match them.
 
-**Context:** Seen on 2026-12-22 at 800x600 with `win98se@…` from the ready point `browser`: `681,562,112,12` and `375,107,280,8`. A run of one letter with the same step and no other letter in the line is hardly ever a word. `draft.py` already leaves such lines out of its suggestions; the place for the rule is `reading.py`.
+**Context:** Seen on 2026-12-22 at 800x600 with `win98se@…` from the ready point `browser`: `681,562,112,12` and `375,107,280,8`. Not there on 2026-12-24 in the same two places, with the ready points at 24 bits a pixel: probably the dots by which Windows mixes colours it does not have. So first see it again, in 16 bits or 256 colours. "aaaaaaaa", "www" and "шшшшшш" typed by a person are read rightly and must stay. `draft.py` already leaves such lines out of its suggestions; the place for the rule is `reading.py`.
 
 **Effort:** S
-**Priority:** P3
-**Depends on:** None
-
-### Keys sent after QEMU went silent
-
-**What:** When the journal's look at the screen times out, end the step instead of going on over the same connection.
-
-**Why:** `_look` in `src/wintage/journal.py` swallows the QMP timeout (30 s). The next command is still sent, but its answer cannot be read: the key reaches the guest and the command reports an error, so whoever repeats it presses the key twice.
-
-**Context:** Reproduced with a QMP server that never answers `screendump`: it got the `input-send-event`, and `press` raised "cannot read from timed out object". `QmpClient.unanswered` already knows about it. Found by the Codex review of the `recipes` branch.
-
-**Effort:** S
-**Priority:** P3
+**Priority:** P4
 **Depends on:** None
 
 ### Parameters that change the pattern around them
@@ -381,6 +369,10 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### Keys sent after QEMU went silent
+
+**Completed:** 2026-12-24. After a command that QEMU did not answer in time the connection (`qmp.py`) refuses each other one, so no key is pressed by a command that reports an error. All of the guest's memory is read in parts of 16 MB: a busy disk no longer passes for a machine that hangs.
 
 ### The text of a page in a draft
 

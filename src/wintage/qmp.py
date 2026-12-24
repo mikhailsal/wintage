@@ -39,9 +39,11 @@ class QmpClient:
         self._reader: io.BufferedReader | None = None
         self.events: list[JsonObject] = []
         self.unanswered = False  # a command was sent, and its answer has not been read
+        self.silent = False  # one was not answered in time: nothing more is sent here
 
     def connect(self) -> None:
         """Connect, read the greeting and enter command mode."""
+        self.close()  # one that went silent must not be used again if this fails
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.settimeout(self._timeout)
         try:
@@ -65,14 +67,24 @@ class QmpClient:
         self.execute("qmp_capabilities")
 
     def execute(self, command: str, arguments: Mapping[str, object] | None = None) -> object:
-        """Run one command and return its ``return`` value."""
+        """Run one command and return its ``return`` value.
+
+        After a command that was not answered in time each other one is refused, not sent: QEMU
+        would do it, a key would be pressed, but nobody could tell.
+        """
+        if self.silent:
+            raise TimeoutError("an earlier command was not answered; this one was not sent")
         request: JsonObject = {"execute": command}
         if arguments:
             request["arguments"] = dict(arguments)
         self.unanswered = True
         self._send(request)
         while True:
-            message = self._read_message()
+            try:
+                message = self._read_message()
+            except TimeoutError:
+                self.silent = True
+                raise
             if "event" in message:
                 self.events.append(message)
                 continue
@@ -98,6 +110,7 @@ class QmpClient:
         if self._sock is not None:
             self._sock.close()
             self._sock = None
+        self.silent = False
 
     def __enter__(self) -> Self:
         """Connect on entering the ``with`` block."""

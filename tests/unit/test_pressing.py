@@ -410,8 +410,9 @@ def test_the_mouse_moves_both_ways_at_once(vm: Vm, monkeypatch: pytest.MonkeyPat
 
 
 def test_all_of_the_memory_is_searched(vm: Vm, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(Vm, "read_memory", lambda _vm, address, size: b"%d %d" % (address, size))
-    assert vm.whole_memory() == b"0 16777216"
+    monkeypatch.setattr("wintage.vm.MEMORY_PART", 7 << 20)  # of the 16 MB of the machine
+    monkeypatch.setattr(Vm, "read_memory", lambda _vm, address, size: b"%d %d," % (address, size))
+    assert vm.whole_memory() == b"0 7340032,7340032 7340032,14680064 2097152,"
 
 
 def test_a_click_presses_where_the_pointer_was_brought(
