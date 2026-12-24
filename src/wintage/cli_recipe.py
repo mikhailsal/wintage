@@ -2,22 +2,21 @@
 
 from __future__ import annotations
 
+import sys
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from wintage.cli_wait import EXIT_FAILED
+from wintage.cli_wait import EXIT_FAILED, save_failure, save_shot
 from wintage.journal import recording
 from wintage.playing import play, words_on_screen
 from wintage.recipe import ParameterError, find_recipe
 from wintage.targets import UsageError, draft_of, resolve, running
-from wintage.vm import save_png
 
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Sequence
 
-    from wintage.playing import Played
     from wintage.vm import Vm
     from wintage.workspace import Workspace
 
@@ -49,19 +48,20 @@ def cmd_play(workspace: Workspace, args: argparse.Namespace) -> int:
             played = play(vm, recipe, values, tell=partial(print, flush=True))
             result.take(played.outcome, played.end)
         if played.ok:
-            _save(vm, played, args.shot)
+            save_shot(vm, args.shot, played.outcome.frame)
             return 0
         if played.outcome.frame is not None:  # else the machine is gone
-            _save(vm, played, args.shot or vm.failure_picture(recipe.name))
+            save_failure(vm, args.shot or _usual_place(vm, recipe.name), played.outcome.frame)
         print(f"screen:\n{words_on_screen(vm, played.outcome)}")
         return EXIT_FAILED
 
 
-def _save(vm: Vm, played: Played, out: Path | None) -> None:
-    if out is None:
-        return
-    width, height = save_png(played.outcome.frame or vm.frame(), out)
-    print(f"{out}: {width}x{height}")
+def _usual_place(vm: Vm, recipe: str) -> Path | None:
+    try:
+        return vm.failure_picture(recipe)
+    except OSError as error:  # the recipe's own failure counts, not this one
+        print(f"wintage: no picture: {error}", file=sys.stderr)
+        return None
 
 
 def cmd_draft(workspace: Workspace, args: argparse.Namespace) -> int:

@@ -104,7 +104,7 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 **Effort:** M
 **Priority:** P4
-**Depends on:** The first click of a run is slow
+**Depends on:** None
 
 ### Windows restarted without the computer may hang
 
@@ -152,18 +152,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 **Effort:** XS
 **Priority:** P4
-**Depends on:** None
-
-### Boot device of a running machine
-
-**What:** `wintage boot <machine> d|c`: the device for the next guest reboot.
-
-**Why:** Windows 98 setup partitions the disk, then reboots and must boot from the CD again; `--boot-once d` is spent by then. During the first install this was done with the HMP command `boot_set d`, then `boot_set c` before the file copy.
-
-**Context:** `Vm.qmp.hmp("boot_set d")` works on QEMU 6.2 (`pc` machine). The CD's own menu waits about 10 s and then boots from the hard disk.
-
-**Effort:** S
-**Priority:** P2
 **Depends on:** None
 
 ### Monitor commands for debugging
@@ -224,18 +212,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
-### Refuse nonsense durations in `wait` and `health`
-
-**What:** Exit 2 for a `--hang-after` that is NaN, infinite or negative (and the same check for `WaitSpec.interval`), and for `health --seconds` below about half a second. `--timeout` and `--stable` are checked already, except that a negative `--stable` with no other wait counts as none (`spec_from_args`): `key m ret --stable -1` presses and does not wait.
-
-**Why:** `--hang-after nan` turns the hang watch off without a word. `health --seconds 0` takes both probes inside one BIOS timer tick (about 55 ms), sees the timer standing still and says `hung` with exit 4 on a healthy machine.
-
-**Context:** Found by the independent review of PR #2 (972e09d). Validate in `WaitSpec.__post_init__`, next to the check of `timeout`, and give `health` a minimum watch time or an argparse type that refuses short ones. `test_health_exit_code_follows_the_verdict` passes `seconds=0` with fake probes 2 s apart; make it honest. The MCP tools refuse such numbers already (`minimum` and `MAX_NUMBER` in `mcp_server.py`).
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
 ### `wintage find` with a pattern that never ends
 
 **What:** Search the lines in `ScreenText.find` through `matching.py`, as `contains` does.
@@ -282,18 +258,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 **Effort:** S
 **Priority:** P4
-**Depends on:** None
-
-### A failed `--shot` hides the exit code
-
-**What:** When `--shot` cannot write its file after a timeout, a hang or a `--fail-text`, print a warning and keep exit 3, 4 or 5.
-
-**Why:** Today the `OSError` from writing the picture replaces the wait's own error, so a timeout, a hang or a failure text exits 1, the message about the screen is lost, and the journal of a run gets the file error without the last screen. A failed recipe does the same: `play` exits 1, not 5, and `Vm.play` raises `OSError`, not `RecipeFailedError`.
-
-**Context:** `run_wait` and `_save_last_screen` in `cli_wait.py`, `_save` in `cli_recipe.py`, `Vm.play` in `vm.py`. Noted in the pre-landing review of PR #2 and by the Codex review of the `recipes` branch.
-
-**Effort:** S
-**Priority:** P3
 **Depends on:** None
 
 ### Hang watch: deliberate pauses of the timer, other run states
@@ -499,6 +463,18 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Why:** It looked like a palette of 256 colours and made one doubt the colours of everything else.
 
 **Completed:** 2026-12-24, by True Color: after a cold start the icons are dark in 16 bits and right in 24. Each pixel in 16 bits was the right colour AND the grey of the taskbar. Whether the driver, QEMU's Cirrus or Windows does it in 16 bits is not known.
+
+### Boot device of a running machine
+
+**Completed:** 2026-12-24. `wintage boot <machine> d|c` and `Vm.set_boot_order`: the drives from the next reset on, checked in the CMOS of a real QEMU. Found on the way: the first reset after `up --boot-once` brings the definition's order back, even when another was set in between. The command says so, and the install notes tell what to do.
+
+### Refuse nonsense durations in `wait` and `health`
+
+**Completed:** 2026-12-24. `WaitSpec` checks `hang_after` and `interval` as well, a negative or NaN `--stable` with no other wait is refused, and `health --seconds` takes 0.5 s or more. All exit 2.
+
+### A failed `--shot` hides the exit code
+
+**Completed:** 2026-12-24. After a failure, a picture that cannot be written is a warning on stderr; the exit code and the message stay those of the failure. The same for `play`; `Vm.play` says it in the message of its `RecipeFailedError`.
 
 ### Keys that Windows loses
 

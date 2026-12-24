@@ -58,6 +58,7 @@ DOUBLE_PAUSE_S = 0.08  # Windows takes two clicks within 0.5 s as a double one
 SAVE_MEMORY_TIMEOUT = 120.0
 WRITER_TIMEOUT = 10.0  # s for the last piece of the memory to reach the disk
 _STATE_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")  # it goes into a command line
+_BOOT_ORDER = re.compile(r"(?!.*(.).*\1)[acdn]{1,3}")
 _HMP_ERROR = re.compile(r"^(Error|error):|Could not|does not", re.MULTILINE)
 
 
@@ -329,9 +330,12 @@ class Vm:
             return played.outcome
         frame, picture = played.outcome.frame, ""
         if frame is not None:
-            file = self.failure_picture(loaded.name)
-            save_png(frame, file)
-            picture = f"\npicture: {file}"
+            try:
+                file = self.failure_picture(loaded.name)
+                save_png(frame, file)
+                picture = f"\npicture: {file}"
+            except OSError as error:  # the recipe's own failure counts, not this one
+                picture = f"\nno picture: {error}"
         words = words_on_screen(self, played.outcome)
         raise RecipeFailedError(f"{played.end}{picture}\nscreen:\n{words}", played.outcome)
 
@@ -345,6 +349,17 @@ class Vm:
         answer = self.qmp.hmp(command_line).strip()
         if answer and _HMP_ERROR.search(answer):
             raise QmpError(f"{command_line}: {answer}")
+
+    def set_boot_order(self, drives: str) -> None:
+        """Boot from these drives (``d``: the CD, ``c``: the disk) from the next reset on.
+
+        It holds until it is set again or the machine is started anew. One case is lost: while
+        the ``once`` drive of a start waits for its first reset, that reset brings the order of
+        the machine's definition back, whatever is set before it.
+        """
+        answer = self.qmp.hmp(f"boot_set {boot_order(drives)}").strip()
+        if "now set to" not in answer:
+            raise QmpError(f"boot_set {drives}: {answer or 'no answer'}")
 
     def save_state(self, tag: str) -> None:
         """Save the whole machine (memory and disk) inside its qcow2 disk under a name."""
@@ -418,6 +433,13 @@ def reader_of(machine: Machine, paths: MachinePaths) -> Reader:
 def _reader_for(folder: Path, codepage: str, _stamp: int) -> Reader:
     """Keep the readers: one takes a second to make. The stamp tells new fonts from old ones."""
     return Reader(load_fonts(folder, codepage))
+
+
+def boot_order(drives: str) -> str:
+    """Check an order of drives (argparse names this function in its error)."""
+    if not _BOOT_ORDER.fullmatch(drives):
+        raise ValueError(f"bad boot order {drives!r}: one to three of a, c, d, n, each once")
+    return drives
 
 
 def _checked_tag(tag: str) -> str:

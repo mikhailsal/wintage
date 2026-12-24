@@ -14,6 +14,7 @@ wintage wait win98se "Setup" --timeout 100                 # any screen
 wintage wait win98se --image ok-button.png                 # any screen
 wintage wait win98se --stable 3                            # nothing moves for 3 s
 wintage health win98se               # running? hung? (BIOS timer, CPU mode, screen)
+wintage boot win98se d               # the next reboots start from the CD; "c": from the disk
 wintage save win98se installed       # whole machine state, inside its disk
 wintage load win98se installed
 wintage down win98se
@@ -50,6 +51,7 @@ from wintage.cli_wait import (
     region,
     run_wait,
     spec_from_args,
+    watch_time,
 )
 from wintage.clicking import Click
 from wintage.journal import recording, step_fields
@@ -66,6 +68,7 @@ from wintage.targets import (
     running,
     take_down,
 )
+from wintage.vm import boot_order
 from wintage.waiting import FailureSeenError, MachineStateError, WaitTimeoutError
 from wintage.workspace import Workspace, default_root
 
@@ -204,6 +207,18 @@ def cmd_health(workspace: Workspace, args: argparse.Namespace) -> int:
     return _with_vm(workspace, args.machine, lambda vm: health(vm, args.seconds))
 
 
+def cmd_boot(workspace: Workspace, args: argparse.Namespace) -> int:
+    """Choose the drives that the running machine boots from after its next reset."""
+
+    def choose(vm: Vm) -> int:
+        vm.set_boot_order(args.drives)
+        print(f"boots from {args.drives} after the next reset")
+        print("(after `up --boot-once` only once the machine has been reset: that reset undoes it)")
+        return 0
+
+    return _with_vm(workspace, args.machine, choose)
+
+
 def cmd_save(workspace: Workspace, args: argparse.Namespace) -> int:
     """Save the machine's whole state under a name."""
 
@@ -262,8 +277,14 @@ def build_parser() -> argparse.ArgumentParser:
     find.add_argument("pattern", help="regular expression")
     check = sub.add_parser("health", help="running, hung or stopped?")
     check.add_argument("machine")
-    check.add_argument("--seconds", type=float, default=2.0, help="how long to watch")
+    check.add_argument("--seconds", type=watch_time, default=2.0, help="how long to watch")
     check.set_defaults(handler=cmd_health)
+    boot = sub.add_parser("boot", help="the drives to boot from after the next reset")
+    boot.add_argument("machine")
+    boot.add_argument(
+        "drives", type=boot_order, help="in this order: a floppy, c disk, d CD, n network"
+    )
+    boot.set_defaults(handler=cmd_boot)
     _add_input_commands(sub)
     add_recipe_commands(sub)
     ready = sub.add_parser("ready", help="freeze a throwaway run: others start from it")

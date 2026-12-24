@@ -115,6 +115,29 @@ def test_a_recipe_is_played_from_the_command_line(
     assert "RECIPE FAILED: go, step 1 of 1 (type 'bad'): TIMEOUT: Done" in out
     assert "no text: a graphics mode" in out
     assert decode_png(vm.failure_picture("go").read_bytes()) == FRAME
+    unwritable = str(tmp_path / "no-such-folder" / "end.png")
+    assert command(workspace, "play", "m@r", "go", "x=bad", "--shot", unwritable) == EXIT_FAILED
+    told = capsys.readouterr()
+    assert "no text: a graphics mode" in told.out
+    assert f"no picture in {unwritable}" in told.err
+
+
+def test_a_full_disk_does_not_hide_that_the_recipe_failed(
+    workspace: Workspace,
+    vm: FakeVm,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def full(*_args: object) -> Path:
+        raise OSError("no space left")
+
+    monkeypatch.setattr(vm, "failure_picture", full)
+    monkeypatch.setattr(vm, "read_screen", full)
+    assert command(workspace, "play", "m@r", "go", "x=bad") == EXIT_FAILED
+    told = capsys.readouterr()
+    assert "RECIPE FAILED: go" in told.out
+    assert "(no text: no space left)" in told.out
+    assert "no picture: no space left" in told.err
 
 
 @pytest.mark.parametrize(

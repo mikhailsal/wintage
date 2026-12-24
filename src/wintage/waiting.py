@@ -157,6 +157,11 @@ class WaitSpec:
                 "wait for an image, for a change or for what the screen says (text, window, "
                 "highlighted), not several of these"
             )
+        for name in ("stable", "timeout", "hang_after"):
+            if not math.isfinite(seconds := getattr(self, name)) or seconds < 0:
+                raise ValueError(f"{name} must be 0 or more seconds, not {seconds}")
+        if not math.isfinite(self.interval) or self.interval <= 0:
+            raise ValueError(f"interval must be more than 0 seconds, not {self.interval}")
         if not self.has_condition and self.stable <= 0:
             raise ValueError(
                 "nothing to wait for: give text, window, highlighted, an image, change or stable"
@@ -165,9 +170,6 @@ class WaitSpec:
             raise ValueError(
                 "a region looks at pictures; text, window and highlighted take the whole screen"
             )
-        for name, seconds in (("stable", self.stable), ("timeout", self.timeout)):
-            if not math.isfinite(seconds) or seconds < 0:
-                raise ValueError(f"{name} must be 0 or more seconds, not {seconds}")
         for pattern in self.patterns:
             if pattern == "":
                 raise ValueError("an empty text is on every screen")

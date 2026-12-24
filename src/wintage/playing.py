@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from wintage.acting import Outcome, perform
 from wintage.fontfiles import FontsMissingError
+from wintage.qmp import QmpError
 from wintage.typist import NotTypedError, check_machine
 from wintage.waiting import MachineStateError, telling_loss
 
@@ -87,5 +88,5 @@ def words_on_screen(vm: Vm, outcome: Outcome) -> str:
         with telling_loss():
             screen = outcome.screen or vm.read_screen(outcome.frame)
             return screen.text() or "(no text on the screen)"
-    except (FontsMissingError, MachineStateError) as error:
+    except (FontsMissingError, MachineStateError, QmpError, OSError) as error:
         return f"(no text: {error})"

@@ -46,7 +46,8 @@ their own tests.
   pid file, LPT1 file.
 - The `wintage` command: `machines`, `up`, `down`, `status`, `text` (the text on the
   screen), `find` (where a text is, to click on it), `shot` (PNG, whole or a region), `key`, `type`,
-  `click`, `wait`, `health`, `save`/`load` (the whole machine state).
+  `click`, `wait`, `health`, `boot` (the drives to boot from after the next reset), `save`/`load`
+  (the whole machine state).
 - Text in every mode. A text screen comes from video memory. A Windows 9x desktop is read by the
   bitmap fonts that `wintage fonts win98se` copies once from the machine's own disk into `var/`
   (never into git): every line with its place, menus, bold titles and disabled buttons too, in

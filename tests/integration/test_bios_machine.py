@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import shutil
 import struct
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -105,3 +106,53 @@ def test_a_paused_machine_fails_the_wait_at_once(vm: Vm) -> None:
     vm.qmp.execute("stop")
     with pytest.raises(MachineStateError, match="paused"):
         vm.wait(WaitSpec(stable=1, timeout=30))
+
+
+def boot_drive(vm: Vm) -> int:
+    """Read the first drive to boot from out of the CMOS: 2 disk, 3 CD, 4 network."""
+    vm.qmp.hmp("o /b 0x70 0x3d")
+    return int(vm.qmp.hmp("i /b 0x71").split("=")[1], 16) & 0xF
+
+
+def reset(vm: Vm) -> None:
+    """Reset the machine; the BIOS opens the interrupts again that are masked here before."""
+    vm.qmp.hmp("o /b 0x21 0xff")
+    vm.qmp.execute("system_reset")
+    deadline = time.monotonic() + 30
+    while vm.qmp.hmp("i /b 0x21").split("=")[1].strip() == "0xff":
+        assert time.monotonic() < deadline, "the BIOS did not start again"
+        time.sleep(0.05)
+    vm.wait_for_text(r"Press ESC for boot menu", timeout=60)
+
+
+def test_the_boot_order_holds_over_resets(vm: Vm) -> None:
+    vm.wait_for_text(r"Press ESC for boot menu", timeout=60)
+    assert boot_drive(vm) == 2
+    vm.set_boot_order("d")
+    for _ in range(2):
+        reset(vm)
+        assert boot_drive(vm) == 3
+    vm.set_boot_order("c")
+    reset(vm)
+    assert boot_drive(vm) == 2
+
+
+def test_the_first_reset_after_boot_once_undoes_the_order(tmp_path: Path) -> None:
+    """QEMU does so; the command and the manual say it, and this tells when it changes."""
+    if shutil.which("qemu-system-i386") is None:
+        pytest.skip("qemu-system-i386 is not installed")
+    machine = load_machine(REPO_MACHINES, "bios-only")
+    paths = machine_paths(tmp_path / "var", machine.name)
+    start(machine, paths, boot_once="d")
+    try:
+        with connect(machine, paths) as vm:
+            vm.wait_for_text(r"Press ESC for boot menu", timeout=60)
+            assert boot_drive(vm) == 3
+            vm.set_boot_order("n")
+            reset(vm)
+            assert boot_drive(vm) == 2
+            vm.set_boot_order("n")
+            reset(vm)
+            assert boot_drive(vm) == 4
+    finally:
+        stop(paths)
