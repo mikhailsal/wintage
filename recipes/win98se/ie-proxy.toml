@@ -1,0 +1,43 @@
+# The proxy is a program on this computer: `wintage proxy`, or the fixture `wintage_proxy` of a test.
+# The guest reaches it at 10.0.2.2. Play the recipe with an Internet Explorer in front that has no proxy
+# yet, as in the ready point `browser`: where one is set, the space below would switch it off.
+# The setting holds for the browser windows that are open, too.
+about = "Have Internet Explorer go through the proxy at 10.0.2.2:<port> (see `wintage proxy`); ends at the browser"
+params = ["port"]
+
+[[step]]
+keys = ["ctrl-esc"]
+until_text = "Выполнить"
+
+[[step]]
+keys = ["up", "up", "up", "ret"]
+until_text = "Открыть:"
+
+[[step]]  # the third tab, counted from 0: "Подключение"
+type = "control inetcpl.cpl,,3\n"
+until_window = "^Свойства: Интернет$"
+until_text = "Настройка сети"
+
+[[step]]
+click = "^Настройка сети"
+until_window = "^Настройка локальной сети$"
+until_text = "Использовать прокси-сервер"
+stable = 1
+
+[[step]]  # past the two boxes of the automatic setup; the space ticks "use a proxy"
+keys = ["tab", "tab", "spc", "tab"]
+stable = 1
+
+[[step]]
+type = "10.0.2.2\t{port}"
+until_text = "(?m)^{port}$"
+
+[[step]]
+keys = ["ret"]
+until_window = "^Свойства: Интернет$"
+stable = 1
+
+[[step]]
+click = "^OK$"
+until_window = " - Microsoft Internet Explorer$"
+stable = 1

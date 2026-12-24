@@ -27,6 +27,8 @@ wintage down win98se@try2            # stop the run and delete what it wrote
 wintage play win98se@try2 open-page.toml url=http://10.0.2.2:8000/ title=Home
 wintage draft win98se@try2           # a recipe made of what was done with the run by hand
 
+wintage proxy --host site.ru=127.0.0.1:8000    # a web proxy for the browser in the guest
+
 wintage mcp                          # the same for AI agents: an MCP server on stdio
 """
 
@@ -39,6 +41,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.acting import Step, give_input
+from wintage.cli_proxy import add_proxy_command
 from wintage.cli_recipe import add_recipe_commands
 from wintage.cli_text import checked_pattern, cmd_fonts, print_front, print_places, print_text
 from wintage.cli_wait import (
@@ -287,6 +290,7 @@ def build_parser() -> argparse.ArgumentParser:
     boot.set_defaults(handler=cmd_boot)
     _add_input_commands(sub)
     add_recipe_commands(sub)
+    add_proxy_command(sub)
     ready = sub.add_parser("ready", help="freeze a throwaway run: others start from it")
     ready.add_argument("machine", metavar="name@run")
     ready.add_argument("tag")

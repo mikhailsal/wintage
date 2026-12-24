@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
     from wintage.pytest_plugin import StartRun
     from wintage.vm import Vm
+    from wintage.webproxy import WebProxy
 
 pytest_plugins = ["wintage.pytest_plugin"]
 pytestmark = pytest.mark.integration
@@ -109,6 +110,8 @@ def site(tmp_path: Path) -> Iterator[str]:
     """Pages on this computer, one of them slow; the address a guest sees them at."""
     for name, title in (("one", "First (1+1)?"), ("two", "Second page"), ("slow", "page")):
         (tmp_path / f"{name}.html").write_text(f"<title>{title}</title>{name}", encoding="ascii")
+    broken = "<html><head><title>Broken</title></head>\n<body><script>\nnothere.foo();\n</script>"
+    (tmp_path / "broken.html").write_text(broken, encoding="ascii")
     page = "<title>Ink</title><body bgcolor=#{:02x}{:02x}{:02x}>".format(*INK)
     (tmp_path / "ink.html").write_text(page, encoding="ascii")
     handler = functools.partial(_Quiet, directory=str(tmp_path))
@@ -134,6 +137,18 @@ def test_a_page_has_the_colours_of_its_css(browser: Vm, site: str) -> None:
     frame = browser.frame()
     at = 3 * (frame.width * (frame.height * 3 // 4) + frame.width // 4)  # the pointer is not there
     assert tuple(frame.pixels[at : at + 3]) == INK, "the point `browser` is not in True Color"
+
+
+def test_a_proxy_gives_a_site_its_name_and_tells_script_errors(
+    browser: Vm, wintage_proxy: WebProxy, site: str
+) -> None:
+    wintage_proxy.hosts["old.test"] = site.replace("http://10.0.2.2", "127.0.0.1")
+    browser.play("ie-proxy", port=str(wintage_proxy.port))
+    browser.play("ie-open", url="http://old.test/broken.html", title="Broken")
+    error = wintage_proxy.wait_for_error()
+    assert (error.page, error.file, error.line) == (*["http://old.test/broken.html"] * 2, 3)
+    assert "nothere" in error.message
+    assert [each.status for each in wintage_proxy.requests("/broken.html")] == [200]
 
 
 def test_internet_explorer_opens_pages(browser: Vm, site: str) -> None:

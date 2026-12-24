@@ -8,6 +8,8 @@ Turn it on in the consumer's top ``conftest.py``: ``pytest_plugins = ["wintage.p
 
         vm.play("tests/recipes/open-page.toml", url="http://10.0.2.2:8000/", title="Home")
 
+The fixture ``wintage_proxy`` is a web proxy for the browser in the guest (docs/web-proxy.md).
+
 Every machine a test starts is stopped and deleted when the test ends. Machines come from the
 wintage checkout (``$WINTAGE_ROOT``, or where the package is installed from); override the
 ``wintage_workspace`` fixture to use another one.
@@ -23,6 +25,7 @@ import pytest
 
 from wintage.throwaway import RunOptions, throwaway
 from wintage.vm import Vm
+from wintage.webproxy import WebProxy
 from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
@@ -54,3 +57,13 @@ def wintage_run(wintage_workspace: Workspace, tmp_path: Path) -> Iterator[StartR
             return vm
 
         yield start
+
+
+@pytest.fixture
+def wintage_proxy() -> Iterator[WebProxy]:
+    """Return a running proxy for the guest's browser: set its ``hosts``, read ``log``, ``errors``.
+
+    The browser has to be told its ``address``: the recipe ``ie-proxy`` does that.
+    """
+    with WebProxy() as proxy:
+        yield proxy
