@@ -132,11 +132,11 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 ### Rare misses when reading text off a graphics screen
 
-**What:** Known gaps: a one-stroke word before a space ("I" in "I DO", a leading "- ") is left out of the line; stale text is read when Windows itself runs at 640x400; a scoped `(?i:...)` does not count lookalikes of the other case (`(?i)` at the start does); a pattern that spans lines of several fonts takes the lookalikes of every font on the screen, even of a line it does not touch, and a match over several fonts can hide a shorter one inside it (`EX[^l]T\nOK|OK`); two fonts that explain the same pixels are joined, so their lookalikes chain (one says A or C, the other A or B: B then matches C); a word whose last dot lines up with "..." can be taken for a dotted frame (seen with the tests' font, and with MS Serif 13 for a word that ends in "k"; MS Sans Serif and System are fine).
+**What:** Known gaps: stale text is read when Windows itself runs at 640x400; a scoped `(?i:...)` does not count lookalikes of the other case (`(?i)` at the start does); a pattern that spans lines of several fonts takes the lookalikes of every font on the screen, even of a line it does not touch, and a match over several fonts can hide a shorter one inside it (`EX[^l]T\nOK|OK`); two fonts that explain the same pixels are joined, so their lookalikes chain (one says A or C, the other A or B: B then matches C); a word whose last dot lines up with "..." can be taken for a dotted frame (seen with the tests' font, and with MS Serif 13 for a word that ends in "k"; MS Sans Serif and System are fine); in the largest MS Sans Serif (37 pixels) an "l" that begins a text after "I " is taken for the wider "I", and the "I " before it is not found ("I like").
 
 **Why:** Each can make `find` or `wait` miss a text, or a `wait` see one that is not there.
 
-**Context:** Found by the reviews of PR #4; the owner decided on 2026-12-22 to ship with them. Lookalikes: `ScreenText.contains`, `Reader._twins_in` and `_without_shadows`; the real fix is to keep, for every letter read, what its own picture may be, and to match against that. The machine's real fonts have hardly any chains outside tiny sizes. The stroke: `_with_weak` in `reading.py` stops at a space, since a line of the picture beside a label would otherwise read as "I". 640x400 is also a true size of an 80x25 text mode with 8-dot letters (`VideoState.draws`), and QMP does not say which mode is on; comparing blank cells of the text buffer with the picture would. Also noted there: `_best` keeps a copy of the rest of the line at every letter (26 MB for 1200 letters in a row, more than fit on a screen), and `fonts.py` reads 16 of the 32 bits of the NE header's offset.
+**Context:** Found by the reviews of PR #4; the owner decided on 2026-12-22 to ship with them. Lookalikes: `ScreenText.contains`, `Reader._twins_in` and `_without_shadows`; the real fix is to keep, for every letter read, what its own picture may be, and to match against that. The machine's real fonts have hardly any chains outside tiny sizes. 640x400 is also a true size of an 80x25 text mode with 8-dot letters (`VideoState.draws`), and QMP does not say which mode is on; comparing blank cells of the text buffer with the picture would. Also noted there: `_best` keeps a copy of the rest of the line at every letter (26 MB for 1200 letters in a row, more than fit on a screen), and `fonts.py` reads 16 of the 32 bits of the NE header's offset.
 
 **Effort:** S
 **Priority:** P3
@@ -254,6 +254,17 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 ## Backends
 
+### Try LEMU in place of QEMU
+
+**What:** Run the integration tests and a copy of Windows 98 on LEMU (https://github.com/tenox7/lemu), a fork of QEMU for old machines.
+
+**Why:** It takes fixes written with AI, and has code for the APIC hang. QEMU takes them only within limits.
+
+**Context:** The repository dates from October 2026, has no releases (build it from source), and its list of guests on 2026-12-24 had Windows NT but no Windows 95 or 98. It is based on QEMU 11.2, so QMP should fit. `binary` of a machine definition chooses the emulator. Ready points of another version must be made anew, and it needs a machine definition of its own beside `win98se`. Its MCP server reads text modes only and does not replace ours. The download needs the owner's permission.
+
+**Effort:** M
+**Priority:** P3
+
 ### VMware backend
 
 **What:** The same commands for VMware machines: screen and keys through VNC, text through the LPT file.
@@ -268,8 +279,11 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 ## Completed
 
+### A first word of one stroke
+**Completed:** 2026-12-24. "I" in "I accept", or a leading "- ", was left out of the line. It is read now if it stands exactly a space before the text, in its colour, with nothing right before it but the background or a frame (`strokes.py`). 62 screens of Windows 98 kept from earlier work read as before.
+
 ### Local APIC LINT0 after a Windows 98 reboot
-**Completed:** 2026-12-24. Windows 98 turns the APIC off while it starts, and QEMU does not put it back into CPUID at a reset, so SeaBIOS leaves the line of the timer masked. Seen in a trace of a scratch copy with an APIC, which then hung at 8505:9DFB as before, and with a boot sector of our own. `-apic` stays; `docs/win98se-install.md` tells why. Not reported to QEMU: the owner decides.
+**Completed:** 2026-12-24. Windows 98 turns the APIC off while it starts, and QEMU does not put it back into CPUID at a reset, so SeaBIOS leaves the line of the timer masked. Seen in a trace of a scratch copy with an APIC, which then hung at 8505:9DFB as before, and with a boot sector of our own. `-apic` stays; `docs/win98se-install.md` tells why. QEMU was not told: by its rules (`docs/devel/llm-usage.rst`) a person writes and files the report, says that AI helped, and reproduces it on the latest release. LEMU, a fork for old machines, has code for it in `apic_reset_common`.
 
 ### A label that grows while the pointer is on its way
 **Completed:** 2026-12-24. Before the button goes down, the pixels right after the text are compared too, and if they have changed, the line is read again: it must still say the same. Left as it is: when QEMU answers on neither connection, a button may stay down, and the message says only that the drag was called off (`_release` in `holding.py`); the next command then tells that the machine is hung.

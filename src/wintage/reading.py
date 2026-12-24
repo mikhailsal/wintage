@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from wintage.image import Region
 from wintage.screentext import UNKNOWN, ScreenText, TextLine, join_twins, resolve
+from wintage.strokes import stroke_before, without_dotted_lines
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
@@ -37,7 +38,6 @@ MAX_GLYPH_WIDTH = 48
 PEEK = 7  # rows of a word's first drawn column looked at before anything else
 PEEK_NEXT = 4  # and of the column after it
 HOLE_GAP = 3  # blank columns between a letter and what hides the next one
-DOTS = 8  # columns that four dots of a dotted line take
 MAX_HOLE = 24
 WORD_LETTERS = 4
 MARGIN = 5  # pixels
@@ -154,16 +154,34 @@ class Reader:
     def read(self, image: RgbImage) -> ScreenText:
         """Return the texts on the screen, top to bottom, then left to right."""
         found: list[_Found] = []
-        for columns in map(_without_dotted_lines, _colour_columns(image)):
+        for colour, whole in _colour_columns(image):
+            columns = without_dotted_lines(whole)
             for (font, y), chains in self._chains(columns, image.height).items():
-                found += _lines(columns, (font, self.fonts[font]), self._last[font], y, chains)
-        clear = _without_scraps(_without_shadows(found))
-        lines = [
+                lines = _lines(columns, (font, self.fonts[font]), self._last[font], y, chains)
+                found += [line._replace(colour=colour) for line in lines]
+        clear = _without_scraps([self._begun(image, one) for one in _without_shadows(found)])
+        texts = [
             TextLine(resolve(item.options), item.region, item.starts, self._twins_in(item.fonts))
             for item in clear
         ]
-        lines.sort(key=lambda line: (line.region.y, line.region.x))
-        return ScreenText(tuple(lines))
+        texts.sort(key=lambda line: (line.region.y, line.region.x))
+        return ScreenText(tuple(texts))
+
+    def _begun(self, image: RgbImage, text: _Found) -> _Found:
+        """Add a first word of one stroke, which the text was read without."""
+        if not text.letters or (text.letters == 1 and not all(text.clear)):
+            return text  # it may be a part of a picture itself
+        stroke = stroke_before(image, text.region, self.fonts[text.fonts[0]], text.colour)
+        if stroke is None:
+            return text
+        x, chars = stroke
+        first, region = text.region.x, text.region
+        return text._replace(
+            options=(chars, " ", *text.options),
+            starts=(x, first - self.fonts[text.fonts[0]].space, *text.starts),
+            region=Region(x, region.y, region.width + first - x, region.height),
+            clear=(True, text.clear[1]),
+        )
 
     def _twins_in(self, fonts: tuple[int, ...]) -> dict[str, str]:
         """Return the characters that look the same in these fonts, by character."""
@@ -322,7 +340,8 @@ class _Found(NamedTuple):
     options: tuple[str, ...]  # per character: what it may be
     starts: tuple[int, ...]  # per character: its x
     region: Region
-    alone: bool  # blank columns on both sides
+    clear: tuple[bool, bool]  # are there blank columns to the left, to the right
+    colour: bytes = b""
 
     @property
     def letters(self) -> int:
@@ -330,8 +349,8 @@ class _Found(NamedTuple):
         return sum(1 for chars in self.options if chars[0].isalnum())
 
 
-def _colour_columns(image: RgbImage) -> Iterator[list[int]]:
-    """Yield, for each frequent colour, the screen's columns as integers (bit 0 is the top row)."""
+def _colour_columns(image: RgbImage) -> Iterator[tuple[bytes, list[int]]]:
+    """Yield each frequent colour and the screen's columns as integers (bit 0 is the top row)."""
     count = image.width * image.height
     packed = bytearray(count * 4)
     for channel in range(3):
@@ -342,34 +361,14 @@ def _colour_columns(image: RgbImage) -> Iterator[list[int]]:
         if pixels < MIN_COLOUR_PIXELS:
             return
         mask = -1
-        for plane, value in zip(planes, colour.to_bytes(4, sys.byteorder)[:3], strict=True):
+        dot = colour.to_bytes(4, sys.byteorder)[:3]
+        for plane, value in zip(planes, dot, strict=True):
             table = bytes(0xFF if byte == value else 0 for byte in range(256))
             mask &= int.from_bytes(plane.translate(table), "little")
         digits = (mask & int.from_bytes(b"\x01" * count, "little")).to_bytes(count, "little")
         digits = digits.translate(bytes(range(48, 256)) + bytes(48))  # 0, 1 -> "0", "1"
         bottom = count - image.width
-        yield [int(digits[bottom + x :: -image.width], 2) for x in range(image.width)]
-
-
-def _without_dotted_lines(columns: list[int]) -> list[int]:
-    """Erase the dotted frame of the focused control: it runs through the letters' cells.
-
-    A dot stands alone, with the next ones two columns away; four in a row make a line.
-    """
-    count = len(columns)
-    padded = [0, *columns, *[0] * DOTS]
-    dots = [
-        c & ~(c << 1 | c >> 1 | padded[x] | padded[x + 2])
-        for x, c in enumerate(padded[1 : count + 1])
-    ]
-    dots += [0] * DOTS
-    result = columns[:]
-    for x in range(count):
-        line = dots[x] & dots[x + 2] & dots[x + 4] & dots[x + 6]
-        if line:
-            for step in range(x, min(x + DOTS, count), 2):
-                result[step] &= ~line
-    return result
+        yield dot, [int(digits[bottom + x :: -image.width], 2) for x in range(image.width)]
 
 
 def _without_margin(glyph: Glyph) -> tuple[int, ...]:
@@ -418,11 +417,11 @@ def _found(
     index, font = face
     left, right = line[0].x, line[-1].x + line[-1].glyph.width
     mask = (1 << font.height) - 1
-    sides = columns[max(0, left - MARGIN) : left] + columns[right : right + MARGIN]
-    alone = not any(column >> y & mask for column in sides)
+    before, after = columns[max(0, left - MARGIN) : left], columns[right : right + MARGIN]
+    clear = not any(c >> y & mask for c in before), not any(c >> y & mask for c in after)
     region = Region(left, y, right - left, font.height)
     starts, options = zip(*cells, strict=True)
-    return _Found((index,), sum(hit.glyph.ink for hit in line), options, starts, region, alone)
+    return _Found((index,), sum(hit.glyph.ink for hit in line), options, starts, region, clear)
 
 
 def _is_hole(columns: list[int], start: int, end: int, y: int, height: int) -> bool:
@@ -476,8 +475,8 @@ def _without_scraps(found: list[_Found]) -> list[_Found]:
 
     def is_text(item: _Found) -> bool:
         if fonts.intersection(item.fonts):
-            return item.letters > 1 or (item.letters == 1 and item.alone)
-        return item.letters > 1 and item.alone and UNKNOWN not in item.options
+            return item.letters > 1 or (item.letters == 1 and all(item.clear))
+        return item.letters > 1 and all(item.clear) and UNKNOWN not in item.options
 
     return [item for item in found if is_text(item)]
 

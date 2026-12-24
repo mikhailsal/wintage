@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
-from letters import BLACK, GREY, HEIGHT, WHITE, Canvas, make_font
+from letters import BLACK, GREY, HEIGHT, PAPER, WHITE, Canvas, make_font
 
 from wintage.fonts import Font, Glyph
 from wintage.image import Region
@@ -20,6 +22,13 @@ def reader() -> Reader:
 
 def read(reader: Reader, canvas: Canvas) -> list[str]:
     return [line.text for line in reader.read(canvas.image()).lines]
+
+
+def with_a_blank_before(char: str) -> Font:
+    """Return the font with this letter one column further in its cell, as Windows has its "I"."""
+    old = next(glyph for glyph in FONT.glyphs if char in glyph.chars)
+    new = replace(old, columns=(0, *old.columns[:-1]))
+    return replace(FONT, glyphs=tuple(new if glyph is old else glyph for glyph in FONT.glyphs))
 
 
 def test_lines_come_with_their_places_and_the_alphabet_of_the_word(reader: Reader) -> None:
@@ -152,3 +161,131 @@ def test_a_text_at_the_edge_and_an_empty_screen(reader: Reader) -> None:
     assert read(reader, canvas) == []
     canvas.write((1, 0), "ДОСКА", FONT)
     assert read(reader, canvas) == ["ДОСКА"]
+
+
+@pytest.mark.parametrize("hot", [-1, 0])
+@pytest.mark.parametrize("x", [0, 2, 30])
+def test_a_first_word_of_one_stroke_belongs_to_the_text(reader: Reader, x: int, hot: int) -> None:
+    canvas = Canvas()
+    end = canvas.write((x, 3), "I HOCKPD", FONT, hot=hot)
+    (line,) = reader.read(canvas.image()).lines
+    assert (line.text, line.region) == ("I HOCKPD", Region(x, 3, end - x, HEIGHT))
+    assert line.starts[:3] == (x, x + 3, x + 7)
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        (30, 4, 1, 9),  # a longer line
+        (29, 4, 1, 1),  # something to the left of it, or right after it
+        (32, 4, 1, 1),
+        (29, 0, 1, 30),  # a frame that touches it
+        (30, 7, 1, 1),  # its middle in another colour
+    ],
+)
+def test_the_edge_of_a_picture_before_a_text_is_no_word(
+    reader: Reader, spoil: tuple[int, int, int, int]
+) -> None:
+    canvas = Canvas()
+    canvas.write((30, 3), "I HOCKPD", FONT)
+    canvas.box(spoil, BLACK if spoil[3] > 1 else GREY)
+    assert read(reader, canvas) == ["HOCKPD"]
+
+
+@pytest.mark.parametrize("gap", [1, 2])
+def test_a_first_word_of_one_stroke_may_stand_at_the_edge_of_a_field(
+    reader: Reader, gap: int
+) -> None:
+    canvas = Canvas()
+    canvas.box((28 - gap, 0, 1, 40), GREY)
+    canvas.box((29 - gap, 0, 1, 40), BLACK)
+    canvas.write((30, 3), "I HOCKPD", FONT)
+    assert read(reader, canvas) == ["I HOCKPD"]
+
+
+def test_a_chosen_text_may_begin_with_a_stroke_right_at_the_edge() -> None:
+    font = with_a_blank_before("I")
+    canvas = Canvas(paper=WHITE)
+    canvas.box((30, 3, 60, HEIGHT), BLACK)
+    canvas.write((30, 3), "I HOCKPD", font, WHITE)
+    assert read(Reader([font]), canvas) == ["I HOCKPD"]
+
+
+def test_a_first_word_of_one_stroke_in_a_focused_control(reader: Reader) -> None:
+    for left, top in ((29, 2), (28, 3), (26, 3)):  # around the text, or in its cells
+        canvas = Canvas()
+        for x in range(left, 90, 2):
+            canvas.dot(x, top, BLACK)
+        for y in range(top, 20, 2):
+            canvas.dot(left, y, BLACK)
+        canvas.write((30, 3), "I HOCKPD", FONT)
+        assert read(reader, canvas) == ["I HOCKPD"]
+
+
+@pytest.mark.parametrize(("left", "top"), [(30, 3), (29, 3), (29, 4)])
+def test_the_frame_of_the_focus_may_run_through_the_cell_of_the_stroke(left: int, top: int) -> None:
+    font = with_a_blank_before("I")
+    canvas = Canvas()
+    for x in range(left + 1, 90, 2):
+        canvas.dot(x, top, GREY)
+    for y in range(top + 1, 20, 2):
+        canvas.dot(left, y, GREY)
+    canvas.write((30, 3), "I HOCKPD", font)
+    assert read(Reader([font]), canvas) == ["I HOCKPD"]
+
+
+@pytest.mark.parametrize("top", [3, 4])
+def test_the_frame_of_the_focus_may_cross_the_line_under_the_stroke(top: int) -> None:
+    font = with_a_blank_before("I")
+    canvas = Canvas()
+    canvas.write((30, 3), "I DO", font, hot=0)
+    for y in range(top, 20, 2):
+        canvas.dot(30, y, GREY)
+    assert read(Reader([font]), canvas) == ["I DO"]
+
+
+def test_a_single_letter_keeps_its_first_word_of_one_stroke(reader: Reader) -> None:
+    canvas = Canvas()
+    canvas.write((30, 3), "I D", FONT)
+    canvas.write((30, 17), "HOCKPD", FONT)
+    assert read(reader, canvas) == ["I D", "HOCKPD"]
+
+
+def test_a_stroke_in_the_colour_of_the_ground_is_no_word() -> None:
+    font = with_a_blank_before("H")
+    canvas = Canvas()
+    stroke = next(glyph for glyph in font.glyphs if "I" in glyph.chars)
+    canvas.box((20, 0, 20, 20), BLACK)
+    canvas.write((40 - font.space - stroke.width, 3), "I", font, PAPER)
+    canvas.write((40, 3), "HOCKPD", font)
+    assert read(Reader([font]), canvas) == ["HOCKPD"]
+
+
+def test_a_first_word_of_one_stroke_beside_a_radio_button(reader: Reader) -> None:
+    canvas = Canvas()
+    for y, x in enumerate((20, 23, 25, 26, 26, 26, 26, 26, 25, 23, 20)):
+        canvas.dot(x, 3 + y, BLACK)
+    canvas.write((30, 3), "I HOCKPD", FONT)
+    assert read(reader, canvas)[-1] == "I HOCKPD"
+
+
+def test_a_first_word_of_one_stroke_in_a_disabled_text(reader: Reader) -> None:
+    canvas = Canvas()
+    canvas.write((31, 4), "I HOCKPD", FONT, WHITE)
+    canvas.write((30, 3), "I HOCKPD", FONT, GREY)
+    assert read(reader, canvas) == ["I HOCKPD"]
+    canvas.dot(33, 9, WHITE)
+    assert read(reader, canvas) == ["HOCKPD"]
+
+
+def test_a_short_text_is_whole_with_its_first_word(reader: Reader) -> None:
+    canvas = Canvas()
+    canvas.write((30, 3), "I DO", FONT, hot=0)
+    assert read(reader, canvas) == ["I DO"]
+
+
+def test_a_stroke_of_another_colour_is_no_word(reader: Reader) -> None:
+    canvas = Canvas()
+    canvas.write((30, 3), "I", FONT, WHITE)
+    canvas.write((37, 3), "HOCKPD", FONT)
+    assert read(reader, canvas) == ["HOCKPD"]
