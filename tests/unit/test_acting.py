@@ -230,7 +230,7 @@ def test_a_text_that_cannot_be_typed_is_told_and_nothing_follows() -> None:
     vm.machine = dataclasses.replace(vm.machine, codepage="cp866")
     outcome = act(vm, Step("да", ("ret",), wait=WaitSpec(text="x")))
     assert not outcome.ok
-    nothing = "NOT TYPED: 'д': no Russian layout; nothing was typed or pressed"
+    nothing = "NOT TYPED: 'д': no Russian layout; no text or key of the step reached the guest"
     assert (outcome.message, vm.did, vm.waits) == (nothing, [], [])
     assert act(vm, Step(keys=("ret", "alt-ф"))).message == "NOT TYPED: 'alt-ф': no Russian layout"
     assert vm.did == ["ret"]

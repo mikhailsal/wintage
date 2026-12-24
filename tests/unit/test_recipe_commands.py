@@ -211,6 +211,18 @@ def test_a_click_that_was_refused_is_left_out_of_the_draft(
     assert 'keys = ["ret"]' in out
 
 
+def test_a_draft_goes_on_without_a_picture_that_was_removed(
+    workspace: Workspace, vm: FakeVm, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert command(workspace, "key", "m@r", "ret") == 0
+    for file in (vm.paths.folder / "journal").glob("*.png"):
+        file.unlink()
+    assert command(workspace, "draft", "m@r") == 0
+    out = capsys.readouterr().out
+    assert "Nothing to suggest: a picture of the journal cannot be read" in out
+    assert 'keys = ["ret"]\nstable = 1\n' in out
+
+
 def test_an_agent_plays_a_recipe(workspace: Workspace, vm: FakeVm) -> None:
     toolbox = Toolbox(workspace)
 

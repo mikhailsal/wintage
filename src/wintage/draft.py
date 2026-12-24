@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,7 +24,7 @@ from wintage.png import read_png
 from wintage.pointer import NOT_CLICKED
 from wintage.recipe import as_pattern, escape_places
 from wintage.screentext import ScreenText, TextLine
-from wintage.typist import NOTHING_DONE
+from wintage.typist import NOTHING_DONE, OLD_NOTHING_DONE
 from wintage.vm import reader_of
 
 if TYPE_CHECKING:
@@ -31,7 +32,6 @@ if TYPE_CHECKING:
 
     from wintage.journal import Entry, PageLines, Shown
     from wintage.machine import Machine
-    from wintage.png import RgbImage
     from wintage.qemu import MachinePaths
 
 INPUT = (*FIELDS, "double", "wheel", "type", "keys")
@@ -48,6 +48,10 @@ NO_LETTER = "\N{REPLACEMENT CHARACTER}"
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 # In a pattern: a character by its name, another escaped one, half of a character.
 _UNWRITABLE = re.compile(r"\\N\{[a-z][a-z0-9_]*\}|\\[\s\S]|[\ud800-\udfff]")
+
+
+class UnreadScreenError(ValueError):
+    """The picture of a screen cannot be read any more."""
 
 
 class NothingToDraftError(ValueError):
@@ -115,7 +119,7 @@ def _number(fields: Mapping[str, object], name: str, default: float) -> float:
 
 def draft(target: str, machine: Machine, paths: MachinePaths) -> str:
     """Return a recipe made of what was done with a run."""
-    read: dict[RgbImage, ScreenText] = {}
+    read: dict[bytes, ScreenText] = {}  # by a hash: the pictures would take a gigabyte
 
     def words(shown: Shown | None) -> Words:
         if shown is None:
@@ -123,10 +127,14 @@ def draft(target: str, machine: Machine, paths: MachinePaths) -> str:
         if shown.text is not None:
             return _of_text(shown.text)
         name = shown.picture or ""
-        frame = picture(paths, name)  # one step often begins with the last screen of another
-        if frame not in read:
-            read[frame] = reader_of(machine, paths).read(frame)
-        return _of_screen(read[frame], shown.page)
+        try:
+            frame = picture(paths, name)  # one step often begins with the last screen of another
+        except (OSError, ValueError) as error:
+            raise UnreadScreenError(f"a picture of the journal cannot be read: {error}") from error
+        key = sha256(f"{frame.width}x{frame.height} ".encode() + frame.pixels).digest()
+        if key not in read:
+            read[key] = reader_of(machine, paths).read(frame)
+        return _of_screen(read[key], shown.page)
 
     return write_draft(target, read_journal(paths), words)
 
@@ -165,7 +173,11 @@ def write_draft(
 
 def _refused(entry: Entry) -> bool:
     """Tell whether nothing of an input was done."""
-    return entry.message.startswith(NOT_CLICKED) or entry.message.endswith(NOTHING_DONE)
+    if "play" in entry.did:  # its earlier steps may have been done
+        return False
+    undone = NOTHING_DONE, OLD_NOTHING_DONE  # what became of the machine may stand after it
+    said = any(each in entry.message for each in undone)
+    return said or entry.message.startswith(NOT_CLICKED)
 
 
 def _joined(entries: Sequence[Entry]) -> list[_Drafted | str]:
@@ -217,7 +229,7 @@ def _write_step(step: _Drafted, words: Callable[[Shown | None], Words]) -> str:
             _doubt(step, words, notes)
         else:
             _suggest(step, words, notes)
-    except FontsMissingError as error:
+    except (FontsMissingError, UnreadScreenError) as error:
         notes.append(f"Nothing to suggest: {error}")
         step.fields = _with_some_wait(step)
     lines = ["[[step]]", *(f"# {_comment(note)}" for note in notes)]
@@ -255,7 +267,7 @@ def _doubt(step: _Drafted, words: Callable[[Shown | None], Words], notes: list[s
         try:
             if not words(step.before).contains(text):
                 return
-        except (SlowPatternError, FontsMissingError):
+        except (SlowPatternError, FontsMissingError, UnreadScreenError):
             return  # no doubt about it, then: the step keeps what it waited for
         old.append("This text was on the screen before the input too: it proves nothing.")
     notes += old
@@ -265,7 +277,7 @@ def _suggest(step: _Drafted, words: Callable[[Shown | None], Words], notes: list
     title = _new_window(step)
     try:
         page, texts = _came(step, words)
-    except FontsMissingError:
+    except (FontsMissingError, UnreadScreenError):
         if title is None:
             raise
         page, texts = [], []

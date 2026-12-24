@@ -505,6 +505,28 @@ def test_a_failure_is_told_with_the_screen_it_was_seen_on() -> None:
     assert told.value.screen.text() == "Error"
 
 
+@pytest.mark.parametrize(
+    ("width", "later", "shown"),
+    [(640, "Error", 4), (800, "Error", 3), (640, "C:\\>", 3), (800, None, 3)],
+)
+def test_the_picture_of_a_failure_in_a_text_mode_shows_it(
+    width: int, later: str | None, shown: int
+) -> None:
+    """The text is read from the memory, a moment after the picture was taken."""
+
+    def screen(_t: float) -> RgbImage:
+        number = len(machine.frames_taken)
+        size = (width, 600 if width == 800 else 400) if number > 3 else (640, 400)
+        return RgbImage(*size, bytes([number]) * (size[0] * size[1] * 3))
+
+    texts = ["", "Loading", "Loading", "Error", later]
+    machine = Machine(text=lambda _t: texts[len(machine.frames_taken)], screen=screen)
+    with pytest.raises(FailureSeenError) as told:
+        run(machine, WaitSpec(stable=5, fail_text="Error"))
+    assert told.value.frame is not None
+    assert told.value.frame.pixels[0] == shown  # not one without it
+
+
 def test_another_failure_in_place_of_the_old_one_is_new() -> None:
     old = frozenset({"Access denied"})
     spec = WaitSpec(text="ready", fail_text="Access denied|Disk full", old_failures=old)

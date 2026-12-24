@@ -48,6 +48,10 @@ _PARAMETER = re.compile(r"[a-z][a-z0-9_]*\Z")
 _PLACE = re.compile(r"\{\{([a-z][a-z0-9_]*)\}\}|\{([a-z][a-z0-9_]*)\}")
 
 
+# Patterns in which a space, "#" or "-" may mean something: with (?x), or with a set in [].
+_DELICATE = re.compile(r"\(\?[a-zA-Z]*x|\[")
+_DIGIT = re.compile("[0-9]")
+_GROUP_BEFORE = re.compile(r"\\\d+\Z")
 _SPECIAL = re.compile(r"([\\.^$*+?{}\[\]|()])")
 
 
@@ -102,7 +106,17 @@ def _filled(step: Step, values: Mapping[str, str]) -> Step:
     """Return a step with the parameters in it."""
 
     def pattern(text: str) -> str:
-        return _put(text, lambda name: as_pattern(values[name]))
+        escape = re.escape if _DELICATE.search(text) else as_pattern
+
+        def value(match: re.Match[str]) -> str:
+            if match[1]:
+                return f"{{{match[1]}}}"
+            plain = values[match[2]]
+            if _DIGIT.match(plain) and _GROUP_BEFORE.search(text, 0, match.start()):
+                return f"\\x{ord(plain[0]):02x}{escape(plain[1:])}"  # else \1 and 2 would be \12
+            return escape(plain)
+
+        return _PLACE.sub(value, text)
 
     spec = step.wait
     if spec is not None:

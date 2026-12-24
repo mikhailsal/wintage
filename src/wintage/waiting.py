@@ -24,7 +24,7 @@ from __future__ import annotations
 import math
 import re
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol
 
@@ -33,7 +33,7 @@ from wintage.health import Probe, timer_stopped, verdict
 from wintage.highlight import highlighted, is_highlighted
 from wintage.image import Region, crop, diff_box, find
 from wintage.matching import spans
-from wintage.qmp import QmpClosedError
+from wintage.qmp import QmpClosedError, QmpError
 from wintage.screentext import ScreenText
 from wintage.win9x import WindowsUnreadError
 
@@ -319,9 +319,21 @@ class _Run:
         for text in self.screen.matching(pattern):  # the first new one is enough
             if text not in self.old_failures:
                 reason = f"the screen shows {pattern!r}"
+                self._show_text_mode(text)
                 raise FailureSeenError(reason, self.seen(), self.frame, self.screen)
             shown.add(text)
         self.old_failures = frozenset(shown)
+
+    def _show_text_mode(self, text: str) -> None:
+        """Take the picture again: the text of a text mode came a moment after it."""
+        if self.frame is None or self.screen is None or isinstance(self.screen, ScreenText):
+            return
+        with suppress(QmpError, OSError, ValueError, FontsMissingError):
+            later = self.source.frame()
+            now = self.source.read_screen(later)  # the text may be gone again, or the mode another
+            drawn = self.screen.state.draws(later.width, later.height)
+            if drawn and isinstance(now, type(self.screen)) and text in now.text():
+                self.frame = later
 
     def _watch(self) -> None:
         if self.now() - self._last_probe < PROBE_EVERY_S:

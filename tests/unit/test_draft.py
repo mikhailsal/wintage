@@ -22,7 +22,7 @@ from wintage.png import RgbImage, encode_png
 from wintage.qemu import MachinePaths
 from wintage.recipe import parse_recipe
 from wintage.screentext import ScreenText, TextLine
-from wintage.typist import NOTHING_DONE
+from wintage.typist import NOTHING_DONE, OLD_NOTHING_DONE
 from wintage.waiting import WaitSpec
 
 if TYPE_CHECKING:
@@ -433,13 +433,23 @@ def test_a_played_recipe_is_a_remark() -> None:
     assert steps == [{"until_text": "x"}]
 
 
-@pytest.mark.parametrize("whole", [False, True])
-def test_input_that_was_refused_whole_is_no_step(*, whole: bool) -> None:
+@pytest.mark.parametrize(
+    "ending", ["", NOTHING_DONE, OLD_NOTHING_DONE, f"{NOTHING_DONE}, then MACHINE STOPPED"]
+)
+def test_input_that_was_refused_whole_is_no_step(ending: str) -> None:
     did: dict[str, object] = {"type": "dir", "keys": ["alt-ф"]}
-    message = "NOT TYPED: 'alt-ф': no layout" + NOTHING_DONE * whole
+    message = "NOT TYPED: 'alt-ф': no layout" + ending
     _text, steps = draft(entry(did, failed=message), entry({"until_text": "x"}))
     assert len(steps) == 1  # the look after an input becomes its wait
-    assert ("type" in steps[0]) is not whole
+    assert ("type" in steps[0]) is not bool(ending)
+
+
+def test_a_refused_step_of_a_recipe_does_not_take_the_recipe_away() -> None:
+    played: dict[str, object] = {"play": "r", "params": {}}
+    refused = entry(played, failed=f"step 2 failed: NOT TYPED: a menu is open{NOTHING_DONE}")
+    text, steps = draft(entry({"keys": ["ret"]}), refused, entry({"until_text": "x"}))
+    assert "# Here r failed" in text
+    assert len(steps) == 2  # the wait belongs to the recipe, not to the keys before it
 
 
 def test_keys_that_met_a_silent_machine_are_pressed_once() -> None:

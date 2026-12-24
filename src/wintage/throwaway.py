@@ -156,6 +156,17 @@ def _locked(base: MachinePaths, how: int) -> Iterator[None]:
         yield
 
 
+@contextmanager
+def no_starts(base: MachinePaths) -> Iterator[None]:
+    """Wait until the runs that are starting are up, and hold back others.
+
+    A start holds the lock and then wants its run's monitor connection, so whoever needs both
+    takes them in this order too.
+    """
+    with _locked(base, fcntl.LOCK_EX):
+        yield
+
+
 def subfolders(folder: Path) -> list[str]:
     """List the folders in a folder whose names could be of a machine, a run or a ready point."""
     if not folder.is_dir():
@@ -359,30 +370,35 @@ def save_ready(vm: Vm, base: MachinePaths, tag: str, *, replace: bool = False) -
 
     If it cannot be done, the run goes on and an older point of this name stays.
     """
+    with no_starts(base):
+        return save_locked(vm, base, tag, replace=replace)
+
+
+def save_locked(vm: Vm, base: MachinePaths, tag: str, *, replace: bool) -> ReadyPoint:
+    """Do the same for a caller that is in :func:`no_starts` already."""
     if vm.paths.folder.parent != base.folder / RUNS:
         raise LaunchError("a ready point is made from a throwaway run, not from the base machine")
     point = ready_point(base, tag)
     old = point.folder.with_name(f".{tag}.old")
-    with _locked(base, fcntl.LOCK_EX):
-        if old.exists() and not point.folder.exists():
-            old.rename(point.folder)  # an earlier replacement was cut off half-way
-        if point.folder.exists() and not replace:
-            raise LaunchError(f"ready point {tag!r} exists already")
-        record = Record.read(vm.paths.folder / RUN_RECORD)
-        if str(point.disk) in [disk["file"] for disk in record.disks]:
-            message = f"this run stands on ready point {tag!r}: give the new one another name"
-            raise LaunchError(message)
-        record.check(vm.machine, "its memory fits no disk any more, start a new run")
-        new = ReadyPoint(point.folder.with_name(f".{tag}.new"))
-        layer = _freeze(vm, record, point, new)
-        if layer is not None:
-            layer.rename(new.disk)
-        shutil.rmtree(old, ignore_errors=True)
-        if point.folder.exists():
-            point.folder.rename(old)
-        new.folder.rename(point.folder)
-        shutil.rmtree(old, ignore_errors=True)
-        _delete(vm.paths)
+    if old.exists() and not point.folder.exists():
+        old.rename(point.folder)  # an earlier replacement was cut off half-way
+    if point.folder.exists() and not replace:
+        raise LaunchError(f"ready point {tag!r} exists already")
+    record = Record.read(vm.paths.folder / RUN_RECORD)
+    if str(point.disk) in [disk["file"] for disk in record.disks]:
+        message = f"this run stands on ready point {tag!r}: give the new one another name"
+        raise LaunchError(message)
+    record.check(vm.machine, "its memory fits no disk any more, start a new run")
+    new = ReadyPoint(point.folder.with_name(f".{tag}.new"))
+    layer = _freeze(vm, record, point, new)
+    if layer is not None:
+        layer.rename(new.disk)
+    shutil.rmtree(old, ignore_errors=True)
+    if point.folder.exists():
+        point.folder.rename(old)
+    new.folder.rename(point.folder)
+    shutil.rmtree(old, ignore_errors=True)
+    _delete(vm.paths)
     return point
 
 

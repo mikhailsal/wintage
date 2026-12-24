@@ -58,18 +58,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 ## Control
 
-### `ready` on a run that is still starting
-
-**What:** Let `wintage ready name@run` wait until `up` of the same run has returned.
-
-**Why:** `up` holds the shared lock and waits for QEMU's one monitor connection; `ready` in that moment holds the connection and waits for the lock. After a timeout `up` fails and the run is deleted, so nothing is lost but the start.
-
-**Context:** `cmd_ready` in `src/wintage/cli.py` connects before `save_ready` takes the lock. The connection should be opened under the lock. It needs two commands on one run within the 1-3 s of its start. Found by the Codex review of PR #3.
-
-**Effort:** S
-**Priority:** P4
-**Depends on:** None
-
 ### A label that grows while the pointer is on its way
 
 **What:** Before the button goes down, look also at the pixels right after the text that was found.
@@ -139,18 +127,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Context:** `src/wintage/typist.py`. The BIOS keeps Caps Lock in bit 6 of 0x417 (not checked in Windows 98). In DOS a Latin text could begin with the combination of the Latin layout, but then every text would have an extra one, and programs may see it. Not seen in practice.
 
 **Effort:** S
-**Priority:** P4
-**Depends on:** None
-
-### "Nothing was typed or pressed" after a try to change the layout
-
-**What:** When the layout cannot be changed, say that its key combinations were pressed.
-
-**Why:** `type "ж"` in a Windows with the English layout only ends with "nothing was typed or pressed", though Alt+Shift and Ctrl+Shift were pressed to find the Russian one. Nothing of the step reached the guest, so `draft` is right to leave it out; only the words are wrong.
-
-**Context:** `NOTHING_DONE` in `src/wintage/typist.py`, added by `give_input` in `src/wintage/acting.py`; `draft.py` looks for the same words. "no text or key of the step reached the guest" would be true. Found by the last review of PR #11.
-
-**Effort:** XS
 **Priority:** P4
 **Depends on:** None
 
@@ -262,13 +238,13 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
-### Parameters that change the pattern around them
+### A place inside a lookbehind
 
-**What:** Escape spaces and `#` in a parameter's value when the pattern has `(?x)`, and `-` inside `[...]`; keep a digit apart from a `\1` before it.
+**What:** Take a literal `{x}` in a lookbehind when a draft is read back.
 
-**Why:** With `until_text = "(?x)^{title}$"` and the title "Order #42", a screen with only "Order" passes. A value that begins with a digit also changes a group number before it: `\1{id}` with "23" becomes `\123`, the letter S.
+**Why:** `(?<=abc|{x})` is refused as a pattern of changing width, because the check of a recipe compiles it with the braces doubled.
 
-**Context:** `as_pattern` in `src/wintage/recipe.py` leaves them alone to keep drafts readable; `re.escape` in `_filled` only would do. Found by the Codex review of the `recipes` branch. Another rare one: a lookbehind with a literal `{x}`, `(?<=abc|{x})`, is refused when a draft is read back, because `_read_step` compiles it with the braces doubled.
+**Context:** `_read_step` in `src/wintage/recipe.py`. Found by the Codex review of the `recipes` branch; nobody has written such a pattern yet.
 
 **Effort:** S
 **Priority:** P4
@@ -295,42 +271,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Context:** The proxy would answer `CONNECT` with a certificate signed by our own root, which is installed in the guest (a recipe); this computer's OpenSSL may refuse protocols and ciphers that old. Not tried. The root's private key must never go into git. Only if a project needs it.
 
 **Effort:** L
-**Priority:** P4
-**Depends on:** None
-
-### Memory of a draft
-
-**What:** Keep the words of a screen by a hash of its picture, not by the picture itself.
-
-**Why:** `draft` holds every distinct screen until it is done: about 1.4 MB each at 800x600, so over 1 GB for a run of a thousand screens.
-
-**Context:** `read` in `draft()`, `src/wintage/draft.py`. Calculated, not measured. Found by the Codex review of the `recipes` branch.
-
-**Effort:** S
-**Priority:** P4
-**Depends on:** None
-
-### A text-mode failure may be missing from the picture
-
-**What:** In a text mode, take the picture of a failure so that it shows the text that was read.
-
-**Why:** The picture is taken a moment before the text. An error that appears in between is in the answer and in the journal, but the PNG shows the screen before it.
-
-**Context:** `_Run.look` in `src/wintage/waiting.py`. In graphics modes the text is read off the picture itself, so they always agree. Found by the last Codex review of the `recipes` branch, which reproduced it with a stub.
-
-**Effort:** S
-**Priority:** P4
-**Depends on:** None
-
-### Journals with pictures removed by hand
-
-**What:** Let `draft` go on without a picture that is missing or damaged, and never use a number again.
-
-**Why:** A removed `journal/00012.png` ends the whole draft with an error. If it had the highest number, the next picture takes its name, and the older entry points to a wrong screen.
-
-**Context:** `words` in `draft()`, `src/wintage/draft.py`; `_write` in `src/wintage/journal.py`. Nothing in wintage removes single pictures. Found by the last Codex review of the `recipes` branch, by reading.
-
-**Effort:** S
 **Priority:** P4
 **Depends on:** None
 
@@ -381,6 +321,30 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### `ready` on a run that is still starting
+
+**Completed:** 2026-12-24. `ready` waits until the starts of the machine's runs are over before it connects.
+
+### "Nothing was typed or pressed" after a try to change the layout
+
+**Completed:** 2026-12-24. The message says now that no text or key of the step reached the guest.
+
+### Memory of a draft
+
+**Completed:** 2026-12-24. The draft keeps the words of a screen by a hash of its picture.
+
+### A text-mode failure may be missing from the picture
+
+**Completed:** 2026-12-24. The picture of a failure in a text mode is taken again after its text was read.
+
+### Journals with pictures removed by hand
+
+**Completed:** 2026-12-24. The draft goes on without a picture that is missing or damaged, and says so at the step. A number is never used again, unless the steps are removed too.
+
+### Parameters that change the pattern around them
+
+**Completed:** 2026-12-24. A space, `#` or `-` in a parameter is only a character, also in a pattern with `(?x)` or `[...]`, and a digit does not join the `\1` before it.
 
 ### The draft knows nothing of windows
 

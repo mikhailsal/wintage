@@ -41,7 +41,8 @@ DOS_DRIVER = "KEYB"
 # Windows changes the layout within 0.3 s of the keys, but a busy host can hold a key up for 5 s.
 # One that is only late must not be pressed again: the second would change the layout back.
 CHANGE_S = 5.0
-NOTHING_DONE = "; nothing was typed or pressed"  # how the message ends if it is so
+NOTHING_DONE = "; no text or key of the step reached the guest"  # how the message ends if it is so
+OLD_NOTHING_DONE = "; nothing was typed or pressed"  # how it ended in older journals
 TRIES = 2  # in case the first press did nothing
 FRONT_S = 1.0  # while a window opens, none has the focus for a moment
 LOOK_S = 0.05

@@ -30,6 +30,7 @@ from wintage.waiting import FailureSeenError, UnwatchedError, WaitSpec, WaitTime
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
+    from pathlib import Path
 
     from wintage.acting import Outcome, Step
     from wintage.clicking import Click
@@ -220,8 +221,7 @@ def _write(
     folder = paths.folder / FOLDER
     try:
         folder.mkdir(exist_ok=True)
-        taken = (int(file.stem) for file in folder.glob("*.png") if file.stem.isdecimal())
-        number = 1 + max(taken, default=-1)
+        number = _next_number(folder)
         shown: list[Shown | None] = []
         for seen in screens:
             if seen is None:
@@ -244,6 +244,25 @@ def _write(
             file.write(line + b"\n")
     except OSError as error:
         _LOG.warning("this step is not in the run's journal: %s", error)
+
+
+def _next_number(folder: Path) -> int:
+    """Return a number for a picture that no other had, not even one that was removed since."""
+    taken = [int(file.stem) for file in folder.glob("*.png") if file.stem.isdecimal()]
+    with suppress(FileNotFoundError):
+        taken += _last_told((folder / STEPS).read_bytes().splitlines())
+    return 1 + max(taken, default=-1)
+
+
+def _last_told(lines: list[bytes]) -> list[int]:
+    """Return the numbers of the pictures in the last step that has any: they only grow."""
+    for line in reversed(lines):
+        with suppress(ValueError):  # a step cut off when the disk was full
+            data = json.loads(line.decode("utf-8"))
+            names = [data[side].get("picture") for side in _SIDES if data[side]]
+            if told := [int(name.partition(".")[0]) for name in names if name]:
+                return told
+    return []
 
 
 def read_journal(paths: MachinePaths) -> list[Entry]:
