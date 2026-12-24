@@ -31,6 +31,7 @@ def test_the_mouse_hits_what_it_is_aimed_at(wintage_run: StartRun) -> None:
         pytest.skip("needs win98se with a ready point `desktop` and its fonts")
     vm = wintage_run("win98se", ready="desktop")
     vm.wait(WaitSpec(stable=2))
+    (vm.paths.folder / KNOWN).unlink(missing_ok=True)  # look for the place, as on a cold machine
     for x, y in ((431, 257), (333, 142)):
         # The menu of the desktop opens with its corner exactly at the pointer.
         at = Click(at=(x, y), button="right")

@@ -32,30 +32,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 ## Machines
 
-### True Color on `win98se`
-
-**What:** Set the display of `win98se` to "True Color (24 бита)" at 800x600 and make its ready points anew.
-
-**Why:** Sites are looked at in 16 bits now. Pictures are right, but each colour is rounded: in a screenshot white is `f8f8f8` and `c0c0c0` is `b8b8b8`, up to 15 off per channel. A test that compares colours of a page with those in its CSS has to allow for that.
-
-**Context:** Checked 2026-12-23 with a gradient and a transparent GIF in Internet Explorer: `screen.colorDepth` is 16, no palette of 256 colours. The driver offers 24 bits at 800x600; Windows wants a restart for it, which was not done, so whether the mode works in QEMU is not known. Try it on a throwaway run first (speed, `text` and the highlighted line, whose colours change too). It changes the base machine: only when the owner says so. Pictures cut for `--image` must be cut again.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** the owner's word
-
-### Dark icons next to the Start button
-
-**What:** Find out why the Quick Launch icons are too dark in the ready points, and make the points without it.
-
-**Why:** It looks like a palette of 256 colours and makes one doubt the colours of everything else. If the fault is in the emulated video card, it may show in other programs too.
-
-**Context:** Each of the 256 pixels of the Internet Explorer icon there equals the right colour (the same icon in the Programs menu) AND `b8b8b8`, the grey of the taskbar: the icon was laid over the grey, not over an area cleared for it. Once the mouse has been over the icon, Windows draws it anew, right in all 256 pixels, and it stays so. Not known: whether the driver, QEMU's Cirrus or Windows itself does it. To try: "Аппаратное ускорение" (Display, Advanced, Performance) at none, then a restart; another QEMU. Pictures on web pages, transparent ones too, were right.
-
-**Effort:** S
-**Priority:** P4
-**Depends on:** None
-
 ### Unattended Windows 98 install
 
 **What:** `wintage build win98se`: rebuild the installed disk from the CD with no human (msbatch.inf answers, the product key from `local.toml`, `wait`/`key` steps for what msbatch cannot answer).
@@ -118,18 +94,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P3
 **Depends on:** None
 
-### The first click of a run is slow
-
-**What:** Keep the address of the pointer's place (`pointer.json`) in a ready point and give it to the runs that start from it.
-
-**Why:** Each run looks for it anew, about 5 s, and every test starts a run.
-
-**Context:** The memory of a ready point is the memory of its runs, so the address fits; a wrong one does no harm, `Pointer` checks it. `save_ready` and `_prepare` in `src/wintage/throwaway.py`. The points made so far have none: click once before `ready`.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
 ### Put the pointer in its place by writing to memory
 
 **What:** A second way to move the pointer, for special cases: write the place into the guest's memory instead of moving the mouse there. Moving stays the usual way.
@@ -141,6 +105,18 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Effort:** M
 **Priority:** P4
 **Depends on:** The first click of a run is slow
+
+### Windows restarted without the computer may hang
+
+**What:** Let `health` and the waits tell this hang, and see whether a newer QEMU or another CPU model is free of it.
+
+**Why:** After "Да" to "Новые параметры вступят в силу только после перезагрузки системы" Windows 98 goes back to DOS and starts anew without a reset of the computer. One of three such restarts on 2026-12-24 stood at "Идет перезагрузка Windows..." for good. `health` said `ok`, and the recipe ended only by its timeout of 300 s.
+
+**Context:** The cause, read from the hung guest: `CR0` was `0x1a`, so the TS flag was still set in real mode. The real-mode start of `vmm32` clears EM alone, then runs `fninit` (`3017:0033`); with TS set that is exception 7, whose vector leads to a bare `iret` in the BIOS (`f000:ff53`), and so round and round. The BIOS timer goes on, so the hang check, which looks at the timer, sees nothing. A real computer should do the same; that was not checked. A sign to look for: in real mode, one same EIP and that `iret` over many looks. Go round it with a full restart: "Нет", then Start, "Завершение работы", "перезагрузить компьютер", as the recipe `true-color` does. The Windows setup and driver wizards ask the same question.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
 
 ### Local APIC LINT0 after a Windows 98 reboot
 
@@ -499,6 +475,30 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### The first click of a run is slow
+
+**What:** Keep the address of the pointer's place (`pointer.json`) in a ready point and give it to the runs that start from it.
+
+**Why:** Each run looked for it anew, about 5 s, and every test starts a run.
+
+**Completed:** 2026-12-24 (`_hand_on` in `throwaway.py`). A point has it if the run was clicked in before `ready`; the recipe `true-color` ends with a click.
+
+### True Color on `win98se`
+
+**What:** Make the ready points of `win98se` anew in "True Color (24 бита)" at 800x600.
+
+**Why:** In 16 bits each colour is rounded: white was `f8f8f8` in a screenshot, up to 15 off per channel. A test that compares the colours of a page with its CSS had to allow for that.
+
+**Completed:** 2026-12-24 (recipe `true-color`). The mode works in QEMU: 12 of 12 colours of a page in Internet Explorer came out exact, in 16 bits none did. The base disk was not changed and still starts in 16 bits. Speed, on two runs in turns: a small block drawn 200 times took 14.4 to 15.4 s against 14.3 to 14.7 s; a block of nearly the whole window 9.3 and 12.1 s against 8.5 and 9.8 s, too few and too far apart for a number.
+
+### Dark icons next to the Start button
+
+**What:** Find out why the Quick Launch icons are too dark in the ready points, and make the points without it.
+
+**Why:** It looked like a palette of 256 colours and made one doubt the colours of everything else.
+
+**Completed:** 2026-12-24, by True Color: after a cold start the icons are dark in 16 bits and right in 24. Each pixel in 16 bits was the right colour AND the grey of the taskbar. Whether the driver, QEMU's Cirrus or Windows does it in 16 bits is not known.
 
 ### Keys that Windows loses
 

@@ -117,6 +117,7 @@ uv run wintage down win98se@try1            # stop and delete
 - `--change` on a Windows desktop also sees the taskbar clock: add `--region`, or use `--image`.
 - `win98se` has two ready points: `desktop`, and `browser` (Internet Explorer set up and open at
   about:blank, for `ie-open`). `browser` was made from `desktop` with `ie-setup`.
+  Both show 24 bits a pixel (recipe `true-color`); the base machine itself still starts in 16.
 - Never type a password or a key in a run you did not start for it: the run's journal keeps all
   that is typed until `down`. Read a draft before it goes into git.
 - Windows draws a menu or a window from the top down: wait for the last thing drawn, or add
@@ -126,7 +127,8 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `button`, `double`)
   the places in the active window alone. Else nothing is clicked (exit 1; `act` says `NOT CLICKED`)
   and the message lists the places. It is matched line by line: the name of an icon may take two
   lines, and either will do.
-- The first click of a run takes about 5 s more: it looks for the pointer in the guest's memory.
+- The first click takes about 5 s more: it looks for the pointer in the guest's memory. A ready
+  point keeps what was found: click once before `ready`, and its runs click at once.
 - After a click the pointer stays there: a tooltip may come up, and a menu item under it lights up.
 - Needs a guest with a mouse driver that is up: Windows, not DOS.
 Typing (`type`; `key` for combinations):

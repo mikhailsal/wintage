@@ -63,8 +63,8 @@ their own tests.
   "act, wait, look" is one command. Blinking cursors are ignored. A wait fails fast when the
   machine stops or hangs (the BIOS timer stands still in real mode); `health` reports the same.
 - The mouse in Windows 98: `wintage click win98se@try1 "Пуск"` finds the text and clicks on it;
-  `--at x,y`, `--right`, `--double`. It needs no driver in the guest. The first click of a run
-  takes some 5 s more.
+  `--at x,y`, `--right`, `--double`. It needs no driver in the guest. The first click takes
+  some 5 s more, unless the run comes from a ready point that was clicked in before.
 - Throwaway runs: `wintage up win98se@try1` runs the machine on a temporary layer over its disk,
   and `down` deletes it. `wintage ready` freezes a run (disk layer and memory) into a ready point,
   and `up name@run --ready TAG` goes on from there: a Windows 98 desktop in about 1-3 s instead
@@ -73,8 +73,8 @@ their own tests.
 - Recipes: steps with a machine in a TOML file, each with what it waits for. `wintage play`, a
   test (`vm.play`) and an AI agent play the same file, and a failure tells the step, the text on
   the screen and leaves a picture. `wintage draft` makes a recipe out of what was done by hand
-  with a throwaway run. Two for Windows 98 are here: the first start of Internet Explorer, and
-  opening a page in it. See [docs/recipes.md](docs/recipes.md).
+  with a throwaway run. Three for Windows 98 are here: the first start of Internet Explorer,
+  opening a page in it, and 24 bits of colour a pixel. See [docs/recipes.md](docs/recipes.md).
 - A QMP client, a text-screen decoder, PPM-to-PNG and PNG reading, standard library only.
 - An MCP server for AI agents, `wintage mcp`: copy `.mcp.example.json` to `.mcp.json`
   (gitignored) and set the paths. Its tool `act` clicks, types, presses keys, waits for a text, a

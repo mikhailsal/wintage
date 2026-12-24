@@ -16,6 +16,7 @@ from wintage import cli
 from wintage.playing import RecipeFailedError
 from wintage.recipe import parse_recipe
 from wintage.throwaway import ready_names
+from wintage.waiting import WaitSpec
 from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
@@ -23,9 +24,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from wintage.pytest_plugin import StartRun
+    from wintage.vm import Vm
 
 pytest_plugins = ["wintage.pytest_plugin"]
 pytestmark = pytest.mark.integration
+INK = (0x33, 0x66, 0x99)  # no 16-bit mode shows it exactly
 SLOW_S = 4  # a recipe that takes the page before for the new one ends sooner
 MENU = """
 about = "Open the boot menu"
@@ -106,6 +109,8 @@ def site(tmp_path: Path) -> Iterator[str]:
     """Pages on this computer, one of them slow; the address a guest sees them at."""
     for name, title in (("one", "First (1+1)?"), ("two", "Second page"), ("slow", "page")):
         (tmp_path / f"{name}.html").write_text(f"<title>{title}</title>{name}", encoding="ascii")
+    page = "<title>Ink</title><body bgcolor=#{:02x}{:02x}{:02x}>".format(*INK)
+    (tmp_path / "ink.html").write_text(page, encoding="ascii")
     handler = functools.partial(_Quiet, directory=str(tmp_path))
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -113,12 +118,26 @@ def site(tmp_path: Path) -> Iterator[str]:
         server.shutdown()
 
 
-def test_internet_explorer_opens_pages(wintage_run: StartRun, site: str) -> None:
+@pytest.fixture
+def browser(wintage_run: StartRun) -> Vm:
+    """Windows 98 with Internet Explorer open."""
     workspace = Workspace(default_root())
     base = workspace.paths(workspace.machine("win98se"))
     if "browser" not in ready_names(base) or not base.fonts.is_dir():
         pytest.skip("needs win98se with a ready point `browser` and its fonts")
-    vm = wintage_run("win98se", ready="browser")
+    return wintage_run("win98se", ready="browser")
+
+
+def test_a_page_has_the_colours_of_its_css(browser: Vm, site: str) -> None:
+    browser.play("ie-open", url=f"{site}/ink.html", title="Ink")
+    browser.wait(WaitSpec(stable=1, timeout=30))
+    frame = browser.frame()
+    at = 3 * (frame.width * (frame.height * 3 // 4) + frame.width // 4)  # the pointer is not there
+    assert tuple(frame.pixels[at : at + 3]) == INK, "the point `browser` is not in True Color"
+
+
+def test_internet_explorer_opens_pages(browser: Vm, site: str) -> None:
+    vm = browser
     vm.play("ie-open", url=f"{site}/one.html", title="First (1+1)?")
     with pytest.raises(RecipeFailedError, match="FAILURE SEEN"):
         vm.play("ie-open", url="http://10.0.2.2:9/", title="Nobody listens there")
