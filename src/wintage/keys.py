@@ -148,13 +148,21 @@ def button_events(button: str, *, down: bool) -> dict[str, object]:
     return {"events": [_button(button, down=down)]}
 
 
-def call_off_events(button: str) -> dict[str, object]:
+def call_off_events(button: str, held: tuple[str, ...] = ()) -> dict[str, object]:
     """Arguments of QMP ``input-send-event`` that end a drag with ``esc``, so nothing is dropped.
 
     All at once: whatever happens to the connection, the button does not go up without the key.
+    The keys held for the drag go up first: ``ctrl-esc`` would open the Start menu.
     """
+    keys = [_key(key, down=False) for key in held[::-1]]
     esc = [_key("esc", down=down) for down in (True, False)]
-    return {"events": [*esc, _button(button, down=False)]}
+    return {"events": [*keys, *esc, _button(button, down=False)]}
+
+
+def wheel_events(*, down: bool) -> dict[str, object]:
+    """Arguments of QMP ``input-send-event`` that turn the mouse wheel by one notch."""
+    wheel = "wheel-down" if down else "wheel-up"
+    return {"events": [_button(wheel, down=pressed) for pressed in (True, False)]}
 
 
 def _key(key: str, *, down: bool) -> dict[str, object]:

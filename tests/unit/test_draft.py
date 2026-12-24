@@ -11,16 +11,19 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from wintage import matching
+from wintage.acting import Step
+from wintage.clicking import Click, Drop
 from wintage.draft import Words, new_texts, write_draft
 from wintage.draft import draft as draft_of_run
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region
-from wintage.journal import Entry, Shown
+from wintage.journal import Entry, Shown, step_fields
 from wintage.png import RgbImage, encode_png
 from wintage.qemu import MachinePaths
 from wintage.recipe import parse_recipe
 from wintage.screentext import ScreenText, TextLine
 from wintage.typist import NOTHING_DONE
+from wintage.waiting import WaitSpec
 
 if TYPE_CHECKING:
     from wintage.machine import Machine
@@ -396,3 +399,19 @@ def test_new_texts_are_worth_waiting_for() -> None:
     ]
     found = new_texts(["Known line"], after)
     assert found == ["Fixed disk", "Twice", ("word " * 12).strip()]
+
+
+@pytest.mark.parametrize(
+    "click",
+    [
+        Click("a", button="right", double=True, hold=("ctrl",)),
+        Click(at=(1, 2), drop=Drop("b"), hold=("ctrl", "shift")),
+        Click("{a}", drop=Drop(by=(-5, 0))),
+    ],
+)
+def test_a_step_comes_back_from_a_draft_as_it_was(click: Click) -> None:
+    """Through the journal and the recipe: no field of it may be lost on the way."""
+    step = Step("x", ("ret",), WaitSpec(text="Done"), click, -3)
+    text, _steps = draft(entry(step_fields(step), after="Done"))
+    recipe = parse_recipe("draft", tomllib.loads(text), Path())
+    assert recipe.fill({}) == [step]

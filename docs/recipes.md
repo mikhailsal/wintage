@@ -57,6 +57,8 @@ timeout = 90
 | `drop` | a regular expression: hold the button from the place of the click to this text, and let go there |
 | `drop_at` | `"x,y"`: or let go at this place; `"+100,-20"`: or so far from the start |
 | `button`, `double` | `"right"` for the right button; `true` for a double click |
+| `hold` | `"ctrl"`, `"shift"` or `"ctrl-shift"`: keys that are down during the click or the drag |
+| `wheel` | notches of the mouse wheel after the click: `3` down, `-3` up |
 | `type` | text to type, Latin or Russian; `\n` is Enter. The keyboard layout is changed as the letters need it |
 | `keys` | combinations to press after the text, one after another; `alt-ф` is the hot key of a Russian menu |
 | `until_text` | a regular expression that must show |

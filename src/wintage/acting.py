@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from wintage.clicking import Click, aim, press
+from wintage.clicking import Click, press, ready
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, diff_box
 from wintage.keys import parse_combo
@@ -49,12 +49,14 @@ if TYPE_CHECKING:
 REACT_S = 5.0  # a menu of Windows 98 on a busy host opens 1-5 s after its key
 SETTLE_S = 1.0  # the Start button goes down 0.5-1 s before its menu is there
 SETTLE_LIMIT_S = 5.0
+MOST_NOTCHES = 100
+CLICKED_S = 1.0  # Internet Explorer 5 loses the wheel for some 0.5 s after a click
 SIGN_S = 2.0  # the sign of the layout on the taskbar changes at once; it counts after a second
 
 
 @dataclass(frozen=True)
 class Step:
-    """What to do: click, then type the text, then press the keys, then wait.
+    """What to do: click, turn the wheel, type the text, press the keys, then wait.
 
     After input the screen must react first: stillness alone would be over before a slow machine
     has done anything. With input and no wait, the wait is for the reaction and for rest. The
@@ -65,15 +67,18 @@ class Step:
     keys: tuple[str, ...] = ()
     wait: WaitSpec | None = None
     click: Click | None = None
+    wheel: int = 0  # notches: down above 0, up below
 
     @property
     def acts(self) -> bool:
         """Tell whether there is any input, or it only waits and looks."""
-        return bool(self.click or self.text or self.keys)
+        return bool(self.click or self.wheel or self.text or self.keys)
 
     def __post_init__(self) -> None:
         """Refuse a key nobody has before the first one is pressed."""
         check_text(self.text)
+        if not isinstance(self.wheel, int) or abs(self.wheel) > MOST_NOTCHES:
+            raise ValueError(f"the wheel turns by whole notches, {MOST_NOTCHES} at most")
         for combo in self.keys:
             parse_combo(combo)
 
@@ -81,7 +86,8 @@ class Step:
         """Return the input in words, for messages."""
         clicked = [self.click.describe()] if self.click else []
         typed = [f"type {self.text!r}"] if self.text else []
-        return ", ".join([*clicked, *typed, *self.keys]) or "look"
+        rolled = [f"wheel {self.wheel:+}"] if self.wheel else []
+        return ", ".join([*clicked, *rolled, *typed, *self.keys]) or "look"
 
 
 @dataclass(frozen=True)
@@ -156,16 +162,21 @@ def _give(
     check_machine(vm, step.text, step.keys)
     page: PageView | None = None
     if step.click:
-        aimed = aim(vm, step.click, before or vm.frame(), sleep)
-        before = aimed.frame
-        if step.wait and step.wait.fail_text is not None:
-            page = look_at_page(vm, before)  # it says only how it is now, so ask before the click
-        press(vm, step.click, aimed, sleep)
+        with ready(vm, step.click, before or vm.frame(), sleep) as aimed:
+            before = aimed.frame
+            if step.wait and step.wait.fail_text is not None:
+                # It tells only how it is now: before the click.
+                page = aimed.page or look_at_page(vm, before)
+            press(vm, step.click, aimed, sleep)
         done.append("click")
     if step.wait and before and step.acts:  # not before the click: reading takes a while
         step = replace(step, wait=_knowing_old_failure(vm, step.wait, before, page))
     if before and not step.click and (_only_stable(step.wait) or (step.wait and step.wait.change)):
         before = _with_layout(vm, step, before, sleep)
+    if step.wheel:
+        sleep(CLICKED_S if step.click else 0)
+        done.append("wheel")  # already when it begins: some notches may have gone
+        vm.roll(step.wheel, sleep)
     if step.text:
         vm.type_text(step.text, sleep)
         done.append("text")

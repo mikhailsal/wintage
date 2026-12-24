@@ -184,7 +184,9 @@ class Toolbox:
         view = View.of(arguments)
         typed = string(arguments, "type") or ""
         keys, click = strings(arguments, "keys"), click_of(arguments)
-        step = Step(typed, keys, wait_spec(arguments), click)
+        wheel = arguments.get("wheel")
+        turned = wheel if isinstance(wheel, int) else 0
+        step = Step(typed, keys, wait_spec(arguments), click, turned)
         with running(self._workspace, str(arguments["machine"])) as vm:
             with recording(vm, step_fields(step)) as result:
                 outcome = perform(vm, step, cancel.sleep)
@@ -272,6 +274,18 @@ class Toolbox:
                 "type": "string",
                 "description": "Or let go at x,y, or so far from the start: +100,-20",
             },
+            "hold": {
+                "type": "string",
+                "enum": ["ctrl", "shift", "ctrl-shift"],
+                "description": "Keys held during the click or the drag: ctrl adds to what is "
+                "chosen in a list, shift goes up to there; a drag with ctrl copies",
+            },
+            "wheel": {
+                "type": "integer",
+                "description": "Then turn the mouse wheel by so many notches: 3 down, -3 up. "
+                "Windows 98 scrolls what has the focus; Internet Explorer only with the pointer "
+                "over the page, so click there first",
+            },
             "type": {
                 "type": "string",
                 "description": "Then type this text, Latin or Russian; \\n is Enter. The keyboard "
@@ -288,8 +302,8 @@ class Toolbox:
         return [
             Tool(
                 "act",
-                "Click, type text and press keys (in this order), wait, and return what the "
-                "screen shows then. Without a wait it waits until the screen reacts "
+                "Click, turn the wheel, type text and press keys (in this order), wait, and return "
+                "what the screen shows then. Without a wait it waits until the screen reacts "
                 "and comes to rest, and says so if nothing changed. On a timeout the "
                 "result begins with TIMEOUT and shows the screen.",
                 {**act, **_WAIT, **_SHOW, "save_to": _SAVE_TO},

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -275,6 +276,17 @@ def test_a_failure_after_the_input_does_not_say_that_nothing_was_done(step: Step
     assert act(vm, step).message == "NOT TYPED: the layout went away"
 
 
+def test_a_wheel_that_has_not_turned_is_not_said_to_have(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_args: object) -> bool:
+        raise NotTypedError("a menu is open")
+
+    monkeypatch.setattr("wintage.acting.choose_layout", refuse)
+    vm = FakeVm()
+    vm.machine = dataclasses.replace(vm.machine, codepage="cp866")
+    assert act(vm, Step("д", wheel=3)).message == f"NOT TYPED: a menu is open{NOTHING_DONE}"
+    assert vm.did == []
+
+
 # Value: protects=a click or a text before the refused key is not said to be missing
 # Value: fails_when=the input that was given is not recorded: `draft` would leave it out
 # Value: why_new=only a pressed key before the refusal had a test; seam=none; no_claim=the layout
@@ -288,6 +300,9 @@ def test_a_refused_key_after_other_input_does_not_say_that_nothing_was_done(step
 
         def press_button(self, button: str, **_how: object) -> None:
             self.did.append(button)
+
+        def holding(self, _keys: object, _sleep: object) -> AbstractContextManager[None]:
+            return nullcontext()
 
         def press(self, _combo: str, _sleep: Callable[[float], None]) -> None:
             raise NotTypedError("no layout")

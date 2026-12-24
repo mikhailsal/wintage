@@ -40,6 +40,8 @@ class QmpClient:
         self.events: list[JsonObject] = []
         self.unanswered = False  # a command was sent, and its answer has not been read
         self.silent = False  # one was not answered in time: nothing more is sent here
+        self.holds = 0  # keys and buttons held down now, one inside another (holding.py)
+        self.owed: list[list[JsonObject]] = []  # of them, what could not be let go yet
 
     def connect(self) -> None:
         """Connect, read the greeting and enter command mode."""
@@ -74,6 +76,8 @@ class QmpClient:
         """
         if self.silent:
             raise TimeoutError("an earlier command was not answered; this one was not sent")
+        if self._sock is None:
+            raise QmpError("not connected")
         request: JsonObject = {"execute": command}
         if arguments:
             request["arguments"] = dict(arguments)
@@ -133,7 +137,13 @@ class QmpClient:
     def _send(self, message: JsonObject) -> None:
         if self._sock is None:
             raise QmpError("not connected")
-        self._sock.sendall(json.dumps(message).encode() + b"\n")
+        try:
+            self._sock.sendall(json.dumps(message).encode() + b"\n")
+        except TimeoutError:
+            raise
+        except OSError:  # the connection is lost, and QEMU does nothing with a part of a command
+            self.unanswered = False
+            raise
 
     def _read_message(self) -> JsonObject:
         if self._reader is None:

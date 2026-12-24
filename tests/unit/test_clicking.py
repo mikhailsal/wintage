@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tomllib
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -10,7 +11,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage import acting
-from wintage.acting import Step, give_input, perform
+from wintage.acting import CLICKED_S, Step, give_input, perform
 from wintage.clicking import PAGE_LAG_S, Click, Drop, aim
 from wintage.draft import Words, write_draft
 from wintage.fontfiles import FontsMissingError
@@ -28,7 +29,7 @@ from wintage.waiting import WaitResult, WaitSpec
 from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen
@@ -73,11 +74,25 @@ class FakeVm:
         self.at = place
         self.did.append(f"to {place[0]},{place[1]}")
 
+    def pointer_place(self) -> tuple[int, int] | None:
+        return self.at
+
     def press_button(self, button: str, *, double: bool, sleep: Callable[[float], None]) -> None:
         sleep(0)
         self.did.append(f"{button} {double}")
 
-    def drag_to(self, place: tuple[int, int], button: str, _sleep: object) -> None:
+    def roll(self, notches: int, _sleep: object) -> None:
+        self.did.append(f"wheel {notches}")
+
+    @contextmanager
+    def holding(self, keys: tuple[str, ...], _sleep: object) -> Iterator[None]:
+        self.did += [f"+{key}" for key in keys]
+        yield
+        self.did += [f"-{key}" for key in keys]
+
+    def drag_to(
+        self, place: tuple[int, int], button: str, _sleep: object, _held: tuple[str, ...]
+    ) -> None:
         self.did.append(f"{button} down to {place[0]},{place[1]}")
 
     def type_text(self, text: str, _sleep: object) -> None:
@@ -392,7 +407,7 @@ def test_a_click_that_makes_no_sense_is_refused(
     text: str | None, at: str | None, button: str | None, *, double: bool, words: str
 ) -> None:
     with pytest.raises(ValueError, match=words):
-        Click.of(text, at, button, double=double)
+        Click.of({"click": text, "click_at": at, "button": button, "double": double})
 
 
 def test_the_way_of_the_pointer_is_no_change_of_the_screen() -> None:
@@ -598,7 +613,7 @@ def test_a_place_to_drop_on_in_a_web_page_is_asked_for_twice() -> None:
 
 def test_a_drag_wants_a_start_and_one_press() -> None:
     with pytest.raises(ValueError, match="needs a text or a place"):
-        Click.of(None, None, None, double=False, drop=Drop("Bin"))
+        Click.of({"drop": "Bin"})
     with pytest.raises(ValueError, match="drags nothing"):
         Click("File", double=True, drop=Drop("Bin"))
 
@@ -625,3 +640,172 @@ def test_a_recipe_drags_with_its_parameters() -> None:
     step = {"click": "{name}", "drop": "^{name} here$", "stable": 1}
     recipe = parse_recipe("r", {"about": "a", "params": ["name"], "step": [step]}, Path())
     assert recipe.fill({"name": "a.b"})[0].click == Click(r"a\.b", drop=Drop(r"^a\.b here$"))
+
+
+def test_keys_are_held_only_while_the_button_is_down() -> None:
+    vm = FakeVm()
+    click = Click.of({"click_at": "3,4", "hold": "ctrl-shift", "button": "right"})
+    assert click is not None
+    assert click.describe() == "ctrl shift right click 3,4"
+    slept: list[float] = []
+    perform(cast("Vm", vm), Step("x", click=click, wheel=-2), slept.append)
+    assert CLICKED_S in slept  # else a browser does not notice the wheel
+    pressed = ["+ctrl", "+shift", "right False", "-ctrl", "-shift"]
+    assert [each for each in vm.did if each != "to 3,4"] == [*pressed, "wheel -2", "x"]
+
+
+@pytest.mark.parametrize("changed", [None, 0, 40])
+@pytest.mark.parametrize("drop", [None, Drop("Copy$")])
+def test_what_changes_while_a_key_is_being_held_is_not_clicked(
+    changed: int | None, drop: Drop | None
+) -> None:
+    """The guest takes its time to notice the key, and another button may have come there."""
+
+    class HoldingVm(FakeVm):
+        def frame(self) -> RgbImage:
+            shades = bytearray(36_000)
+            if changed is not None and "+ctrl" in self.did:
+                shades[changed * 600 : (changed + 13) * 600] = b"\1" * 7_800
+            return RgbImage(200, 60, bytes(shades))
+
+    vm = HoldingVm(ScreenText((line("Open", 10, 0), line("Copy", 10, 40))))
+    click = Click("Open", drop=drop, hold=("ctrl",))
+    outcome = perform(cast("Vm", vm), Step(click=click), lambda _s: None)
+    if changed is None or (changed == 40 and drop is None):  # another line does not matter
+        assert outcome.ok, outcome.message
+        assert vm.did[-2] == ("left False" if drop is None else "left down to 22,52")
+        return
+    name = "Copy" if changed else "Open"
+    assert outcome.message == f"NOT CLICKED: {name!r} changed while ctrl was being pressed"
+    assert not any("left" in each for each in vm.did)
+
+
+class Meanwhile(FakeVm):
+    """Something happens while ctrl is being pressed."""
+
+    def __init__(self, screen: AnyScreen = SCREEN, *shades: int, width: int = 200) -> None:
+        super().__init__(screen)
+        self.shades = list(shades)
+        self.width = width
+        self.place: tuple[int, int] | None = (22, 12)
+        self.start: RgbImage | None = None
+        self.then: tuple[list[int], tuple[int, int]] = ([], (22, 12))  # after a page has told
+
+    def frame(self) -> RgbImage:
+        if "+ctrl" not in self.did or "left False" in self.did:
+            return BEFORE
+        shade = self.shades.pop(0) if self.shades else 0
+        return RgbImage(self.width, 60, bytes([shade]) * (self.width * 180))
+
+    def pointer_place(self) -> tuple[int, int] | None:
+        return self.place
+
+
+def with_ctrl(vm: FakeVm, click: Click) -> str:
+    step = Step(click=replace(click, hold=("ctrl",)), wait=WaitSpec(change=True))
+    outcome = perform(cast("Vm", vm), step, lambda _s: None)
+    assert outcome.ok == ("left False" in vm.did)
+    return outcome.message
+
+
+def test_a_caret_that_blinks_on_a_text_does_not_stop_a_click() -> None:
+    assert "seen" in with_ctrl(Meanwhile(SCREEN, 1, 1, 0), Click("^Open$"))
+    assert "'Open' changed while" in with_ctrl(Meanwhile(SCREEN, *[1] * 99), Click("^Open$"))
+
+
+def test_a_change_counts_from_the_last_look_before_the_button() -> None:
+    vm = Meanwhile(SCREEN, 0, 1)
+    with_ctrl(vm, Click(at=(22, 12)))
+    assert vm.reference is not None
+    assert vm.reference.pixels[0] == 1
+
+
+def test_a_place_is_not_clicked_when_the_pointer_or_the_screen_is_another() -> None:
+    vm = Meanwhile()
+    vm.place = (23, 12)
+    assert "the pointer was moved away while ctrl" in with_ctrl(vm, Click(at=(22, 12)))
+    vm.place = None  # nothing tells: the memory has not been searched
+    assert "seen" in with_ctrl(vm, Click(at=(22, 12)))
+    assert "changed its size" in with_ctrl(Meanwhile(width=100), Click(at=(22, 12)))
+
+
+@pytest.mark.parametrize(
+    ("text", "y", "moved", "clicked"),
+    [
+        ("Open", 0, False, True),
+        ("Delete", 0, False, False),  # the name of a picture, which looks the same
+        ("Open", 20, False, False),
+        ("Open", 0, True, False),
+    ],
+)
+def test_a_web_page_is_asked_again_once_a_key_is_down(
+    monkeypatch: pytest.MonkeyPatch, text: str, y: int, *, moved: bool, clicked: bool
+) -> None:
+    class Page:
+        def on(self, _screen: ScreenText) -> ScreenText:
+            return ScreenText((replace(line(text, 10, y), on_page=True, moved=moved),))
+
+    monkeypatch.setattr("wintage.clicking.look_at_page", lambda _vm, _frame: Page())
+    vm = Meanwhile(ScreenText((replace(line("Open", 10, 0), on_page=True),)))
+    message = with_ctrl(vm, Click("Open"))
+    assert ("on the web page changed" in message) is not clicked
+
+
+def test_the_page_is_asked_once_and_before_the_last_look(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It takes a while: what changes meanwhile is seen, and the pointer comes last."""
+    vm = Meanwhile()
+    asked = []
+
+    def look(_vm: Vm, _frame: RgbImage) -> PageView:
+        asked.append(vm.place)
+        vm.shades, vm.place = vm.then
+        return PageView()
+
+    monkeypatch.setattr("wintage.clicking.look_at_page", look)
+    monkeypatch.setattr("wintage.acting.look_at_page", look)
+    step = Step(
+        click=Click("^Open$", hold=("ctrl",)), wait=WaitSpec(change=True, fail_text="Error")
+    )
+    messages, times = [], []
+    for then in (([], (22, 12)), ([1] * 99, (22, 12)), ([], (23, 12))):
+        vm.then, vm.place = then, (22, 12)
+        vm.did.clear()
+        messages.append(perform(cast("Vm", vm), step, lambda _s: None).message)
+        times.append(len(asked))
+    assert times == [1, 1 + 13, 1 + 13 + 1]  # again only when the picture is another
+    assert "seen" in messages[0]
+    assert "'Open' changed while" in messages[1]
+    assert "the pointer was moved away" in messages[2]
+
+
+def test_the_page_is_asked_again_when_the_picture_has_to_be(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """While a caret was waited for, a picture may have got another meaning."""
+    names = ["Open", "Delete"]
+
+    class Page:
+        def __init__(self) -> None:
+            self.name = names.pop(0)
+
+        def on(self, _screen: ScreenText) -> ScreenText:
+            return ScreenText((replace(line(self.name, 10, 0), on_page=True),))
+
+    monkeypatch.setattr("wintage.clicking.look_at_page", lambda _vm, _frame: Page())
+    vm = Meanwhile(ScreenText((replace(line("Open", 10, 0), on_page=True),)), 0, 1, 0)
+    assert "on the web page changed" in with_ctrl(vm, Click("Open"))
+
+
+@pytest.mark.parametrize("hold", ["alt", "ctrl-ctrl", "a", ""])
+def test_only_ctrl_and_shift_are_held(hold: str) -> None:
+    with pytest.raises(ValueError, match=r"hold ctrl|key combination"):
+        Click.of({"click": "OK", "hold": hold})
+
+
+def test_the_wheel_turns_so_far_and_no_more() -> None:
+    assert Step(wheel=3).acts
+    assert Step(wheel=-3).describe() == "wheel -3"
+    with pytest.raises(ValueError, match="whole notches, 100 at most"):
+        Step(wheel=101)
+    with pytest.raises(ValueError, match="whole notches"):
+        Step(wheel=cast("int", 1.5))

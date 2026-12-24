@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.clicking import FIELDS
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region
 from wintage.journal import DEFAULT_TIMEOUT, picture, read_journal
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
     from wintage.png import RgbImage
     from wintage.qemu import MachinePaths
 
-INPUT = ("click", "click_at", "drop", "drop_at", "button", "double", "type", "keys")
+INPUT = (*FIELDS, "double", "wheel", "type", "keys")
 SAID = ("until_text", "until_window", "until_highlighted")  # looked for on the whole screen
 PATTERNS = ("click", "drop", *SAID, "fail_text")
 SURE = (*SAID, "until_image")  # these name what should come
@@ -360,6 +361,8 @@ def _writable(pattern: str) -> str:
 def _toml(name: str, value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
     if isinstance(value, float):
         return repr(int(value) if value.is_integer() else value)
     if isinstance(value, list):

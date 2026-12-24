@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.acting import Step
-from wintage.clicking import Click, Drop
+from wintage.clicking import FIELDS, Click, Drop
 from wintage.image import Region
 from wintage.pagelink import HIGHEST_PORT
 from wintage.png import read_png
@@ -112,7 +112,7 @@ def _filled(step: Step, values: Mapping[str, str]) -> Step:
         click = replace(click, text=pattern(click.text))
     if click is not None and click.drop is not None and click.drop.text is not None:
         click = replace(click, drop=Drop(pattern(click.drop.text)))
-    return Step(_put(step.text, lambda name: values[name]), step.keys, spec, click)
+    return Step(_put(step.text, lambda name: values[name]), step.keys, spec, click, step.wheel)
 
 
 def _put(text: str, value: Callable[[str], str]) -> str:
@@ -180,9 +180,8 @@ def _read_step(table: Table, folder: Path) -> Step:
     window, line = table.optional_text("until_window"), table.optional_text("until_highlighted")
     change = table.boolean("until_change", default=False)
     stable, timeout = table.seconds("stable", 0.0), table.seconds("timeout", 60.0)
-    clicked, place = table.optional_text("click"), table.optional_text("click_at")
-    button, double = table.optional_text("button"), table.boolean("double", default=False)
-    dropped, end = table.optional_text("drop"), table.optional_text("drop_at")
+    clicked: dict[str, object] = {name: table.optional_text(name) for name in FIELDS}
+    clicked["double"], wheel = table.boolean("double", default=False), table.integer("wheel", 0)
     table.finish()
     if all(each is None for each in (text, window, line, image)) and not change and stable <= 0:
         raise table.fail("it waits for nothing: add until_text or until_window, or `stable = 1`")
@@ -200,9 +199,7 @@ def _read_step(table: Table, folder: Path) -> Step:
             fail_text=fail_text,
             image_file=file,
         )
-        drop = Drop.of(dropped, end)
-        click = Click.of(clicked, place, button, double=double, drop=drop)
-        return Step(typed, keys, spec, click)
+        return Step(typed, keys, spec, Click.of(clicked), wheel)
     except (OSError, ValueError) as error:
         raise table.fail(str(error)) from error
 

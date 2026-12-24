@@ -82,13 +82,13 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
-### The mouse beyond a click
+### The mouse in DOS
 
-**What:** The wheel, a drag with ctrl or shift held, and a mouse in DOS programs.
+**What:** A mouse in DOS programs.
 
-**Why:** `wintage click` covers left, right and double clicks and drags in Windows 98. DOS programs with a mouse are still out of reach; for the wheel there are the keys `pgdn` and `pgup`.
+**Why:** Clicks, drags and the wheel work in Windows 98. DOS programs with a mouse are still out of reach.
 
-**Context:** Windows 98 takes the wheel with no driver: `input-send-event` with the buttons `wheel-down` and `wheel-up` scrolled Notepad (2026-12-24). A DOS mouse driver counts in its own units (640x200 in text modes), so `Pointer` finds no pixel place in the memory and says so.
+**Context:** A DOS mouse driver counts in its own units (640x200 in text modes), so `Pointer` finds no pixel place in the memory and says so.
 
 **Effort:** M
 **Priority:** P3
