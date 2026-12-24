@@ -218,6 +218,116 @@ def test_the_last_look_shows_what_came() -> None:
     assert step["until_text"] == "Slow window"
 
 
+def seen(window: str | None, *lines: str) -> Shown:
+    """Show a graphics screen, whose words come from the fake reader below."""
+    return Shown(picture="\n".join(lines), window=window)
+
+
+def drafted(*entries: Entry) -> tuple[str, list[dict[str, Any]]]:
+    """Write a draft of graphics screens."""
+
+    def read(shown: Shown | None) -> Words:
+        text = (shown.picture or shown.text if shown else None) or ""
+        return Words(tuple(text.splitlines()), lambda pattern: re.search(pattern, text) is not None)
+
+    text = write_draft("m@r", entries, read)
+    data = tomllib.loads(text)
+    parse_recipe("draft", data, Path())
+    return text, data["step"]
+
+
+def went(did: dict[str, object], before: Shown, after: Shown) -> Entry:
+    return Entry(did, ok=True, message="", before=before, after=after)
+
+
+def test_a_new_active_window_is_the_first_thing_to_wait_for() -> None:
+    old, new = seen("Program Manager", "Start"), seen("Save (1)", "Start", "File name:")
+    text, (step,) = drafted(went({"keys": ["ctrl-s"], "until_change": True}, old, new))
+    assert step == {"keys": ["ctrl-s"], "until_window": r"^Save \(1\)$", "stable": 1}
+    assert "the window that came. New texts: | File name:" in text
+    region = {"stable": 3.0, "region": "0,0,1,1"}
+    _, (step,) = drafted(went({"keys": ["a"], **region}, old, new))
+    assert step == {"keys": ["a"], **region, "until_window": r"^Save \(1\)$"}
+    _, (step, _) = drafted(went({"keys": ["a"]}, old, old), went({"keys": ["b"]}, new, new))
+    assert step["until_window"] == r"^Save \(1\)$"  # it came late
+    asked: dict[str, object] = {"keys": ["a"], "until_change": True, "timeout": 0.5}
+    _, (step,) = drafted(went(asked, old, new))
+    assert (step["stable"], step["timeout"]) == (1, 1.5)  # stillness takes its own time
+    _, (step, _) = drafted(
+        went({"keys": ["a"]}, old, seen("Loading")), went({"keys": []}, new, new)
+    )
+    assert step["until_window"] == r"^Save \(1\)$"  # after another one had gone by
+    dos = Shown("Ready to play")
+    _, (step, _) = drafted(
+        went({"keys": ["a"]}, old, seen("Starting", "Please wait")), went({"keys": []}, dos, dos)
+    )
+    assert step == {"keys": ["a"], "until_text": "Ready to play"}  # before a full-screen program
+    dos = Shown("C:\\>")  # nothing in it is worth a wait, but that window is gone all the same
+    _, (step, _) = drafted(
+        went({"keys": ["a"]}, old, seen("Starting", "Please wait")), went({"keys": []}, dos, dos)
+    )
+    assert step == {"keys": ["a"], "stable": 1}
+    _, (step,) = drafted(went({"keys": ["ret"]}, Shown("C:\\>win"), new))
+    assert "until_window" in step  # DOS has no windows
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "failure"),
+    [
+        ("Editor", "Editor", "x"),  # a menu, perhaps
+        (None, "Editor", "x"),  # it may have been there
+        ("Editor", None, "x"),
+        ("Editor", "", "x"),
+        ("Editor", f"Sa{NO_LETTER}e", "x"),
+        ("Editor", "Error 5", "^Error"),
+        ("Clock 12:30", "Clock 12:31", "x"),
+    ],
+)
+def test_a_window_that_is_not_known_to_be_new_is_not_waited_for(
+    before: str | None, after: str | None, failure: str
+) -> None:
+    did: dict[str, object] = {"keys": ["f10"], "fail_text": failure}
+    _, (step,) = drafted(went(did, seen(before, "Text"), seen(after, "Text", "Open file")))
+    assert (step.get("until_window"), step["until_text"]) == (None, "Open file")
+
+
+def test_a_new_text_of_a_web_page_is_better_than_its_window() -> None:
+    old = Shown("Shop", page=(("1,2,3,4", "Log in"),), window="Shop")
+    new = Shown("Welcome", page=(("1,2,3,4", "Hello, Bob"),), window="Welcome")
+    _, (step,) = draft(went({"click": "Log in"}, old, new))
+    assert step == {"click": "Log in", "until_text": "Hello, Bob"}
+
+
+def test_a_window_is_suggested_though_the_screen_cannot_be_read() -> None:
+    def unread(_shown: Shown | None) -> Words:
+        raise FontsMissingError("no fonts")
+
+    text = write_draft("m@r", [went({"keys": ["a"]}, seen("Old"), seen("New"))], unread)
+    assert tomllib.loads(text)["step"] == [{"keys": ["a"], "until_window": "^New$", "stable": 1}]
+
+
+@pytest.mark.parametrize(
+    ("waits", "doubts"),
+    [
+        ({"until_window": "^Save"}, 1),
+        ({"until_window": "^Save", "until_text": "File"}, 2),
+        ({"until_window": "^Save", "until_text": "Folder"}, 0),  # one of them is new
+        ({"until_window": "^Open", "until_text": "File"}, 0),
+        ({"until_window": "^Save", "until_highlighted": "File"}, 0),  # the line is not known
+    ],
+)
+def test_a_window_that_was_active_before_the_input_is_doubted(
+    waits: dict[str, object], doubts: int
+) -> None:
+    before = seen("Save as", "File name:")
+    text, _ = drafted(went({"keys": ["ret"], **waits}, before, before))
+    assert text.count("proves nothing") == doubts
+    for unknown in (None, ""):
+        old = seen(unknown, "File name:")
+        text, _ = drafted(went({"keys": ["ret"], **waits, "until_window": ".*"}, old, before))
+        assert "This window" not in text
+
+
 def page(title: str, *lines: str) -> Shown:
     return Shown(title, page=tuple(("1,2,3,4", line) for line in lines))
 

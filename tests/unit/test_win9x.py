@@ -350,6 +350,14 @@ def test_windows_without_its_shell_has_not_come_up(guest: Guest98) -> None:
     assert not (guest.paths.folder / KNOWN).exists()
 
 
+def test_without_a_search_only_the_known_places_are_read(guest: Guest98) -> None:
+    (guest.paths.folder / KNOWN).unlink(missing_ok=True)
+    with pytest.raises(WindowsUnreadError, match="last seen"):
+        read_front(guest, SIZE, search=False)
+    found = read_front(guest, SIZE)
+    assert read_front(guest, SIZE, search=False) == found
+
+
 def test_a_lost_machine_is_not_taken_for_missing_windows(
     guest: Guest98, monkeypatch: pytest.MonkeyPatch
 ) -> None:

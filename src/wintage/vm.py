@@ -153,18 +153,18 @@ class Vm:
             self._last_read = frame, self._reader.read(frame)
         return (page or look_at_page(self, frame)).on(self._last_read[1])
 
-    def front(self, frame: RgbImage | None = None) -> Front:
+    def front(self, frame: RgbImage | None = None, *, search: bool = True) -> Front:
         """Return the active window and what has the focus, as Windows 95 or 98 itself says.
 
         A WindowsUnreadError tells why there is nothing to say. The places are cut to the screen
         (this frame of it, if one is given). A text mode shows no windows, though the memory may
-        still have some.
+        still have some. The first look takes seconds, unless told not to ``search``.
         """
         screen = self.text_screen()  # first, as in read_screen
         frame = frame or self.frame()
         if screen is not None and screen.state.draws(frame.width, frame.height):
             raise TextModeError("the screen is in a text mode")
-        return read_front(self, (frame.width, frame.height))
+        return read_front(self, (frame.width, frame.height), search=search)
 
     @cached_property
     def _reader(self) -> Reader:

@@ -124,12 +124,12 @@ before and after. So do it once by hand, then:
 uv run wintage draft win98se@try1 > my-recipe.toml
 ```
 
-(the MCP tool is `draft`). Where a step waited for stillness or for nothing, the draft suggests a
-text that was new on the screen and lists others. That may be a text of a web page, if the browser goes
-through the [proxy](web-proxy.md). A look that followed a step becomes the step's
-wait, and the step keeps its own `fail_text` and `stable`; two waits that do not fit into one step
-stay two steps. Check each step, put `{name}` in place of what changes, and play the recipe on a
-fresh run.
+(the MCP tool is `draft`). Where a step waited for stillness or for nothing, the draft suggests the
+window that has become active, or a text that was new on the screen, and lists other texts. If the
+browser goes through the [proxy](web-proxy.md), a new text of the web page comes first. A look that
+followed a step becomes the step's wait, and the step keeps its own `fail_text` and `stable`; two
+waits that do not fit into one step stay two steps. Check each step, put `{name}` in place of what
+changes, and play the recipe on a fresh run.
 
 **The journal keeps everything that is typed, passwords and keys too**, as plain text in
 `var/<machine>/runs/<run>/journal/`. Do not type secrets in a run you mean to draft from, and read

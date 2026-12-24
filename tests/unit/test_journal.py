@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage.acting import Outcome, Step, perform
+from wintage.front import Front, Window
 from wintage.image import Region
 from wintage.journal import Entry, Shown, picture, read_journal, recording, step_fields
 from wintage.png import RgbImage
@@ -20,6 +21,7 @@ from wintage.textscreen import TextScreen, VideoState
 from wintage.typist import NotTypedError
 from wintage.vm import Vm
 from wintage.waiting import FailureSeenError, MachineStateError, WaitSpec, WaitTimeoutError
+from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
     from wintage.machine import Machine
@@ -35,6 +37,7 @@ class Screens:
     paths: MachinePaths
     frames: list[RgbImage | Exception] = field(default_factory=lambda: [DOT, SPOT])
     words: str = ""
+    titles: list[str | None] = field(default_factory=list)  # of the active window
     qmp: QmpClient = field(default_factory=lambda: QmpClient(Path("none")))
 
     def frame(self) -> RgbImage:
@@ -45,6 +48,13 @@ class Screens:
 
     def text_screen(self) -> TextScreen:
         return TextScreen(VideoState(3, 80, 25, 0, 0, 0), (self.words,), ())
+
+    def front(self, _frame: RgbImage, *, search: bool) -> Front:
+        assert not search  # it takes seconds
+        if not self.titles:
+            raise WindowsUnreadError("not where they were last seen")
+        title = self.titles.pop(0)
+        return Front(None if title is None else Window("Notepad", title, None), None)
 
 
 @pytest.fixture
@@ -109,8 +119,16 @@ def test_a_graphics_screen_is_kept_as_a_picture_and_a_text_screen_as_text(
     pictures = [picture(paths, name) for name in ("00002.png", "00003.png")]
     assert (entry.before.picture, entry.after.picture) == ("00002.png", "00003.png")
     assert pictures == [DOT, SPOT]
-    entry = record(Screens(paths, [TEXT_MODE, TEXT_MODE], "Ы C:\\>"))
+    entry = record(Screens(paths, [TEXT_MODE, TEXT_MODE], "Ы C:\\>", ["no window"]))
     assert entry.before == entry.after == Shown(text="Ы C:\\>")
+
+
+def test_the_title_of_the_active_window_is_kept_beside_the_picture(paths: MachinePaths) -> None:
+    entry = record(Screens(paths, titles=[None, "Блокнот"]))
+    assert entry.before == Shown(picture="00000.png", window="")  # there was none
+    assert entry.after == Shown(picture="00001.png", window="Блокнот")
+    entry = record(Screens(paths))
+    assert entry.after == Shown(picture="00003.png")  # nobody knows
 
 
 def test_the_text_of_a_web_page_is_kept_beside_the_picture(

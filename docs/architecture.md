@@ -101,12 +101,15 @@
   - `playing.py` performs the steps in turn and stops at the first that fails. `Vm.play`,
     `wintage play` and the MCP tool `play` are thin layers over it;
   - `journal.py` keeps what was done with a throwaway run in its folder (`journal/steps.jsonl`,
-    screens as PNG or text, the text of a web page beside them), for the command line and the MCP server.
+    screens as PNG or text, the text of a web page and the title of the active window beside
+    them), for the command line and the MCP server.
     A Python program leaves none: it is a script already. If it cannot be written, the step still
     counts and a warning is logged. A base machine has none: nobody would delete it;
   - `draft.py` turns a journal into a recipe. It joins a look into the input before it and
-    suggests texts that were new on the screen. Screens are read only here, so the journal costs a
-    run two pictures for each step; with a proxy also a question to it and a look at the windows.
+    suggests the window that came, or texts that were new on the screen. Screens are read only
+    here, so the journal costs a run two pictures and two looks at the windows for each step (some
+    0.1 s each; where the lists of windows are not known yet, none is made: that would take
+    seconds); with a proxy also a question to it.
 - **Mouse** (`Vm.click`, `wintage click`, `click` of `act` and of a recipe):
   - `pointer.py` brings the pointer to a pixel. The guest has a plain PS/2 mouse, which can only
     be moved by so much, and Windows makes of that what it likes. So the pointer is moved, looked
