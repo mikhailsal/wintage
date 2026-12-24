@@ -115,7 +115,7 @@ def test_text_wait_reads_no_pictures() -> None:
 
 
 def test_a_window_is_waited_for_by_its_title_and_reads_no_text() -> None:
-    titles = {0: None, 1: "", 2: "Notepad", 3: "Run"}  # Windows starts, then nothing is active
+    titles = {0: None, 1: "", 2: "Other\nRun", 3: "Run"}  # Windows starts, then nothing is active
     machine = Machine(title=lambda t: titles[min(int(t), 3)])
     assert 3 <= run(machine, WaitSpec(window="^Run$")) < 3.3
     assert machine.read_frames == []

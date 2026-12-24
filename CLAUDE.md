@@ -206,6 +206,7 @@ Text in graphics modes (`text`, `find`, `wait`):
   writes a longer word on the screen: icons are full of letter-like dots.
 - Exact letters or "�": a mouse pointer over a word hides a letter, and a pattern with that letter
   does not match. Letters that look the same (Latin and Cyrillic "C", "I" and "l") match each other.
+- `^` and `$` are the ends of a line in every pattern, for `wait` as for `click`: `^list$` is a whole line.
 - Case matters: "Display", not "display" (or `(?i)`). Reading a changed screen takes 1-2 s.
 - Not read: TrueType text (web pages: only through the proxy, above; WordPad, often a DOS window: `alt-ret` makes it full screen,
   a text mode that is read).

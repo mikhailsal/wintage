@@ -153,7 +153,7 @@ be read, and neither the wait nor the recipes below find anything.
    2026-12-24:
    ```sh
    uv run wintage up win98se@prep
-   uv run wintage wait win98se@prep '(?m)^Пуск$' --stable 10 --timeout 110
+   uv run wintage wait win98se@prep '^Пуск$' --stable 10 --timeout 110
    uv run wintage play win98se@prep true-color      # restarts Windows, about two minutes
    uv run wintage ready win98se@prep desktop        # --replace if there is one
    ```

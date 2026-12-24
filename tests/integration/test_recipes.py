@@ -177,7 +177,7 @@ def test_a_link_on_a_scrolled_page_is_found_by_its_text_and_clicked(
     line = next(each for each in wintage_proxy.page.pieces() if each.text == link.text)
     assert link.region.x > line.region.x, "the place is that of the whole line"
     browser.click(at=link.region.center)
-    browser.wait(WaitSpec(window="^Second page", text="(?m)^two$", timeout=30))
+    browser.wait(WaitSpec(window="^Second page", text="^two$", timeout=30))
     assert [piece.text for piece in wintage_proxy.page.pieces()] == ["two"]
 
 
@@ -187,17 +187,17 @@ def test_a_form_on_a_web_page_is_filled_in_by_what_the_screen_says(
     wintage_proxy.hosts["old.test"] = site.replace("http://10.0.2.2", "127.0.0.1")
     browser.play("ie-proxy", port=str(wintage_proxy.port))
     browser.play("ie-open", url="http://old.test/form.html", title="Form")
-    browser.wait_for_text("(?m)^nothing yet$", timeout=30)
+    browser.wait_for_text("^nothing yet$", timeout=30)
     browser.click(r"\[____\]")
     browser.type_text("bob")
     browser.click(r"^\[ \]$")
     browser.click("^Send$")
-    browser.wait_for_text("(?m)^bob true$", timeout=30)
+    browser.wait_for_text("^bob true$", timeout=30)
     browser.click("^Warn$")
     browser.wait(WaitSpec(text="Look out", stable=1, timeout=30))
     assert not browser.read_screen().contains("under"), "the message lies over it"
     browser.press("esc")
-    browser.wait_for_text("(?m)^under it$", timeout=30)
+    browser.wait_for_text("^under it$", timeout=30)
 
 
 def test_a_draft_waits_for_a_text_of_the_web_page(
@@ -206,11 +206,11 @@ def test_a_draft_waits_for_a_text_of_the_web_page(
     wintage_proxy.hosts["old.test"] = site.replace("http://10.0.2.2", "127.0.0.1")
     browser.play("ie-proxy", port=str(wintage_proxy.port))
     browser.play("ie-open", url="http://old.test/form.html", title="Form")
-    browser.wait_for_text("(?m)^nothing yet$", timeout=30)
+    browser.wait_for_text("^nothing yet$", timeout=30)
     for step in (Step(click=Click("^Send$")), Step(keys=("home",))):
         with recording(browser, step_fields(step)) as result:
             result.take(perform(browser, step))
-        browser.wait_for_text("(?m)^ ?false$", timeout=30)  # told late: after the step
+        browser.wait_for_text("^ ?false$", timeout=30)  # told late: after the step
     drafted = draft("win98se@a", browser.machine, browser.paths)
     first = tomllib.loads(drafted)["step"][0]
     assert (first["click"], first["until_text"]) == ("^Send$", "false")

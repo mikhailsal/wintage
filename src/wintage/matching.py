@@ -1,8 +1,11 @@
-"""Searching a screen's text without letting a bad pattern stop the program.
+r"""Searching a screen's text without letting a bad pattern stop the program.
 
 ``(a+)+$`` may take years on an unlucky line. Python cannot interrupt a match, and every other
 thread stands still meanwhile, so only patterns that are quick for sure are searched for here;
 the others go to a process of their own, which can be killed.
+
+``^`` and ``$`` are the beginning and the end of a line everywhere, as they are for a click, which
+looks at one line at a time; those of the whole text are ``\A`` and ``\Z``.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ _HELPER = """
 import json, re, sys
 pattern, texts = json.load(sys.stdin)
 for number, text in enumerate(texts):
-    for match in re.finditer(pattern, text):
+    for match in re.finditer(pattern, text, re.MULTILINE):
         print(number, *match.span(), flush=True)
 """
 
@@ -41,7 +44,7 @@ def spans(pattern: str, text: str) -> Iterator[tuple[int, int]]:
 
 def spans_in(pattern: str, texts: Sequence[str]) -> Iterator[tuple[int, int, int]]:
     """Search several texts, each on its own: the number of the text, the start and the end."""
-    compiled = re.compile(pattern)
+    compiled = re.compile(pattern, re.MULTILINE)
     if _is_quick(pattern):
         for number, text in enumerate(texts):
             yield from ((number, *match.span()) for match in compiled.finditer(text))

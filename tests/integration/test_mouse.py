@@ -96,7 +96,7 @@ def _run(vm: Vm, command: str, wait: WaitSpec) -> None:
 
 def test_a_drag_with_ctrl_copies_and_the_wheel_scrolls(vm: Vm) -> None:
     file = "c:\\windows\\Рабочий стол\\list.txt"
-    _run(vm, f'command /c dir c:\\windows>"{file}"', WaitSpec(text="(?m)^list$", stable=1))
+    _run(vm, f'command /c dir c:\\windows>"{file}"', WaitSpec(text="^list$", stable=1))
     copied = Click("^list$", drop=Drop(at=(500, 300)), hold=("ctrl",))
     done = perform(vm, Step(click=copied, wait=WaitSpec(text="Копия list", stable=1)))
     assert done.ok, done.message

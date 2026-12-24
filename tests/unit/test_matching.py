@@ -29,7 +29,16 @@ TEXT = "Диск C:\nC:\\>dir  /w\n" + "a" * 40 + "!"
     ],
 )
 def test_the_helper_finds_what_the_module_finds(pattern: str) -> None:
-    assert list(spans(pattern, TEXT)) == [match.span() for match in re.finditer(pattern, TEXT)]
+    found = re.finditer(pattern, TEXT, re.MULTILINE)
+    assert list(spans(pattern, TEXT)) == [match.span() for match in found]
+
+
+@pytest.mark.parametrize("group", ["", "()"])  # the second one is searched for by the helper
+def test_a_line_has_its_own_beginning_and_end(group: str) -> None:
+    text = "Мой компьютер\nlist\nlist.txt"
+    assert list(spans(f"^list${group}", text)) == [(14, 18)]
+    assert not list(spans(rf"\Alist{group}", text))
+    assert list(spans(rf"txt\Z{group}", text)) == [(24, 27)]
 
 
 @pytest.mark.parametrize(

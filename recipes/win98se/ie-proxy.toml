@@ -31,7 +31,7 @@ stable = 1
 
 [[step]]
 type = "10.0.2.2\t{port}"
-until_text = "(?m)^{port}$"
+until_text = "^{port}$"
 
 [[step]]
 keys = ["ret"]

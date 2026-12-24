@@ -350,7 +350,7 @@ class _Run:
         spec, screen = self.spec, self.screen
         if spec.window is not None:  # the cheapest first
             active = self.front.active if self.front else None
-            if active is None or not any(True for _ in spans(spec.window, active.title)):
+            if active is None or not any(True for _ in spans(spec.window, active.caption)):
                 return False
         if spec.text is not None and (screen is None or not screen.contains(spec.text)):
             return False
