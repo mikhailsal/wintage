@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from wintage.cells import on_pixels, text_mode
 from wintage.fontfiles import FontsMissingError
-from wintage.image import Region, crop
+from wintage.image import Region, crop, diff_box
 from wintage.keys import parse_combo
 from wintage.matching import SlowPatternError
 from wintage.pagelink import look_at_page
@@ -32,6 +32,7 @@ BUTTONS = ("left", "right")
 HELD = ("ctrl", "shift")
 DRAWN_S = 0.15  # the pointer is drawn at its new place, and what it points at has lit up
 CARET_LOOKS, CARET_S = 12, 0.1  # a caret blinks each 0.5 s
+AFTER = 32  # pixels: a word so near after a text is of the same line
 PAGE_LAG_S = 1.0  # by then a web page has told that it was scrolled: it looks each 0.5 s
 AIMS = 8  # looks at a text that lights up under the pointer, or moves away
 SHOWN = 8  # places to name when a text is there several times
@@ -278,16 +279,31 @@ def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage,
 
 
 def _same(vm: Vm, frame: RgbImage, now: RgbImage, target: _Target) -> bool:
-    """Tell whether the line of a target looks the same on both; in a text mode, reads so still."""
+    """Tell whether the line of a target looks the same on both, or reads the same.
+
+    It is read in a text mode, and where something has changed right after it: "Bin" may have become
+    "Binary". A web page tells its lines itself.
+    """
     if target.line is None:
         return True
     if (frame.width, frame.height) != (now.width, now.height):
         return False
     if target.in_cells:
         screen = text_mode(vm, now)
-        lines = on_pixels(screen, now.width, now.height).lines if screen else ()
-        return any((_upper(line.region), line.text) == (target.line, target.text) for line in lines)
-    return crop(frame, target.line) == crop(now, target.line)
+        return screen is not None and _reads_so(on_pixels(screen, now.width, now.height), target)
+    if crop(frame, target.line) != crop(now, target.line):
+        return False
+    after = replace(target.line, x=target.line.x + target.line.width, width=AFTER)
+    if target.on_page or diff_box(frame, now, after) is None:
+        return True
+    read = vm.read_screen(now)
+    return isinstance(read, ScreenText) and _reads_so(read, target)
+
+
+def _reads_so(screen: ScreenText, target: _Target) -> bool:
+    """Tell whether the line of a target is on it, with the same text in the same place."""
+    lines = {(_upper(line.region), line.text) for line in screen.lines}
+    return (target.line, target.text) in lines
 
 
 def _in_front(vm: Vm, frame: RgbImage, target: _Target) -> bool:

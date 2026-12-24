@@ -48,6 +48,10 @@ SCREEN = ScreenText(
 )
 
 
+# What a line reads after something changed so many pixels after "Bin", and whether it is clicked.
+LATER = [("Binl", 1, False), ("Bin   OK", 12, False), ("Bin", 1, True), ("Bin", 12, True)]
+
+
 class FakeVm:
     """A machine whose picture changes with the pointer, then with the button."""
 
@@ -537,6 +541,34 @@ def test_a_place_to_drop_on_that_moved_away_is_looked_for_again() -> None:
     vm = MovingVm()
     perform(cast("Vm", vm), Step(click=Click("File", drop=Drop("Bin"))), lambda _s: None)
     assert vm.did[-1] == "left down to 109,52"
+
+
+@pytest.mark.parametrize(("then_reads", "far", "clicked"), LATER)
+def test_a_label_that_grew_on_the_way_is_another_one(
+    then_reads: str, far: int, *, clicked: bool
+) -> None:
+    """Only the pixels after the word change: a letter, a caret or a picture may have come."""
+    word = line("Bin", 10, 40)
+    grown = bytearray(BEFORE.pixels)
+    for row in range(41, 50):
+        first = (row * BEFORE.width + 10 + word.region.width + far) * 3
+        grown[first : first + 3] = b"\xff" * 3
+    then = RgbImage(BEFORE.width, BEFORE.height, bytes(grown))
+
+    class GrowingVm(FakeVm):
+        def frame(self) -> RgbImage:
+            return then if self.did else BEFORE
+
+        def read_screen(self, frame: RgbImage, _page: PageView | None = None) -> AnyScreen:
+            return ScreenText((word if frame == BEFORE else line(then_reads, 10, 40),))
+
+    vm = GrowingVm()
+    if not clicked:
+        with pytest.raises(NotClickedError, match="'\\^Bin\\$' is not on the screen"):
+            aim(cast("Vm", vm), Click("^Bin$"), BEFORE, lambda _seconds: None)
+    else:
+        aim(cast("Vm", vm), Click("^Bin$"), BEFORE, lambda _seconds: None)
+        assert vm.did == ["to 19,52"]
 
 
 def test_a_place_to_drop_on_that_never_rests_is_said_so() -> None:

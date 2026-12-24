@@ -38,7 +38,7 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 **Why:** A base disk anyone can rebuild is the point of "machines are code"; a hand-made disk is a pet.
 
-**Context:** Windows 98 setup reads `msbatch.inf` (`setup msbatch.inf`). Deliver it on a second CD built with genisoimage, or on a FAT floppy image made with mtools. The steps by hand are in `docs/win98se-install.md`. The longest detour there was the missing PCI bus (Windows 98 misreads SeaBIOS's PnP BIOS; fixed by hand with the "PCI bus" driver and several reboots). For a script, try instead: `setup /p j` (Windows 98 SE enumerates through ACPI, per sporks.space 2025), or a SeaBIOS built without `CONFIG_PNPBIOS` (computernewb wiki, JHRobotics/softgpu); the second is a new piece of firmware, so the owner decides. Keep `-apic` either way (see "Local APIC LINT0 after a Windows 98 reboot").
+**Context:** Windows 98 setup reads `msbatch.inf` (`setup msbatch.inf`). Deliver it on a second CD built with genisoimage, or on a FAT floppy image made with mtools. The steps by hand are in `docs/win98se-install.md`. The longest detour there was the missing PCI bus (Windows 98 misreads SeaBIOS's PnP BIOS; fixed by hand with the "PCI bus" driver and several reboots). For a script, try instead: `setup /p j` (Windows 98 SE enumerates through ACPI, per sporks.space 2025), or a SeaBIOS built without `CONFIG_PNPBIOS` (computernewb wiki, JHRobotics/softgpu); the second is a new piece of firmware, so the owner decides. Keep `-apic` either way (see `docs/win98se-install.md`).
 
 **Effort:** L
 **Priority:** P2
@@ -57,18 +57,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** the owner's media
 
 ## Control
-
-### A label that grows while the pointer is on its way
-
-**What:** Before the button goes down, look also at the pixels right after the text that was found.
-
-**Why:** Only the picture of the found line itself is compared. "Bin" that becomes "Binary" meanwhile looks the same there, and `^Bin$` is clicked, or something is dropped on it.
-
-**Context:** `_same` in `src/wintage/clicking.py`; the way takes about a second. Reproduced with a mock only, by the Codex review of the drag. Of the same review: when QEMU answers on neither connection, a button may stay down, and the message says only that the drag was called off (`_release` in `holding.py`); the next command then tells that the machine is hung.
-
-**Effort:** S
-**Priority:** P4
-**Depends on:** None
 
 ### Drags and other pointers in a text mode
 
@@ -118,25 +106,13 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
-### Local APIC LINT0 after a Windows 98 reboot
-
-**What:** Find out why a reboot started from Windows 98 leaves the local APIC's LINT0 masked, and whether `-apic` is the right permanent answer.
-
-**Why:** With the default `pentium3` CPU every reboot from Windows 98 itself hung the machine on the splash screen; `cpu = "pentium3,-apic"` fixed it (checked 2026-12-21: several reboots, also right after `wintage load`). A guest without an APIC is fine for Windows 98, but the same trap may wait for other machines.
-
-**Context:** In the hung state `info lapic` showed LVT0 = 0x00010000 (masked) and SPIV 0xff (APIC software-disabled), `info pic` had IRQ0 pending, the BIOS tick count at 0x46C stood still, and IO.SYS looped at 8505:9DFB (`mov dx,es:[46Ch]; cmp dx,ax; je`) waiting for a tick. A fresh QEMU process shows LVT0 = 0x00008700 (ExtINT, set by SeaBIOS) and keeps it after `system_reset` on `bios-only`; the reboots of setup's DOS phase worked too. So the Windows reboot path (probably a reset that SeaBIOS treats as a resume and skips its APIC setup) is the suspect. QEMU 6.2, its bundled SeaBIOS. `wintage health` and every wait now spot this class of hang: the tick count standing still in real mode (`--hang-after`, 10 s by default; tested by masking IRQ0 on `bios-only`).
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
 ### Caps Lock and the layout left on in DOS
 
 **What:** Look at Caps Lock before typing; in DOS, find out which layout is on.
 
 **Why:** With Caps Lock on, all letters come out in the wrong case. In DOS typing begins as if the Latin layout were on; when keys pressed by hand left the Russian one on, Latin text comes out in Russian letters.
 
-**Context:** `src/wintage/typist.py`. The BIOS keeps Caps Lock in bit 6 of 0x417 (not checked in Windows 98). In DOS a Latin text could begin with the combination of the Latin layout, but then every text would have an extra one, and programs may see it. Not seen in practice.
+**Context:** `src/wintage/typist.py`. The BIOS keeps Caps Lock in bit 6 of 0x417. Tried in Windows 98 on 2026-12-24: on the desktop the bit is always right. With a DOS window in front, each virtual machine has its own copy, and what is read is that of the one running just then: with Caps Lock on, 9 reads of 150 told so in the window and all 150 on the full screen, where 138 still told so after it was off. So a false "on" is possible while a DOS window is open, and pressing the key then would turn it on. Windows' own state of the keys, in the memory of the thread that has the focus, would be better; its place is not known. In DOS a Latin text could begin with the combination of the Latin layout, but then every text would have an extra one, and programs may see it. Not seen in practice.
 
 **Effort:** S
 **Priority:** P4
@@ -291,6 +267,12 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### Local APIC LINT0 after a Windows 98 reboot
+**Completed:** 2026-12-24. Windows 98 turns the APIC off while it starts, and QEMU does not put it back into CPUID at a reset, so SeaBIOS leaves the line of the timer masked. Seen in a trace of a scratch copy with an APIC, which then hung at 8505:9DFB as before, and with a boot sector of our own. `-apic` stays; `docs/win98se-install.md` tells why. Not reported to QEMU: the owner decides.
+
+### A label that grows while the pointer is on its way
+**Completed:** 2026-12-24. Before the button goes down, the pixels right after the text are compared too, and if they have changed, the line is read again: it must still say the same. Left as it is: when QEMU answers on neither connection, a button may stay down, and the message says only that the drag was called off (`_release` in `holding.py`); the next command then tells that the machine is hung.
 
 ### The mouse in DOS
 

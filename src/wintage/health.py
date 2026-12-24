@@ -4,8 +4,8 @@ A probe reads the run state, the BIOS timer tick count and the CPU registers. Th
 (a dword at 0x46C) grows 18.2 times a second while the BIOS timer interrupt is delivered. In
 real mode (DOS, IO.SYS, BIOS menus, setup's text part) every PC program relies on it, so a
 count that stands still for seconds means interrupts no longer arrive and the guest waits
-forever: the hang seen after Windows 98 rebooted with a local APIC (TODOS.md). In protected
-mode (Windows itself) the count says nothing, and only the screen does.
+forever: the hang of Windows 98 after a reboot with a local APIC (docs/win98se-install.md). In
+protected mode (Windows itself) the count says nothing, and only the screen does.
 
 A processor can also go round for ever while the timer runs: when Windows 98 restarts itself
 without the computer, it may leave CR0.TS set on its way back to real mode. The first instruction
