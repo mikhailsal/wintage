@@ -308,25 +308,25 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
-### A log of the guest's network
+### `ie-open` knows a failure by its title only
 
-**What:** Write down what the guest asked for over HTTP and what came back: address, status code, time. Let tests and `ie-open` look at it.
+**What:** Let `ie-open` fail at once when the page came with an error status, whatever its title is.
 
-**Why:** A recipe sees only the screen. An empty 404 answer, or a site's own error page, looks like a page with another title: `ie-open` waits for a minute and says TIMEOUT. So does the second of two error pages with the same title. A test could also check which requests an old browser sends.
+**Why:** A recipe sees only the screen. An empty 404 answer, or a site's own error page, looks like a page with another title: `ie-open` waits for a minute and says TIMEOUT. So does the second of two error pages with the same title.
 
-**Context:** All traffic of the guest goes through QEMU's user network; its `filter-dump` object writes that to a pcap file, which has to be parsed. A small HTTP proxy on this computer would be another way, with a setting in the browser. Not tried yet. A page from the browser's cache makes no request. HTTPS is encrypted: see the next item. Reading the code from the guest's memory was considered and dropped: old answers stay there, and nothing says which one belongs to the page on the screen.
+**Context:** `WebProxy` knows the status of each request, and a test can look it up (`requests`). A recipe has no way to it: either the proxy puts the status into the title of the page (an option, since that changes the page under test), or a helper in Python plays `ie-open` and watches the log.
 
-**Effort:** M
-**Priority:** P3
+**Effort:** S
+**Priority:** P4
 **Depends on:** None
 
-### HTTPS sites in Windows 98
+### Addresses with `https://` in Windows 98
 
-**What:** Open HTTPS sites in the old browser through a go-between on this computer, which speaks modern TLS to the site and something the browser knows to the guest.
+**What:** Let the old browser open an address that begins with `https://`.
 
-**Why:** Hardly any HTTPS site of today should open in Internet Explorer 5: its root certificates have run out, and it knows only old versions of SSL/TLS and old ciphers, which servers refuse. A certificate of our own alone would not be enough.
+**Why:** Through `wintage proxy` HTTPS sites open as `http://`, with the links in their pages changed. An address that a script puts together, or one typed as `https://`, is still refused. Hardly any HTTPS site of today should open in Internet Explorer 5 by itself: its root certificates have run out, and it knows only old versions of SSL/TLS and old ciphers.
 
-**Context:** Two ways. The simple one: the guest asks for plain `http://`, and the go-between fetches `https://` and rewrites the links. The full one: it answers with a certificate signed by our own root, which is installed in the guest (a recipe); this computer's OpenSSL may refuse protocols and ciphers that old. Nothing has been tried yet: first look at what Internet Explorer 5 says to a real HTTPS site. The root's private key must never go into git. Only if a project needs it: a site under test can be served over plain HTTP.
+**Context:** The proxy would answer `CONNECT` with a certificate signed by our own root, which is installed in the guest (a recipe); this computer's OpenSSL may refuse protocols and ciphers that old. Not tried. The root's private key must never go into git. Only if a project needs it.
 
 **Effort:** L
 **Priority:** P4
@@ -394,18 +394,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 ## Web
 
-### Retro web proxy
-
-**What:** An HTTP proxy for old browsers: maps public host names to local test servers, injects a `window.onerror` reporter into pages (script errors come back as text), logs requests and cookies, and fetches HTTPS-only sites for browsers that speak only HTTP.
-
-**Why:** In IE 5, starcraft.7x.ru showed "Error on page" with no way to read the error (seen through oldweb.today on 2026-12-21). Testing the dev stack needs its host names inside the guest.
-
-**Context:** The guest reaches the host at 10.0.2.2 (QEMU user networking); set the proxy in IE's settings once in the base machine. The reporter must itself run in IE 4/5 and Netscape 4 (no `getElementById`, no `XMLHttpRequest`: report through an image request). starcraft7x is the first consumer: its home page and forum check page.
-
-**Effort:** M
-**Priority:** P2
-**Depends on:** None (Windows 98 SE is installed)
-
 ## Backends
 
 ### VMware backend
@@ -439,6 +427,10 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### Retro web proxy
+
+**Completed:** 2026-12-24. `wintage proxy`, the fixture `wintage_proxy` and the recipe `ie-proxy` (docs/web-proxy.md): names of sites under test, HTTPS sites over plain HTTP, script errors as text with the right line, a log of requests with status, time and cookies. Tried in Internet Explorer 5; the script for errors is written for Netscape 4 too, but not tried there. This is also the log of the guest's network that was asked for, for what goes through the browser's proxy.
 
 ### The first click of a run is slow
 

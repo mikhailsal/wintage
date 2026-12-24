@@ -24,7 +24,8 @@ interface.
   `targets.py` (`name@run`, start, stop), `acting.py` (click, type, press, wait, look), `tables.py`
   (checked TOML tables), `recipe.py` (format), `playing.py`, `journal.py` (what was done with a
   run), `draft.py` (a recipe out of it), `mcp_server.py` (protocol), `mcp_tools.py` (tools),
-  `mcp_view.py` (screens as answers), `cli.py`, `cli_*.py`.
+  `mcp_view.py` (screens as answers), `webproxy.py` (a proxy for the guest's browser),
+  `pagefix.py` (what it changes in a page), `cli.py`, `cli_*.py`.
 - `recipes/<machine>/*.toml`: steps any project may need; format in `docs/recipes.md`. Those of
   one site or program belong to the consumer. No pictures of Windows next to them.
 - `machines/*.toml`: machine definitions, in git. Every field is validated; unknown ones fail.
@@ -157,6 +158,11 @@ Typing (`type`; `key` for combinations):
 - In Windows setup and while Windows boots the layout cannot be read: Latin only, as on a US keyboard.
   So it is in a text mode without `keyb ru` in the memory (a boot menu, a DOS from another disk),
   and where EMM386 has loaded it high.
+The web in the guest (docs/web-proxy.md):
+- `uv run wintage proxy --host site.ru=127.0.0.1:8000` runs until it is stopped and prints each request and
+  each script error; then `play win98se@try1 ie-proxy port=8118` once a run, and `ie-open` by the site's
+  own name, always `http://`. In a test: the fixture `wintage_proxy`.
+- After a script error Internet Explorer may show a window of its own over the page: `esc` closes it.
 Waiting (`wait`, and `click`/`key`/`type` with the same options):
 - Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys),
   `--stable S` (nothing moves for S seconds: a dialog has finished drawing), `--image PNG`

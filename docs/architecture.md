@@ -149,7 +149,7 @@
 - **The guest's own fonts, not OCR, for graphics modes.** General OCR guesses, and is weak at
   letters 7 pixels high. Exact comparison never takes one letter for another and needs no
   library. The price: it reads bitmap fonts only, so web pages in TrueType need another way
-  (the retro proxy gives their text). The fonts are Microsoft's: they stay in `var/`, and the tests
+  (`TODOS.md`: "Read TrueType text"). The fonts are Microsoft's: they stay in `var/`, and the tests
   draw letters of their own (`tests/unit/letters.py`).
 - **Standard library only in the core.** No Pillow, no VNC library, no MCP package: the core is small and runs
   wherever Python 3.11 runs. Dev tools are pinned in `pyproject.toml`, `uv.lock`.
@@ -161,12 +161,12 @@
 - **Memory in a file, not `savevm`, for ready points.** `savevm` keeps the state inside the
   qcow2 disk that made it, and an overlay cannot load it from the disk underneath.
 
+- **A proxy, not a certificate of our own, for today's sites.** The old browser asks for plain
+  `http://` and the proxy (`webproxy.py`) speaks HTTPS to the site. A certificate would have to be
+  installed in each guest, and this computer's OpenSSL may refuse the protocols of 1999.
+
 ## Planned pieces (details in TODOS.md)
 
-- **Retro web proxy**: an HTTP proxy for old browsers. It maps public host names to local test
-  servers, injects a `window.onerror` reporter into every page (script errors come back as
-  text), logs requests and cookies, and can serve HTTPS-only sites to browsers that only speak
-  HTTP.
 - **File exchange**: ISO images built on the fly (`genisoimage`) and inserted through QMP; FAT
   disk images read and written with mtools while the machine is off.
 - **More backends and machines**: VMware (the existing MS-DOS VM), MS-DOS 6.22, Windows 3.11,

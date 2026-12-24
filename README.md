@@ -74,8 +74,11 @@ their own tests.
 - Recipes: steps with a machine in a TOML file, each with what it waits for. `wintage play`, a
   test (`vm.play`) and an AI agent play the same file, and a failure tells the step, the text on
   the screen and leaves a picture. `wintage draft` makes a recipe out of what was done by hand
-  with a throwaway run. Three for Windows 98 are here: the first start of Internet Explorer,
-  opening a page in it, and 24 bits of colour a pixel. See [docs/recipes.md](docs/recipes.md).
+  with a throwaway run. Four for Windows 98 are here: the first start of Internet Explorer,
+  its proxy, opening a page in it, and 24 bits of colour a pixel. See [docs/recipes.md](docs/recipes.md).
+- A web proxy for old browsers, `wintage proxy`: a site under test keeps its own name, today's HTTPS
+  sites open in a browser that cannot speak to them, script errors come back as text, and all
+  requests are written down. See [docs/web-proxy.md](docs/web-proxy.md).
 - A QMP client, a text-screen decoder, PPM-to-PNG and PNG reading, standard library only.
 - An MCP server for AI agents, `wintage mcp`: copy `.mcp.example.json` to `.mcp.json`
   (gitignored) and set the paths. Its tool `act` clicks, types, presses keys, waits for a text, a
