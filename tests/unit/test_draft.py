@@ -13,8 +13,8 @@ import pytest
 from wintage import matching
 from wintage.acting import Step
 from wintage.clicking import Click, Drop
-from wintage.draft import Words, new_texts, write_draft
 from wintage.draft import draft as draft_of_run
+from wintage.draft import new_texts, write_draft
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region
 from wintage.journal import Entry, Shown, step_fields
@@ -22,6 +22,7 @@ from wintage.png import RgbImage, encode_png
 from wintage.qemu import MachinePaths
 from wintage.recipe import parse_recipe
 from wintage.screentext import ScreenText, TextLine
+from wintage.shownwords import UnreadScreenError, Words
 from wintage.typist import NOTHING_DONE, OLD_NOTHING_DONE
 from wintage.waiting import WaitSpec
 
@@ -35,7 +36,14 @@ def words(shown: Shown | None) -> Words:
     text = (shown.text if shown else None) or ""
     lines = tuple(text.splitlines())
     page = tuple(line for _place, line in shown.page) if shown else ()
-    return Words((*lines, *page), lambda pattern: re.search(pattern, text) is not None, page)
+    chosen = shown.highlighted if shown else ()
+    return Words(
+        (*lines, *page),
+        lambda pattern: re.search(pattern, text) is not None,
+        page,
+        chosen,
+        lambda pattern: any(re.search(pattern, line) for line in chosen),
+    )
 
 
 def entry(did: dict[str, object], before: str = "", after: str = "", failed: str = "") -> Entry:
@@ -291,11 +299,72 @@ def test_a_window_that_is_not_known_to_be_new_is_not_waited_for(
     assert (step.get("until_window"), step["until_text"]) == (None, "Open file")
 
 
+def menu(chosen: str, *lines: str, window: str | None = None) -> Shown:
+    """Show a menu with one line or more chosen."""
+    return Shown("\n".join(lines), window=window, highlighted=tuple(chosen.split("|")))
+
+
+def walked(before: Shown, after: Shown, **did: object) -> dict[str, Any]:
+    _, (step,) = draft(went({"keys": ["down"], **did}, before, after))
+    return step
+
+
+def test_an_arrow_key_is_followed_by_the_line_it_highlights() -> None:
+    old, new = menu("Open", "Open", "Exit (1)"), menu("Exit (1)", "Open", "Exit (1)")
+    assert walked(old, new) == {"keys": ["down"], "until_highlighted": r"^Exit \(1\)$"}
+    assert walked(old, menu("Exit (1)", "New text"), until_change=True) == walked(old, new)
+    _, (step, _) = draft(went({"keys": ["down"]}, old, old), went({"keys": ["ret"]}, new, new))
+    assert step["until_highlighted"] == r"^Exit \(1\)$"  # it came late
+    long = "word " * 20
+    assert walked(old, menu(long)) == {"keys": ["down"], "until_highlighted": "^" + long[:59]}
+
+
+@pytest.mark.parametrize(
+    ("chosen", "did"),
+    [
+        ("Open", {}),  # it was the chosen one before
+        ("Exit|Open", {}),  # which of them?
+        (f"E{NO_LETTER}it", {}),
+        ("12", {}),
+        ("Exit", {"keys": ["down", "ret"]}),
+        ("Exit", {"fail_text": "^Exit"}),
+    ],
+)
+def test_a_line_that_proves_nothing_is_not_suggested(chosen: str, did: dict[str, object]) -> None:
+    step = walked(menu("Open", "Open"), menu(chosen, "Open", "Some text"), **did)
+    assert step["until_text"] == "Some text"
+
+
+def test_a_highlighted_line_is_doubted_if_it_was_there() -> None:
+    old = menu("Open", "Open", "Exit")
+    for line, text, doubts in (("Open", None, 1), ("Open", "Exit", 2), ("Exit", "Open", 0)):
+        did: dict[str, object] = {
+            "keys": ["f1"],
+            "until_highlighted": line,
+            **({"until_text": text} if text else {}),
+        }
+        assert draft(went(did, old, old))[0].count("proves nothing") == doubts
+
+
 def test_a_new_text_of_a_web_page_is_better_than_its_window() -> None:
     old = Shown("Shop", page=(("1,2,3,4", "Log in"),), window="Shop")
     new = Shown("Welcome", page=(("1,2,3,4", "Hello, Bob"),), window="Welcome")
     _, (step,) = draft(went({"click": "Log in"}, old, new))
     assert step == {"click": "Log in", "until_text": "Hello, Bob"}
+
+
+@pytest.mark.parametrize("error", [FontsMissingError("no fonts"), UnreadScreenError("cut off")])
+@pytest.mark.parametrize("lost", ["before", "after"])
+def test_a_screen_that_cannot_be_read_does_not_stop_the_draft(error: Exception, lost: str) -> None:
+    shown = {"before": menu("Open", "Open"), "after": menu("Exit", "Exit")}
+
+    def words(asked: Shown | None) -> Words:
+        if asked is shown[lost]:
+            raise error
+        return Words(("Exit",), highlighted=("Exit",)) if asked else Words()
+
+    text = write_draft("m@r", [went({"keys": ["down"]}, shown["before"], shown["after"])], words)
+    assert tomllib.loads(text)["step"] == [{"keys": ["down"], "stable": 1}]
 
 
 def test_a_window_is_suggested_though_the_screen_cannot_be_read() -> None:
@@ -414,7 +483,7 @@ def test_the_page_of_a_picture_is_read_with_it(
         def read(self, _frame: RgbImage) -> ScreenText:
             return ScreenText((blot,))
 
-    monkeypatch.setattr("wintage.draft.reader_of", lambda *_given: Reader())
+    monkeypatch.setattr("wintage.shownwords.reader_of", lambda *_given: Reader())
     (tmp_path / "journal").mkdir()
     (tmp_path / "journal" / "0.png").write_bytes(encode_png(RgbImage(1, 1, b"abc")))
     shown = {"text": None, "picture": "0.png"}
@@ -424,6 +493,29 @@ def test_the_page_of_a_picture_is_read_with_it(
     file.write_text(json.dumps(line) + "\n", encoding="utf-8")
     text = draft_of_run("m@r", cast("Machine", None), MachinePaths(tmp_path))
     assert tomllib.loads(text)["step"] == [{"keys": ["ret"], "until_text": r"Welcome \(1\)"}]
+
+
+def test_the_highlighted_line_of_a_picture_is_found_where_the_windows_were(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [
+        TextLine(word, Region(0, y, 4, 2), (0, 1, 2, 3)) for word, y in (("Open", 0), ("Exit", 2))
+    ]
+    monkeypatch.setattr(
+        "wintage.shownwords.reader_of",
+        lambda *_given: type("Reader", (), {"read": lambda *_: ScreenText(tuple(lines))})(),
+    )
+    (tmp_path / "journal").mkdir()
+    white, blue = b"\xff\xff\xff" * 8, b"\0\0\x80" * 8
+    for name, pixels in (("0.png", blue + white), ("1.png", white + blue)):
+        (tmp_path / "journal" / name).write_bytes(encode_png(RgbImage(4, 4, pixels)))
+    known = {"text": None, "window": "", "layers": [["0,0,4,4", "0,0,4,4", True]]}
+    before, after = ({**known, "picture": name} for name in ("0.png", "1.png"))
+    line = {"did": {"keys": ["down"]}, "ok": True, "message": "", "before": before, "after": after}
+    file = tmp_path / "journal" / "steps.jsonl"
+    file.write_text(json.dumps(line) + "\n", encoding="utf-8")
+    text = draft_of_run("m@r", cast("Machine", None), MachinePaths(tmp_path))
+    assert tomllib.loads(text)["step"] == [{"keys": ["down"], "until_highlighted": "^Exit$"}]
 
 
 def test_a_played_recipe_is_a_remark() -> None:

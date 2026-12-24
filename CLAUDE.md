@@ -23,7 +23,8 @@ interface.
   `highlight.py` (the chosen line of a menu or a list),
   `targets.py` (`name@run`, start, stop), `acting.py` (click, type, press, wait, look), `tables.py`
   (checked TOML tables), `recipe.py` (format), `playing.py`, `journal.py` (what was done with a
-  run), `draft.py` (a recipe out of it), `mcp_server.py` (protocol), `mcp_tools.py` (tools),
+  run), `draft.py` (a recipe out of it), `shownwords.py` (what its screens said),
+  `mcp_server.py` (protocol), `mcp_tools.py` (tools),
   `mcp_view.py` (screens as answers), `webproxy.py` (a proxy for the guest's browser),
   `pagefix.py` (what it changes in a page), `pagetext.py` (the text of the page and its places),
   `pagelink.py` (puts it among the text of the screen), `cli.py`, `cli_*.py`.
