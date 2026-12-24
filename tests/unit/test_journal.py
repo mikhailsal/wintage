@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -224,6 +225,22 @@ def test_a_picture_is_never_written_over(paths: MachinePaths) -> None:
     second = record(Screens(paths, [DOT, DOT]))
     names = [shown.picture for shown in (first.after, second.before, second.after) if shown]
     assert [picture(paths, name or "") for name in names] == [SPOT, DOT, DOT]
+
+
+def test_a_number_is_not_used_again_when_its_picture_was_removed(paths: MachinePaths) -> None:
+    record(Screens(paths, [DOT, SPOT]))
+    (paths.folder / "journal" / "00001.png").unlink()
+    for name in ("7", "8"):  # what a recipe was given is no picture of the journal
+        did: dict[str, object] = {"play": "r", "params": {"picture": f"{name}.png"}}
+        none = OSError("no picture"), OSError("no picture")
+        with recording(cast("Vm", Screens(paths, [*none])), did) as result:
+            result.ok = True
+    with (paths.folder / "journal" / "steps.jsonl").open("a", encoding="utf-8") as file:
+        step = {"did": {}, "ok": True, "message": "", "before": {"text": "Ready"}, "after": None}
+        file.write(json.dumps(step) + "\n")
+    entry = record(Screens(paths, [DOT, DOT]))
+    assert entry.before is not None
+    assert entry.before.picture == "00002.png"
 
 
 @pytest.mark.parametrize("frames", [[ValueError("cut off"), SPOT], [DOT, ValueError("cut off")]])

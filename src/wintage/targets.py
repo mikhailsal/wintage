@@ -31,10 +31,11 @@ from wintage.throwaway import (
     RunOptions,
     discard,
     discard_left,
+    no_starts,
     ready_names,
     run_names,
     run_paths,
-    save_ready,
+    save_locked,
     start_run,
     subfolders,
 )
@@ -184,8 +185,9 @@ def freeze(workspace: Workspace, target: str, tag: str, *, replace: bool) -> str
     machine, _paths, run = resolve(workspace, target)
     if run is None:
         raise UsageError(f"a ready point is made from a throwaway run: {machine.name}@some-name")
-    with running(workspace, target) as vm:
-        save_ready(vm, workspace.paths(machine), tag, replace=replace)
+    base = workspace.paths(machine)
+    with no_starts(base), running(workspace, target) as vm:
+        save_locked(vm, base, tag, replace=replace)
     return f"ready point {tag}: wintage up {machine.name}@some-name --ready {tag}"
 
 

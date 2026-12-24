@@ -9,7 +9,9 @@
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+import fcntl
+import threading
+from contextlib import contextmanager, nullcontext
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -18,9 +20,11 @@ import pytest
 from wintage import targets
 from wintage.qemu import machine_paths
 from wintage.targets import StartOptions, UsageError
+from wintage.throwaway import LOCK
 from wintage.workspace import Workspace
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 
@@ -31,6 +35,35 @@ def workspace(tmp_path: Path) -> Workspace:
         'description = "test machine"\n[qemu]\nmemory_mb = 16\n', encoding="utf-8"
     )
     return Workspace(tmp_path)
+
+
+def test_a_run_is_frozen_only_once_the_starts_are_over(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A start waits for the monitor connection, and lets nobody else take the lock."""
+    order: list[str] = []
+
+    @contextmanager
+    def running(*_: object) -> Iterator[None]:
+        order.append("connected")
+        with (base.folder / LOCK).open("a") as own, pytest.raises(BlockingIOError):
+            fcntl.flock(own, fcntl.LOCK_SH | fcntl.LOCK_NB)  # no start may come in between
+        yield
+
+    monkeypatch.setattr(targets, "running", running)
+    monkeypatch.setattr(targets, "save_locked", lambda *_, **__: order.append("saved"))
+    base = machine_paths(workspace.var_dir, "m")
+    base.folder.mkdir(parents=True)
+    with (base.folder / LOCK).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        freezing = threading.Thread(
+            target=targets.freeze, args=(workspace, "m@r", "tag"), kwargs={"replace": False}
+        )
+        freezing.start()
+        freezing.join(0.2)
+        assert order == []
+    freezing.join(5)
+    assert order == ["connected", "saved"]
 
 
 def test_overview_lists_runs_and_ready_points(workspace: Workspace) -> None:

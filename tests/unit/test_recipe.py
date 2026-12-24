@@ -93,6 +93,28 @@ def test_parameters_are_typed_as_they_are_and_searched_for_as_plain_text() -> No
     assert recipe.signature() == "r url=… title=…"
 
 
+@pytest.mark.parametrize(
+    ("pattern", "value", "there", "other"),
+    [
+        ("(?x)^{t}$", "Order #42", "Order #42", "Order"),
+        ("(?ix: {t} )", "a b", "A B", "ab"),
+        ("^[{t}]$", "a-c", "-", "b"),
+        (r"(o)\1{t}", "23", "oo23", "S"),
+        (r"(o)\1{t}", "٢", "oo٢", "o٢"),
+        (r"\d{t}", "23", "123", "23"),
+    ],
+)
+def test_a_parameter_changes_nothing_around_it(
+    pattern: str, value: str, there: str, other: str
+) -> None:
+    recipe = parse(f"{HEAD}params = ['t']\n[[step]]\nuntil_text = '{pattern}'")
+    (step,) = recipe.fill({"t": value})
+    assert step.wait is not None
+    assert step.wait.text is not None
+    assert re.search(step.wait.text, there)
+    assert not re.search(step.wait.text, other)
+
+
 def test_a_window_and_a_highlighted_line_take_parameters_too() -> None:
     recipe = parse(
         "about = 'a'\nparams = ['title', 'item']\n"
