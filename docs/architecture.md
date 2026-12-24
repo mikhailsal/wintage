@@ -44,7 +44,9 @@
     guest's clock after the last. Whether one was taken stands in the data of the thread's queue: how
     many events wait (at 6) and the time of the last one taken (at 0x3C). A timer moves that time too,
     such as the one of a blinking cursor, and a key that is still on its way does not wait yet. So both
-    count only once the guest has read the keyboard and 2 ticks of its clock have passed. Where the
+    count only once the guest has read the keyboard and 2 ticks of its clock have passed. They count
+    for the program that is in front when the key goes down, and for one that comes up after that:
+    a timer of another one tells nothing of the key. Where the
     queue cannot be read (DOS, setup, a full-screen DOS program, and ctrl-alt-delete, which no program
     gets), the combination stays down until the BIOS shift flags at 0x417 show it, and 0.6 s more;
   - the active window and the focus (`win9x.py`, `pagetables.py`): Windows 95 and 98 keep the list
@@ -60,7 +62,8 @@
     segment of its message queue; that of the window with the focus counts. It is changed with
     Alt+Shift (or Ctrl+Shift), and seen to have changed before the next letter. If it does not change
     they are pressed again, but only after 5 s: a late one pressed twice would change it back. When the
-    guest has read no keys for 0.5 s, the window and its layout are looked at again. Nothing
+    guest has read no keys for 0.5 s, the window and its layout are looked at again, and the typing
+    ends if another window is there, or if that cannot be told any more (not in a DOS window). Nothing
     is changed while a menu is open (class `#32768`, or `BaseBar` for the Start menu). DOS does not
     tell its layout, but `keyb ru` has a combination for each: right Ctrl+Shift for Russian, left for
     Latin; whether the driver is there is seen by its block in the memory (`dosmemory.py`). Where

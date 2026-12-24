@@ -4,6 +4,19 @@ Follow-ups we noticed and have not done yet. Format: `~/.claude/skills/gstack/re
 Priorities: P0 blocks the next release, P1 this cycle, P2 when P0/P1 are clear, P3 nice to have,
 P4 someday.
 
+## Keyboard
+
+### A new window that takes the key within half a second
+
+**What:** Let `Uptake` see that a key was taken by a window that came to the front after the key went down and took it before the next look for windows (0.5 s).
+
+**Why:** Its event is then older than the first look at that window and does not count. The combination is held for up to 10 s, until another event comes there, and the keys after it go down unwatched. Nothing is lost by that, it is only slow.
+
+**Context:** Found by two reviewers with a mock, never seen on Windows 98: 0 of 32 Ctrl+Esc on machines with 5% of a processor took that long. `Uptake._look_again` takes the time of the last event there as the point to count from. To count from the first window's time instead is wrong: a timer of the new window would pass for the key (`test_keys_may_go_to_a_window_that_came_up_meanwhile`). One way: note the times of all queues before the key goes down, if that can be read quickly enough.
+
+**Effort:** S
+**Priority:** P4
+
 ## Machines
 
 ### True Color on `win98se`

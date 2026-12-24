@@ -64,6 +64,11 @@ class Typed(Guest98):
         while self.plan and self.plan[0][0] <= self.now:
             self.plan.pop(0)[1]()
 
+    def swap(self) -> None:
+        """Let the second program come to the front."""
+        self.bring_up(self.first, 0)
+        self.bring_up(self.second, self.other, self.other)
+
     def end(self) -> None:
         """End the first program: nothing is where its queue was."""
         del self.pages[self.data(self.first) // 0x1000]
@@ -164,16 +169,29 @@ def test_what_came_before_does_not_pass_for_the_keys(guest: Typed) -> None:
     assert guest.now >= 2
 
 
+# Value: protects=ctrl stays down while the other key waits, whatever other programs do
+# Value: fails_when=an event of the window that was in front before counts for the one there now
+# Value: why_new=only one queue at a time was busy; seam=none; no_claim=how often Windows does so
+def test_an_event_of_another_program_does_not_pass_for_the_key(guest: Typed) -> None:
+    uptake = Uptake(guest, CTRL_ESC, guest.sleep)
+    guest.plan.append((0.1, guest.swap))
+    guest.at(0.6, guest.second, 0, 1600)
+    uptake.wait()
+    uptake.aim()
+    start = guest.now
+    guest.set(guest.second, 1, 1600)
+    guest.at(start + 0.2, guest.first, 0, 1800)  # a timer of the first program
+    guest.at(start + 2, guest.second, 0, 1700)
+    uptake.wait()
+    assert uptake.tells
+    assert start + 1.94 <= guest.now < start + 2.1
+
+
 @pytest.mark.parametrize("before", [900, 1100])  # its last event: older, newer than the other's
 def test_keys_may_go_to_a_window_that_came_up_meanwhile(guest: Typed, before: int) -> None:
     guest.set(guest.second, 0, before)
     uptake = Uptake(guest, CTRL_ESC, guest.sleep)
-
-    def come() -> None:
-        guest.bring_up(guest.first, 0)
-        guest.bring_up(guest.second, guest.other, guest.other)
-
-    guest.plan.append((0.2, come))
+    guest.plan.append((0.2, guest.swap))
     guest.at(2, guest.second, 0, 1800)
     uptake.wait()
     assert uptake.tells
@@ -223,6 +241,12 @@ def test_windows_not_known_are_looked_for_before_the_keys(guest: Typed, *, there
     uptake = Uptake(guest, CTRL_ESC, guest.sleep)
     assert (uptake.tells, guest.copies) == (there, copies + 1)
     with pytest.raises(WindowsUnreadError) if not there else contextlib.nullcontext():
+        find_inbox(guest)
+
+
+def test_known_lists_without_the_shell_are_unread(guest: Typed) -> None:
+    guest.segment(TITLES, 0x80560E40, 0x800)
+    with pytest.raises(WindowsUnreadError, match="last seen"):  # so they are looked for again
         find_inbox(guest)
 
 

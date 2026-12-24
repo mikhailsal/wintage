@@ -211,8 +211,11 @@ class Vm:
             for at, part in enumerate(parts):
                 if at:
                     self._see_read(keys[:at], sleep)
+                    uptake.aim()
                 down.enter_context(self._held(part))
                 uptake.wait()
+            if len(parts) > 1:
+                self._see_read(keys, sleep)
             if uptake.tells:
                 uptake.settle()
             else:
@@ -223,7 +226,7 @@ class Vm:
         try:
             self.wait_read(sleep)
         except NotTypedError as error:
-            raise HalfTypedError(f"{error} (only {'-'.join(keys)} went down)") from error
+            raise HalfTypedError(f"{error} ({'-'.join(keys)} went down)") from error
 
     def wait_read(self, sleep: Sleep) -> float:
         """Wait until the guest has read all keys; return the seconds, or raise NotTypedError."""

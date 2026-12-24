@@ -133,6 +133,9 @@ def test_the_keys_go_down_one_by_one_where_the_guest_tells_of_them(
         def __init__(self, *_: object) -> None:
             keyboard.log.append("look")
 
+        def aim(self) -> None:
+            keyboard.log.append("aimed")
+
         def wait(self) -> None:
             keyboard.log.append("taken")
             self.tells = taken
@@ -143,7 +146,7 @@ def test_the_keys_go_down_one_by_one_where_the_guest_tells_of_them(
     monkeypatch.setattr("wintage.vm.Uptake", Told)
     vm.press("ctrl-esc")
     held: list[object] = ["settled"] if taken else [0.02, 0.02, COMBO_HOLD_S]
-    down = ["look", "+ctrl", "taken", "+esc", "taken"]
+    down = ["look", "+ctrl", "taken", "aimed", "+esc", "taken"]
     assert keyboard.log[:-1] == [*down, *held, "-esc", "-ctrl"]
 
 
@@ -158,6 +161,9 @@ def test_keys_sent_one_by_one_all_go_up_after_a_failure(
 
         def __init__(self, *_: object) -> None:
             self.waits = 0
+
+        def aim(self) -> None:
+            pass
 
         def wait(self) -> None:
             self.waits += 1
@@ -192,22 +198,32 @@ def test_a_press_cancelled_while_windows_is_looked_at_sends_no_key(
 # Value: protects=a combination is not told as pressed when the guest has not read its first key
 # Value: fails_when=the keys after it are sent all the same
 # Value: why_new=the guest always read the keys of a combination; seam=none; no_claim=QEMU
+@pytest.mark.parametrize("down", ["ctrl", "ctrl-esc"])
 def test_a_combination_ends_when_the_guest_does_not_read_a_key_of_it(
-    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch, down: str
 ) -> None:
+    keys = down.split("-")
+
     class Silent:
         tells = True
 
         def __init__(self, *_: object) -> None:
             pass
 
+        def aim(self) -> None:
+            pass
+
         def wait(self) -> None:
-            keyboard.unread = [10_000]
+            if "+" + keys[-1] in keyboard.log:
+                keyboard.unread = [10_000]
 
     monkeypatch.setattr("wintage.vm.Uptake", Silent)
-    with pytest.raises(HalfTypedError, match=r"busy or hung \(only ctrl went down\)"):
+    with pytest.raises(HalfTypedError, match=rf"busy or hung \({down} went down\)"):
         vm.press("ctrl-esc")
-    assert [event for event in keyboard.log if isinstance(event, str)] == ["+ctrl", "-ctrl"]
+    assert [event for event in keyboard.log if isinstance(event, str)] == [
+        *("+" + key for key in keys),
+        *("-" + key for key in reversed(keys)),
+    ]
 
 
 def test_a_single_key_is_short(vm: Vm, keyboard: Keyboard) -> None:

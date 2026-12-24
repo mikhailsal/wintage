@@ -139,6 +139,18 @@ class Uptake:
                     return
                 self._sleep(LOOK_S)
 
+    def aim(self) -> None:
+        """See which program is in front now: do it before each further key goes down.
+
+        What another one took does not tell of that key: a timer may have woken it.
+        """
+        if self._inboxes:
+            with contextlib.suppress(WindowsUnreadError):
+                inbox = find_inbox(self._guest)
+                if inbox is not None:
+                    self._inboxes.clear()
+                    self._wait_empty(inbox)
+
     def wait(self) -> None:
         """Wait until a program has taken the key that went down; if none does, it tells no more."""
         start = again = time.monotonic()
