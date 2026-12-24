@@ -55,6 +55,7 @@ PRESS_PAUSE_S = 0.04
 COMBO_HOLD_S = 0.6  # where the guest does not tell when it has taken a combination
 TYPE_HOLD_S = 0.04
 BUTTON_HOLD_S = 0.1
+MEMORY_PART = 16 << 20
 DOUBLE_PAUSE_S = 0.08  # Windows takes two clicks within 0.5 s as a double one
 SAVE_MEMORY_TIMEOUT = 120.0
 WRITER_TIMEOUT = 10.0  # s for the last piece of the memory to reach the disk
@@ -112,8 +113,14 @@ class Vm:
         return memory
 
     def whole_memory(self) -> bytes:
-        """Return all of the guest's physical memory."""
-        return self.read_memory(0, self.machine.qemu.memory_mb << 20)
+        """Return all of the guest's physical memory, a part at a time while the guest runs.
+
+        QEMU answers when a part is in its file. With a busy disk the whole could take longer than
+        an answer is waited for, and the machine would pass for one that hangs.
+        """
+        size = self.machine.qemu.memory_mb << 20
+        parts = range(0, size, MEMORY_PART)
+        return b"".join(self.read_memory(at, min(MEMORY_PART, size - at)) for at in parts)
 
     def text_screen(self) -> TextScreen | None:
         """Return the text screen, or None when the BIOS says a graphics mode is on."""

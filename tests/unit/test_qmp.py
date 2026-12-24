@@ -123,3 +123,33 @@ def test_a_busy_monitor_is_explained(tmp_path: Path) -> None:
 def test_unused_client_refuses_commands(tmp_path: Path) -> None:
     with pytest.raises(QmpError, match="not connected"):
         QmpClient(tmp_path / "none.sock").execute("query-status")
+
+
+def test_after_a_silence_nothing_more_is_sent(tmp_path: Path) -> None:
+    """QEMU would press the key all the same, and whoever sees an error presses it again."""
+    path = tmp_path / "qmp.sock"
+    seen: list[dict[str, object]] = []
+    script: Script = [
+        ("qmp_capabilities", [{"return": {}}]),
+        ("screendump", []),
+        ("input-send-event", [{"return": {}}]),
+    ]
+    thread = start_server(path, script, seen)
+    with QmpClient(path, timeout=0.2) as qmp:
+        with pytest.raises(TimeoutError):
+            qmp.execute("screendump")
+        with pytest.raises(TimeoutError, match="was not sent"):
+            qmp.execute("input-send-event")
+    thread.join(5)
+    assert [each["execute"] for each in seen] == ["qmp_capabilities", "screendump"]
+    path.rename(tmp_path / "away.sock")
+    with pytest.raises(FileNotFoundError):
+        qmp.connect()
+    with pytest.raises(QmpError, match="not connected"):  # nor over the old connection
+        qmp.execute("input-send-event")
+    again = tmp_path / "again.sock"
+    start_server(again, [("qmp_capabilities", [{"return": {}}]), ("stop", [{"return": {}}])], [])
+    again.rename(path)
+    qmp.connect()  # a new connection begins anew
+    assert qmp.execute("stop") == {}
+    qmp.close()

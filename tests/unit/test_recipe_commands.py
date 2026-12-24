@@ -18,6 +18,7 @@ from wintage.mcp_server import Cancel, JsonObject
 from wintage.mcp_tools import Toolbox
 from wintage.png import RgbImage, decode_png
 from wintage.qemu import MachinePaths
+from wintage.qmp import QmpClient
 from wintage.targets import UsageError
 from wintage.win9x import WindowsUnreadError
 from wintage.workspace import Workspace
@@ -38,6 +39,7 @@ class FakeVm:
 
     def __init__(self, folder: Path) -> None:
         self.paths = MachinePaths(folder, folder.parent)
+        self.qmp = QmpClient(self.paths.qmp_socket)
         self.did: list[str] = []
         self.has_picture = True
 
