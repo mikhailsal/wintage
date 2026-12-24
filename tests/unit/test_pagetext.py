@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from wintage.pagetext import PageText, Piece, answer_question, script, script_tag
+from wintage.pagetext import WHOLE, PageText, Piece, answer_question, read_pages, script, script_tag
 
 PART = 50  # letters
 
@@ -80,6 +80,17 @@ def test_an_older_state_that_comes_late_is_left_out() -> None:
     show(page, "new", count=2)
     show(page, "old", count=1)
     assert texts(page) == ["new"]
+
+
+def test_a_page_that_moves_is_told_of_until_its_new_places_come() -> None:
+    page = PageText()
+    show(page, "a")
+    page.take("/page?s=1000.5&n=2&moved=1")
+    page.take("/page?s=1000.5&n=1&moved=1")  # of a move before
+    assert [each.moved for each in read_pages(answer_question(page, WHOLE)[1])] == [True]
+    show(page, "a", count=2)
+    page.take("/page?s=1000.5&n=2&moved=1")  # late
+    assert [each.moved for each in page.pages()] == [False]
 
 
 def test_a_frame_that_moves_is_there_once() -> None:

@@ -32,6 +32,7 @@ from wintage.win9x import WindowsUnreadError
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from wintage.pagelink import PageView
     from wintage.vm import Vm
 
 BLACK = RgbImage(4, 2, bytes(24))
@@ -67,7 +68,7 @@ class FakeVm:
             raise frame
         return frame
 
-    def read_screen(self, _frame: RgbImage) -> TextScreen:
+    def read_screen(self, _frame: RgbImage, _page: PageView | None) -> TextScreen:
         return TextScreen(VideoState(3, 80, 25, 0, 0, 0), ("Error",), ())
 
     def type_text(self, text: str, _sleep: Callable[[float], None]) -> None:
@@ -316,7 +317,7 @@ def test_a_failure_left_from_before_is_told_from_a_new_one(
     words: str | Exception, old: set[str], asked: dict[str, Any]
 ) -> None:
     class Reading(FakeVm):
-        def read_screen(self, frame: RgbImage) -> TextScreen:
+        def read_screen(self, frame: RgbImage, _page: PageView | None) -> TextScreen:
             assert (frame, self.did) == (BLACK, [])  # before the input
             if isinstance(words, Exception):
                 raise words

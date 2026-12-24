@@ -57,8 +57,13 @@ Start, alt-f4 closes, tab, arrows, alt-letter for menus).
 with `active`, only from the active one. Above it stand the active window and the control with the \
 focus, by their real titles, as Windows 95 and 98 keep them, and the highlighted line of a menu or \
 a list. \
-A letter that cannot be read is \N{REPLACEMENT CHARACTER}; TrueType text (web pages) is not read: \
+A letter that cannot be read is \N{REPLACEMENT CHARACTER}; TrueType text is not read: \
 ask for an image.
+- So it is with a web page, unless Internet Explorer goes through `wintage proxy` (a program on \
+the host, docs/web-proxy.md) and the recipe `ie-proxy` was played in this run: then the page's \
+text, links, fields and buttons are among the lines like any other. "[____]" is an empty field, \
+"[x]" and "[ ]" a checkbox, "(*)" and "( )" a radio button. A page tells of a change 1-3 s late: \
+after a click wait for a text that only the new page has.
 """
 
 _MACHINE: JsonObject = {

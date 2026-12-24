@@ -53,7 +53,7 @@ their own tests.
   (never into git): every line with its place, menus, bold titles and disabled buttons too, in
   1-2 s. Before the fonts are copied, `text` and `find` in a graphics mode end with an error that
   names that command. What cannot be read, such as a letter under the mouse pointer, shows as "�". TrueType
-  text (web pages, WordPad, often a DOS window) is not read yet.
+  text (WordPad, often a DOS window) is not read yet; web pages tell theirs through the proxy (below).
 - What is in front: `wintage front` tells the active window and the control with the focus by their
   real titles, read from the memory of Windows 98, and the highlighted line of a menu or a list, in
   text modes too. `text --active` and `find --active` leave out the windows behind, and a click on a
@@ -79,7 +79,7 @@ their own tests.
   its proxy, opening a page in it, and 24 bits of colour a pixel. See [docs/recipes.md](docs/recipes.md).
 - A web proxy for old browsers, `wintage proxy`: a site under test keeps its own name, today's HTTPS
   sites open in a browser that cannot speak to them, script errors come back as text, all
-  requests are written down, and `wintage page` tells the text of the page and where to click it. See [docs/web-proxy.md](docs/web-proxy.md).
+  requests are written down, and the text of a page becomes a part of the text on the screen: links, buttons and fields can be clicked by it. See [docs/web-proxy.md](docs/web-proxy.md).
 - A QMP client, a text-screen decoder, PPM-to-PNG and PNG reading, standard library only.
 - An MCP server for AI agents, `wintage mcp`: copy `.mcp.example.json` to `.mcp.json`
   (gitignored) and set the paths. Its tool `act` clicks, types, presses keys, waits for a text, a

@@ -67,6 +67,10 @@ timeout = 90
 | `fail_text` | a regular expression that means failure: the step ends at once |
 | `timeout` | seconds, 60 by default |
 
+Beside `about` and `params`, `page_port = "{port}"` says that after this recipe the browser goes through the
+`wintage proxy` at this port. The machine keeps it, and the text of web pages is then a part of the text
+on the screen, for `click` and `until_text` too ([web-proxy.md](web-proxy.md)). Only a recipe that sets up a browser needs it.
+
 `click` wants one place: a text that is not there, or is in several places, fails the step
 (`NOT CLICKED`) before anything is typed. Of several places, one where the text is the whole line
 wins: `Open` over `Open with`. If that does not settle it, the places in the active window alone

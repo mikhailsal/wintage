@@ -161,12 +161,18 @@ def test_a_text_with_braces_can_be_written_down(text: str) -> None:
         (HEAD + "[[step]]\nuntil_text = '{ulr}'", "{ulr} is not in params"),
         (HEAD + "params = ['a']\n[[step]]\nstable = 1", "'a' is used nowhere"),
         (HEAD + "params = ['a', 'a']\n[[step]]\nuntil_text = '{a}'", "twice"),
+        (HEAD + "page_port = '{port}'\n[[step]]\nstable = 1", "{port} is not in params"),
         (HEAD + "params = ['A']\n[[step]]\nstable = 1", "bad parameter name"),
     ],
 )
 def test_mistakes_are_refused(source: str, words: str) -> None:
     with pytest.raises(DefinitionError, match=words):
         parse(source)
+
+
+def test_a_port_alone_uses_its_parameter() -> None:
+    recipe = parse(HEAD + "params = ['port']\npage_port = '{port}'\n[[step]]\nstable = 1")
+    assert recipe.proxy_port({"port": "81"}) == 81
 
 
 def test_a_picture_lies_next_to_the_recipe(tmp_path: Path) -> None:

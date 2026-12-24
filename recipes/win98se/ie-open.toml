@@ -1,5 +1,6 @@
 # Pages come over the network; from the guest, 10.0.2.2 is this computer's 127.0.0.1.
 # The title must differ from the one of the page before: the old one would pass for the new one.
+# It is read off the title bar, not asked of the active window: that may be a message about a script error.
 # Give the title as the title bar shows it: from its first character on, and only the first 95 or so
 # of a longer one. A page without a title shows its address there.
 # Failures are the browser's own error pages, and every page whose title begins with "HTTP 4xx " or
@@ -12,6 +13,7 @@ params = ["url", "title"]
 
 [[step]]
 keys = ["ctrl-o"]
+until_window = "^Открыть$"  # not only its text: a web page may have the same
 until_text = "Открыть:"
 
 [[step]]

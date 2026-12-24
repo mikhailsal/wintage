@@ -217,6 +217,25 @@ def test_a_line_highlighted_before_its_window_was_active_does_not_count(late: in
         run(machine, WaitSpec(highlighted="Open", timeout=4))
 
 
+@pytest.mark.parametrize("late", range(20))
+def test_the_text_of_the_next_page_does_not_count_for_the_window_before(late: int) -> None:
+    turn = 1 + late / 20
+
+    class Browser(Drawn):
+        def read_screen(self, frame: RgbImage | None = None) -> AnyScreen:
+            self.t += 0.1  # the page is asked after the picture was taken
+            screen = super().read_screen(frame)
+            assert isinstance(screen, ScreenText)
+            told = tuple(replace(line, on_page=True) for line in screen.lines)
+            return ScreenText(told if self.t >= turn else ())
+
+    machine = Browser(
+        title=lambda t: "Old" if t < turn else "New", screen=lambda _t: frame((0, 0, 8, 8))
+    )
+    with pytest.raises(WaitTimeoutError, match="active window: 'New'"):
+        run(machine, WaitSpec(window="Old", text="Open", timeout=4))
+
+
 def test_unread_windows_are_looked_for_once_in_a_look() -> None:
     looks = []
 

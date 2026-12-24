@@ -25,7 +25,8 @@ interface.
   (checked TOML tables), `recipe.py` (format), `playing.py`, `journal.py` (what was done with a
   run), `draft.py` (a recipe out of it), `mcp_server.py` (protocol), `mcp_tools.py` (tools),
   `mcp_view.py` (screens as answers), `webproxy.py` (a proxy for the guest's browser),
-  `pagefix.py` (what it changes in a page), `pagetext.py` (the text of the page and its places), `cli.py`, `cli_*.py`.
+  `pagefix.py` (what it changes in a page), `pagetext.py` (the text of the page and its places),
+  `pagelink.py` (puts it among the text of the screen), `cli.py`, `cli_*.py`.
 - `recipes/<machine>/*.toml`: steps any project may need; format in `docs/recipes.md`. Those of
   one site or program belong to the consumer. No pictures of Windows next to them.
 - `machines/*.toml`: machine definitions, in git. Every field is validated; unknown ones fail.
@@ -164,9 +165,11 @@ The web in the guest (docs/web-proxy.md):
 - `uv run wintage proxy --host site.ru=127.0.0.1:8000` runs until it is stopped and prints each request and
   each script error; then `play win98se@try1 ie-proxy port=8118` once a run, and `ie-open` by the site's
   own name, always `http://`. In a test: the fixture `wintage_proxy`.
-- `uv run wintage page "Log in"` waits for a text on the web page and prints where to click it (`x,y`, for `click --at`);
-  with no pattern it prints all that the page shows. It asks the running proxy; in a test:
-  `wintage_proxy.page.wait_for("Log in")[0].region.center`. After a click ask for a text that only the new page has.
+- After `ie-proxy` the text of a web page is a part of the screen's, while the proxy runs: `click "Log in"`, `wait "Welcome"`,
+  `text`, recipes and MCP take it like any other (`[____]` an empty field, `[x]`/`[ ]` a checkbox, `(*)`/`( )` a radio
+  button). A page tells of a change 1-3 s late: after a click wait for a text that only the new page has.
+- `uv run wintage page "Log in"` asks the proxy itself, whatever lies over the browser: it waits for a text on the web page and prints where to click it (`x,y`, for `click --at`);
+  with no pattern it prints all that the page shows. In a test: `wintage_proxy.page.wait_for("Log in")[0].region.center`.
 - After a script error Internet Explorer may show a window of its own over the page: `esc` closes it.
 Waiting (`wait`, and `click`/`key`/`type` with the same options):
 - Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys),
@@ -198,7 +201,7 @@ Text in graphics modes (`text`, `find`, `wait`):
 - Exact letters or "�": a mouse pointer over a word hides a letter, and a pattern with that letter
   does not match. Letters that look the same (Latin and Cyrillic "C", "I" and "l") match each other.
 - Case matters: "Display", not "display" (or `(?i)`). Reading a changed screen takes 1-2 s.
-- Not read: TrueType text (web pages: `wintage page`; WordPad, often a DOS window: `alt-ret` makes it full screen,
+- Not read: TrueType text (web pages: only through the proxy, above; WordPad, often a DOS window: `alt-ret` makes it full screen,
   a text mode that is read).
 - `fonts` refuses while the machine runs, with no disk, without `mcopy` (mtools), or when
   `var/<name>/fonts` holds anything but plain `.fon` files; the old fonts stay then.

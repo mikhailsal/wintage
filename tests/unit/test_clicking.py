@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import tomllib
+from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from wintage import acting
 from wintage.acting import Step, give_input, perform
-from wintage.clicking import Click, aim
+from wintage.clicking import PAGE_LAG_S, Click, aim
 from wintage.draft import Words, write_draft
 from wintage.fontfiles import FontsMissingError
 from wintage.front import Front, Layer
 from wintage.image import Region
 from wintage.journal import Entry, step_fields
+from wintage.pagelink import PageView
 from wintage.png import RgbImage
 from wintage.pointer import NotClickedError
+from wintage.qemu import MachinePaths
 from wintage.recipe import parse_recipe
 from wintage.screentext import ScreenText, TextLine
 from wintage.textscreen import TextScreen, VideoState
@@ -24,7 +29,6 @@ from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen
@@ -49,6 +53,7 @@ class FakeVm:
     def __init__(self, screen: AnyScreen = SCREEN, windows: Front | None = None) -> None:
         self.screen = screen
         self.windows = windows
+        self.paths = MachinePaths(Path("none"))  # so there is no proxy
         self.did: list[str] = []
         self.at = (-1, -1)
         self.reference: RgbImage | None = None
@@ -56,7 +61,7 @@ class FakeVm:
     def frame(self) -> RgbImage:
         return (BEFORE, POINTED, AFTER)[min(len(self.did), 2)]
 
-    def read_screen(self, _frame: RgbImage) -> AnyScreen:
+    def read_screen(self, _frame: RgbImage, _page: PageView | None = None) -> AnyScreen:
         return self.screen
 
     def front(self, _frame: RgbImage) -> Front:
@@ -188,7 +193,7 @@ class ChangingVm(FakeVm):
         shade = min(len(self.did), len(self.screens) - 1)
         return RgbImage(200, 60, bytes([shade] * 36_000))
 
-    def read_screen(self, frame: RgbImage) -> AnyScreen:
+    def read_screen(self, frame: RgbImage, _page: PageView | None = None) -> AnyScreen:
         return self.screens[frame.pixels[0]]
 
 
@@ -202,7 +207,7 @@ HERE, THERE, GONE = (
     [
         ((HERE, GONE), ["to 16,12"], "'OK' is not on the screen"),
         ((HERE, THERE), ["to 16,12", "to 56,32", "left False", "x"], ""),
-        ((HERE, THERE) * 3, ["to 16,12", "to 56,32"] * 2 + ["to 16,12"], "does not stay"),
+        ((HERE, THERE) * 5, ["to 16,12", "to 56,32"] * 4, "does not stay"),
     ],
 )
 def test_a_text_that_left_while_the_pointer_was_on_its_way_is_not_clicked(
@@ -215,6 +220,87 @@ def test_a_text_that_left_while_the_pointer_was_on_its_way_is_not_clicked(
     assert outcome.message.startswith("NOT CLICKED") == bool(message)
 
 
+def on_page(text: str, y: int, *, moved: bool = False) -> ScreenText:
+    return ScreenText((replace(line(text, 10, y), on_page=True, moved=moved),))
+
+
+@pytest.mark.parametrize(
+    ("screens", "did"),
+    [
+        ((on_page("OK", 0),) * 3, ["to 16,12", "left False"]),
+        # scrolled before the first look, and told only after it
+        ((on_page("OK", 0), *[on_page("OK", 20)] * 2), ["to 16,12", "to 16,32", "left False"]),
+        (  # a long page: it has said that it moves, but not yet where to
+            (*[on_page("OK", 0, moved=True)] * 3, *[on_page("OK", 20)] * 2),
+            ["to 16,12", "to 16,32", "left False"],
+        ),
+        ((on_page("O.", 0), *[on_page("OK", 0)] * 2), ["to 16,12", "left False"]),
+    ],
+)
+def test_a_text_of_a_page_is_clicked_once_it_was_told_twice(
+    screens: tuple[AnyScreen, ...], did: list[str]
+) -> None:
+    """The picture of the place says nothing: the page tells later than it draws."""
+
+    class Page(FakeVm):
+        reads = -1
+
+        def frame(self) -> RgbImage:
+            return BEFORE
+
+        def read_screen(self, _frame: RgbImage, _page: PageView | None = None) -> AnyScreen:
+            self.reads += 1
+            return screens[self.reads]
+
+    vm, slept = Page(), list[float]()
+    step = Step(click=Click("O."), wait=WaitSpec(change=True))
+    assert perform(cast("Vm", vm), step, slept.append).ok
+    assert vm.did == did
+    assert PAGE_LAG_S in slept
+
+
+def test_a_page_drawn_anew_is_given_time_to_tell_its_places() -> None:
+    """The third look comes at once after the second, and hears the same old place."""
+
+    class Page(FakeVm):
+        reads = -1
+
+        def frame(self) -> RgbImage:
+            return BEFORE if self.reads < 1 else POINTED
+
+        def read_screen(self, _frame: RgbImage, _page: PageView | None = None) -> AnyScreen:
+            self.reads += 1
+            return on_page("OK", 0 if self.reads < 3 else 20)
+
+    vm, slept = Page(), list[float]()
+    aim(cast("Vm", vm), Click("OK"), BEFORE, slept.append)
+    assert vm.did == ["to 16,12", "to 16,32"]
+    assert slept.count(PAGE_LAG_S) == 3
+
+
+def test_a_failure_that_a_page_tells_after_the_click_is_a_new_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[tuple[int, PageView | None]] = []
+
+    class Page(FakeVm):
+        def read_screen(self, _frame: RgbImage, page: PageView | None = None) -> AnyScreen:
+            asked.append((len(self.did), page))
+            return self.screen
+
+    vm, seen = Page(HERE), PageView(codepage="cp1251")
+    told: list[int] = []
+
+    def look(_vm: object, _frame: RgbImage) -> PageView:
+        told.append(len(vm.did))
+        return seen
+
+    monkeypatch.setattr(acting, "look_at_page", look)
+    perform(cast("Vm", vm), Step(click=Click("OK"), wait=WaitSpec(text="x", fail_text="Error")))
+    assert told == [1]  # the pointer has moved, and nothing was clicked
+    assert (2, seen) in asked
+
+
 def test_a_text_that_left_while_the_screen_was_read_is_not_clicked() -> None:
     """It lit up under the pointer, and was replaced before the eyes were off the first picture."""
 
@@ -225,7 +311,7 @@ def test_a_text_that_left_while_the_screen_was_read_is_not_clicked() -> None:
             shade = min(len(self.did) + max(0, self.reads - 1), 2)
             return RgbImage(200, 60, bytes([shade] * 36_000))
 
-        def read_screen(self, frame: RgbImage) -> AnyScreen:
+        def read_screen(self, frame: RgbImage, _page: PageView | None = None) -> AnyScreen:
             self.reads += 1
             return super().read_screen(frame)
 
@@ -271,7 +357,7 @@ def test_a_screen_nobody_can_read_is_not_clicked() -> None:
     """So a draft leaves the step out: nothing after the click was typed either."""
 
     class Unread(FakeVm):
-        def read_screen(self, _frame: RgbImage) -> AnyScreen:
+        def read_screen(self, _frame: RgbImage, _page: PageView | None = None) -> AnyScreen:
             raise FontsMissingError("no fonts")
 
     vm = Unread()

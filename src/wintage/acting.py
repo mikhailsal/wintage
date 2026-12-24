@@ -16,6 +16,7 @@ from wintage.image import Region, diff_box
 from wintage.keys import parse_combo
 from wintage.layouts import check_text
 from wintage.matching import SlowPatternError
+from wintage.pagelink import look_at_page
 from wintage.pointer import NOT_CLICKED, NotClickedError
 from wintage.qmp import QmpError
 from wintage.typist import (
@@ -38,6 +39,7 @@ from wintage.waiting import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from wintage.pagelink import PageView
     from wintage.png import RgbImage
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen, WaitResult
@@ -151,12 +153,15 @@ def _give(
     vm: Vm, step: Step, before: RgbImage | None, sleep: Sleep, done: list[str]
 ) -> tuple[Step, RgbImage | None]:
     check_machine(vm, step.text, step.keys)
+    page: PageView | None = None
     if step.click:
         before = aim(vm, step.click, before or vm.frame(), sleep)
+        if step.wait and step.wait.fail_text is not None:
+            page = look_at_page(vm, before)  # it says only how it is now, so ask before the click
         vm.press_button(step.click.button, double=step.click.double, sleep=sleep)
         done.append("click")
     if step.wait and before and step.acts:  # not before the click: reading takes a while
-        step = replace(step, wait=_knowing_old_failure(vm, step.wait, before))
+        step = replace(step, wait=_knowing_old_failure(vm, step.wait, before, page))
     if before and not step.click and (_only_stable(step.wait) or (step.wait and step.wait.change)):
         before = _with_layout(vm, step, before, sleep)
     if step.text:
@@ -176,12 +181,14 @@ def _with_layout(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> RgbImage
     return vm.frame()
 
 
-def _knowing_old_failure(vm: Vm, spec: WaitSpec, before: RgbImage) -> WaitSpec:
+def _knowing_old_failure(
+    vm: Vm, spec: WaitSpec, before: RgbImage, page: PageView | None
+) -> WaitSpec:
     """Look which texts that mean failure were there before an input, from an earlier one."""
     if spec.fail_text is None:
         return spec
     try:
-        old = frozenset(vm.read_screen(before).matching(spec.fail_text))
+        old = frozenset(vm.read_screen(before, page).matching(spec.fail_text))
     except FontsMissingError:
         return spec
     return replace(spec, old_failures=old)

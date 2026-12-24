@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from wintage.acting import Outcome, perform
 from wintage.fontfiles import FontsMissingError
+from wintage.pagelink import remember_proxy
 from wintage.qmp import QmpError
 from wintage.typist import NotTypedError, check_machine
 from wintage.waiting import MachineStateError, telling_loss
@@ -68,6 +69,8 @@ def play(
             say(f"RECIPE FAILED: {recipe.name}, {where}: {outcome.message}")
             return Played(ok=False, lines=tuple(lines), outcome=outcome)
         say(f"{number}/{len(steps)} {step.describe()}: {outcome.message}")
+    if recipe.page_port:
+        remember_proxy(vm.paths, recipe.proxy_port(values))
     say(f"played {recipe.name}")
     return Played(ok=True, lines=tuple(lines), outcome=outcome)
 

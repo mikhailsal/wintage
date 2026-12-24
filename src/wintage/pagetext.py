@@ -11,19 +11,24 @@ do not know a word's place (Netscape, Internet Explorer 4) say nothing.
 
 from __future__ import annotations
 
+import json
 import re
 import threading
 import time
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
+from typing import Any, TypeVar
 from urllib.parse import parse_qs, urlsplit
 
 from wintage.image import Region
 from wintage.matching import spans_in
 from wintage.pagefix import unescape
 
+_T = TypeVar("_T")
+
 SCRIPT_PATH = "/page.js"
 TOLD_PATH = "/page"
 ASK = "/page?"  # with no host: what `wintage page` asks
+WHOLE = ASK + "whole=1"  # all that is known, for a program
 MOST_PARTS = 400  # about half a megabyte
 _FIELDS = (6, 7)  # of a line that tells one piece: its kind, its place, its text and its words
 _HEAD_FIELDS = 6
@@ -35,14 +40,17 @@ NOT_FOUND = 408  # the status of an answer to `wintage page`: it was waited for 
 # over several cells of a table it is that of the whole table: so only single words are asked.
 SCRIPT = """
 var wintage={start:wintageStart+"."+Math.floor(Math.random()*1e6),
-count:0,walk:0,walking:false,seen:null,told:"",pictures:new Array()};
+count:0,walk:0,walking:false,seen:null,told:"",sent:0,lie:null,moved:false,pictures:new Array()};
 function wintageLook(){
 var w=wintage,b=document.body,d=document,t=new Date().getTime(),all,i;
 if(w.walking&&t-w.busy<5000)return;
 if(w.walking){w.walking=false;w.seen=null;}
 if(!b||d.readyState=="loading")return;
-var now=[d.title,wintagePlace(),b.scrollHeight,wintageFields(false),b.innerText].join("|");
+var now=[d.title,wintagePlace(),b.scrollHeight,wintageFields(false),b.innerText].join("|"),
+lie=wintageLie();
 if(now==w.seen&&t<w.again)return;
+if(w.lie!=null&&lie!=w.lie)wintageMoved();
+w.lie=lie;
 w.seen=now;w.place=wintagePlace();w.width=b.clientWidth;w.height=b.clientHeight;w.line=null;
 w.rows=[["page",top==self?1:0,screenLeft,screenTop,wintageClean(d.title),
 location.href].join("\\t")];
@@ -56,6 +64,12 @@ setTimeout("wintageWalk("+w.walk+")",10);}
 function wintagePlace(){
 var b=document.body;
 return [screenLeft,screenTop,b.clientWidth,b.clientHeight,b.scrollLeft,b.scrollTop].join("|");}
+function wintageLie(){return wintagePlace()+"|"+document.body.scrollHeight;}
+function wintageMoved(){
+var w=wintage;
+if(w.moved)return;
+w.moved=true;w.note=new Image();
+w.note.src="http://{host}/page?s="+w.start+"&n="+(w.count+1)+"&moved=1";}
 function wintageClean(s){return String(s).substring(0,1000).replace(/[\\r\\n\\t]/g," ");}
 function wintageRow(kind,left,top,right,bottom,text){
 var w=wintage;
@@ -87,7 +101,8 @@ else{wintageEnd();w.line={left:x,top:y,right:right,bottom:end,text:text,words:"0
 function wintageWalk(walk){
 var w=wintage,r=w.range,until=new Date().getTime()+60,word,place,far,side;
 if(walk!=w.walk)return;
-if(!document.body||wintagePlace()!=w.place){w.walking=false;w.seen=null;return;}
+if(!document.body||wintagePlace()!=w.place){w.walking=false;w.seen=null;wintageMoved();return;}
+if(wintageLie()!=w.lie)wintageMoved();
 while(r&&new Date().getTime()<until){
 word=r.duplicate();word.expand("word");place=word.getBoundingClientRect();
 side=wintageHidden(place);
@@ -104,7 +119,9 @@ if(r){setTimeout("wintageWalk("+walk+")",20);return;}
 wintageEnd();
 word=w.rows.join("\\n")+wintageFields(true);
 w.walking=false;w.again=w.busy+Math.max(5000,5*(w.busy-w.began));
-if(word!=w.told){w.told=word;wintageSend(word);}}
+if(word!=w.told||w.moved||w.busy>w.sent+30000){
+w.told=word;w.moved=false;w.sent=w.busy;wintageSend(word);}
+if(wintageLie()!=w.lie){w.seen=null;wintageMoved();}}
 function wintageFields(whole){
 var out="",tags=["INPUT","BUTTON","TEXTAREA","SELECT","IMG"],i,j,all,e,p,kind,text,row;
 for(i=0;i<tags.length;i++){
@@ -165,6 +182,7 @@ class Page:
     mark: str  # of the script in it: the time by the guest's clock, "." and a random number
     corner: tuple[int, int]  # on the screen
     pieces: tuple[Piece, ...]
+    moved: bool = False  # it was scrolled or has grown since: the places are old
 
     @property
     def started(self) -> int:
@@ -193,6 +211,7 @@ class PageText:
         """Begin with no page."""
         self._pages: list[Page] = []
         self._known: dict[str, int] = {}  # the marks of all pages, and the last count of each
+        self._moved: dict[str, int] = {}  # the count that tells the places after a move
         self._parts: dict[tuple[str, int], dict[int, str]] = {}
         self._news = threading.Condition()  # guards all of it
         self._changes = 0
@@ -201,8 +220,12 @@ class PageText:
         """Read one part of what a page tells."""
         words = dict(pair.partition("=")[::2] for pair in urlsplit(url).query.split("&"))
         try:
-            count, number, total = (int(words[key]) for key in ("n", "i", "of"))
-            mark = words["s"]
+            mark, count = words["s"], int(words["n"])
+            if "moved" in words and _MARK.fullmatch(mark):
+                with self._news:
+                    self._moved[mark] = max(count, self._moved.get(mark, 0))
+                return
+            number, total = int(words["i"]), int(words["of"])
         except (KeyError, ValueError):
             return
         if not _MARK.fullmatch(mark) or not 0 <= number < total <= MOST_PARTS:
@@ -243,10 +266,17 @@ class PageText:
         self._pages = [page, *kept]
         return True
 
+    def pages(self) -> list[Page]:
+        """Return the page in front and its frames."""
+        with self._news:
+            return [
+                replace(each, moved=self._moved.get(each.mark, 0) > self._known[each.mark])
+                for each in self._pages
+            ]
+
     def pieces(self) -> list[Piece]:
         """Return all that is to be seen, from top to bottom."""
-        with self._news:
-            every = [piece for page in self._pages for piece in page.pieces]
+        every = [piece for page in self.pages() for piece in page.pieces]
         return sorted(every, key=lambda piece: (piece.region.y, piece.region.x))
 
     def find(self, pattern: str) -> list[Piece]:
@@ -273,6 +303,8 @@ class PageText:
 def answer_question(page: PageText, url: str) -> tuple[int, str]:
     """Answer `wintage page`: a status and lines, or what went wrong."""
     words = parse_qs(urlsplit(url).query, keep_blank_values=True)
+    if "whole" in words:
+        return 200, json.dumps([asdict(each) for each in page.pages()])
     try:
         if "find" not in words:
             return 200, "\n".join(map(str, page.pieces()))
@@ -282,6 +314,39 @@ def answer_question(page: PageText, url: str) -> tuple[int, str]:
     except (KeyError, ValueError, re.error) as error:
         return 400, str(error)
     return 200, "\n".join("{},{}\t{}".format(*each.region.center, each.text) for each in found)
+
+
+def read_pages(told: str) -> list[Page]:
+    """Read what a proxy answers to ``WHOLE``; ValueError if it is something else."""
+    try:
+        return [
+            Page(
+                _typed(each["url"], str),
+                _typed(each["title"], str),
+                _typed(each["is_top"], bool),
+                _typed(each["mark"], str),
+                (_typed(each["corner"][0], int), _typed(each["corner"][1], int)),
+                tuple(_told_piece(piece) for piece in each["pieces"]),
+                _typed(each["moved"], bool),
+            )
+            for each in json.loads(told)
+        ]
+    except (KeyError, IndexError, TypeError, RecursionError) as error:
+        raise ValueError(f"not the pages of a proxy: {error!r}") from error
+
+
+def _told_piece(piece: dict[str, Any]) -> Piece:
+    area = piece["region"]
+    x, y, width, height = (_typed(area[key], int) for key in ("x", "y", "width", "height"))
+    words = tuple((_typed(at, int), _typed(left, int)) for at, left in piece["words"])
+    text = _typed(piece["text"], str)
+    return Piece(_typed(piece["kind"], str), Region(x, y, width, height), text, words)
+
+
+def _typed(value: object, kind: type[_T]) -> _T:
+    if not isinstance(value, kind):
+        raise TypeError(f"{value!r} is no {kind.__name__}")
+    return value
 
 
 def _part(piece: Piece, start: int, end: int) -> Piece:

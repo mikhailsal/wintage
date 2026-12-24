@@ -74,7 +74,8 @@ def in_windows(screen: ScreenText, front: Front, frame: RgbImage) -> list[Highli
 
 def _selected(screen: ScreenText, front: Front, frame: RgbImage) -> list[TextLine]:
     lines = front.part_of(screen, inside=True).lines
-    return [line for line in lines if _is_selection(frame, line.region)]
+    # what a web page draws in such colours is no choice
+    return [line for line in lines if not line.on_page and _is_selection(frame, line.region)]
 
 
 def _is_selection(frame: RgbImage, region: Region) -> bool:

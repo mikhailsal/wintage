@@ -292,7 +292,14 @@ class _Run:
                 self.screen, self.unread = self.source.read_screen(frame), None
             except FontsMissingError as error:  # may pass: a logo before a text screen
                 self.screen, self.unread = None, error
+            if with_picture and self.front is not None and _has_page(self.screen):
+                self._check_page(frame)
             self._look_for_failure()
+
+    def _check_page(self, frame: RgbImage | None) -> None:
+        """Forget the windows if they are others by now: the page may be that of the new one."""
+        if self._windows(frame) != self.front:
+            self.front, self.no_front = None, "the windows were changing"
 
     def _windows(self, frame: RgbImage | None) -> Front | None:
         """Return the active window, or None and keep why not: it may pass, Windows is starting."""
@@ -372,6 +379,11 @@ class _Run:
             reason += self._instead()
             raise WaitTimeoutError(reason, self.seen(), self.frame)
         self.sleep(min(self.spec.interval, left))
+
+
+def _has_page(screen: AnyScreen | None) -> bool:
+    """Tell whether a web page has told a part of the text, a moment after the picture."""
+    return isinstance(screen, ScreenText) and any(line.on_page for line in screen.lines)
 
 
 def _condition_met(run: _Run, reference: RgbImage | None) -> tuple[bool, tuple[int, int] | None]:

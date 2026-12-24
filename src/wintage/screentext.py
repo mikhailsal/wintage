@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from itertools import accumulate, groupby
 from typing import TYPE_CHECKING
@@ -45,6 +45,8 @@ class TextLine:
     starts: tuple[int, ...]  # x of every character
     twins: Mapping[str, str] = field(default_factory=dict, repr=False, compare=False)
     """The characters that look the same in this line's font, by character."""
+    on_page: bool = False  # told by the web page in the browser, not read off the screen
+    moved: bool = False  # the page has said that it moves, and not yet where to
 
     def pieces(self, wanted: Callable[[int, int], bool]) -> Iterator[TextLine]:
         """Return the parts at wanted places: a line may go on into the window beside."""
@@ -58,8 +60,11 @@ class TextLine:
             first = start + len(text) - len(text.lstrip())
             last = first + len(text.strip())
             if good and last > first:
-                yield TextLine(
-                    text.strip(), _part(self, first, last), self.starts[first:last], self.twins
+                yield replace(
+                    self,
+                    text=text.strip(),
+                    region=_part(self, first, last),
+                    starts=self.starts[first:last],
                 )
             start = end
 

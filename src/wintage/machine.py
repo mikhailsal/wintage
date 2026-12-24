@@ -12,6 +12,7 @@ See ``machines/win98se.toml`` for every field.
 
 from __future__ import annotations
 
+import codecs
 import re
 import tomllib
 from dataclasses import dataclass
@@ -26,6 +27,18 @@ if TYPE_CHECKING:
 NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
 POINTERS = ("ps2", "usb-tablet")
 EMULATORS = ("qemu",)
+ANSI = {
+    "cp737": "cp1253",
+    "cp775": "cp1257",
+    "cp852": "cp1250",
+    "cp855": "cp1251",
+    "cp857": "cp1254",
+    "cp862": "cp1255",
+    "cp864": "cp1256",
+    "cp866": "cp1251",
+    "cp869": "cp1253",
+}
+"""The code page of the windows by that of DOS in the same Windows; cp1252 for the others."""
 
 
 @dataclass(frozen=True)
@@ -65,6 +78,11 @@ class Machine:
     codepage: str
     vnc_display: int | None
     parallel_file: bool
+
+    @property
+    def windows_codepage(self) -> str:
+        """The code page of Windows programs; ``codepage`` is that of DOS."""
+        return ANSI.get(codecs.lookup(self.codepage).name, "cp1252")
 
 
 def _read_qemu(table: Table) -> QemuHardware:

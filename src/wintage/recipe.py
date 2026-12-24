@@ -18,6 +18,9 @@ A step clicks (``click = "OK"``, a pattern for a text on the screen, or ``click_
 like the tool ``act``; every step says what it waits for.
 ``{name}`` stands for a parameter: as it is in ``type``, and as plain text, not as a pattern, in
 ``click``, ``until_text`` and ``fail_text``. ``{{name}}`` is the text ``{name}`` itself.
+
+``page_port = "{port}"`` beside ``params`` says that the browser goes through the proxy at this
+port once the recipe is played: from then on the text of web pages is a part of the screen's.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ from typing import TYPE_CHECKING
 from wintage.acting import Step
 from wintage.clicking import Click
 from wintage.image import Region
+from wintage.pagelink import HIGHEST_PORT
 from wintage.png import read_png
 from wintage.tables import DefinitionError, Table
 from wintage.waiting import WaitSpec
@@ -39,6 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
 SUFFIX = ".toml"
+
 _PARAMETER = re.compile(r"[a-z][a-z0-9_]*\Z")
 _PLACE = re.compile(r"\{\{([a-z][a-z0-9_]*)\}\}|\{([a-z][a-z0-9_]*)\}")
 
@@ -58,6 +63,7 @@ class Recipe:
     about: str
     params: tuple[str, ...]
     steps: tuple[Step, ...]
+    page_port: str = ""  # that of the proxy the browser goes through after the recipe
 
     def fill(self, values: Mapping[str, str]) -> list[Step]:
         """Put the parameters in; all of them, and nothing else, must be given."""
@@ -74,9 +80,18 @@ class Recipe:
         if problems:
             raise ParameterError(f"recipe {self.name} {' and '.join(problems)}")
         try:
+            if self.page_port:
+                self.proxy_port(values)
             return [_filled(step, values) for step in self.steps]
         except ValueError as error:
             raise ParameterError(f"recipe {self.name}: {error}") from error
+
+    def proxy_port(self, values: Mapping[str, str]) -> int:
+        """Return ``page_port`` with the parameters in it, as a number."""
+        text = _put(self.page_port, lambda name: values[name])
+        if not text.isdecimal() or not 0 < int(text) <= HIGHEST_PORT:
+            raise ValueError(f"page_port: no such port: {text!r}")
+        return int(text)
 
     def signature(self) -> str:
         """Return the name and the parameters, as a list of recipes shows them."""
@@ -126,6 +141,7 @@ def parse_recipe(name: str, data: Mapping[str, object], folder: Path) -> Recipe:
     """Build a recipe from parsed TOML; pictures are looked for from its folder on."""
     top = Table(data, f"recipe {name}")
     about, params, tables = top.text("about", ""), top.texts("params"), top.tables("step")
+    port = top.text("page_port", "")
     top.finish()
     if not about.strip():
         raise top.fail("say in `about` what it does")
@@ -146,9 +162,12 @@ def parse_recipe(name: str, data: Mapping[str, object], folder: Path) -> Recipe:
             _filled(step, dict.fromkeys(params, "x"))
         except ValueError as error:
             raise table.fail(str(error)) from error
+    used |= _places([port])
+    if unknown := sorted(_places([port]) - set(params)):
+        raise top.fail(f"page_port: {{{unknown[0]}}} is not in params")
     if unused := [param for param in params if param not in used]:
         raise top.fail(f"parameter {unused[0]!r} is used nowhere")
-    return Recipe(name, about.strip(), params, steps)
+    return Recipe(name, about.strip(), params, steps, port)
 
 
 def _read_step(table: Table, folder: Path) -> Step:

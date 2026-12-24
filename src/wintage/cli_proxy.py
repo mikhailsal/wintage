@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-import http.client
+import http
 import signal
 import sys
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 from wintage.cli_wait import EXIT_TIMEOUT
-from wintage.pagetext import ANSWERS, ASK, NOT_FOUND
+from wintage.pagelink import HIGHEST_PORT, NoProxyError, ask_proxy
+from wintage.pagetext import ASK, NOT_FOUND
 from wintage.targets import UsageError
 from wintage.webproxy import WebProxy, read_hosts
 
@@ -21,7 +22,6 @@ if TYPE_CHECKING:
     from wintage.workspace import Workspace
 
 USUAL_PORT = 8118
-HIGHEST_PORT = 65535
 LONGEST_WAIT_S = 3600
 ANSWER_S = 30  # for the answer itself, over the time to wait
 
@@ -64,22 +64,14 @@ def cmd_proxy(_workspace: Workspace, args: argparse.Namespace) -> int:
 def cmd_page(_workspace: Workspace, args: argparse.Namespace) -> int:
     """Ask the running proxy what the page in the guest's browser shows."""
     words = {} if args.pattern is None else {"find": args.pattern, "timeout": args.timeout}
-    asked = http.client.HTTPConnection("127.0.0.1", args.port, timeout=args.timeout + ANSWER_S)
     try:
-        asked.request("GET", ASK + urlencode(words))
-        answer = asked.getresponse()
-        text = answer.read().decode()
-    except (OSError, http.client.HTTPException, UnicodeDecodeError) as error:
-        print(f"error: no `wintage proxy` answers at port {args.port}: {error}", file=sys.stderr)
+        status, text = ask_proxy(args.port, ASK + urlencode(words), args.timeout + ANSWER_S)
+    except NoProxyError as error:
+        print(f"error: {error}", file=sys.stderr)
         return 1
-    finally:
-        asked.close()
-    if answer.getheader(ANSWERS) is None:
-        print(f"error: another program answers at port {args.port}", file=sys.stderr)
-        return 1
-    if answer.status != http.client.OK:
+    if status != http.HTTPStatus.OK:
         print(text, file=sys.stderr)
-        return EXIT_TIMEOUT if answer.status == NOT_FOUND else 1
+        return EXIT_TIMEOUT if status == NOT_FOUND else 1
     if text:
         print(text)
     return 0

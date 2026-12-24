@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.machine import NAME_PATTERN
+from wintage.pagelink import PROXY
 from wintage.pointer import KNOWN as POINTER_SPOTS
 from wintage.pruning import is_left, owned
 from wintage.qemu import LaunchError, MachinePaths, machine_paths, running_pid, start, stop
@@ -285,9 +286,13 @@ def _prepare(machine: Machine, paths: MachinePaths, under: Path | None, cdrom: P
 
 
 def _hand_on(old: Path, new: Path) -> None:
-    """Copy where the pointer's place is in the memory: the memory goes on, so it stays there."""
-    with contextlib.suppress(OSError):  # nobody has clicked yet; the first click looks for it
-        shutil.copyfile(old / POINTER_SPOTS, new / POINTER_SPOTS)
+    """Copy what is known of the memory that goes on.
+
+    That is where the pointer's place is, and which proxy the browser has been told.
+    """
+    for name in (POINTER_SPOTS, PROXY):
+        with contextlib.suppress(FileNotFoundError):  # nobody has clicked yet, or there is no proxy
+            shutil.copyfile(old / name, new / name)
 
 
 def discard(base: MachinePaths, run: str) -> bool:
