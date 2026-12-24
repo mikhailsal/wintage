@@ -10,8 +10,9 @@ import pytest
 from wintage import cli, mcp_tools
 from wintage.acting import Outcome, Step
 from wintage.cli_wait import EXIT_USAGE
-from wintage.clicking import Click
+from wintage.clicking import Click, Drop
 from wintage.mcp_server import Cancel
+from wintage.mcp_view import click_of
 from wintage.workspace import Workspace
 
 if TYPE_CHECKING:
@@ -25,6 +26,8 @@ if TYPE_CHECKING:
     [
         (["OK"], Click("OK")),
         (["--at", "3,4", "--double"], Click(at=(3, 4), double=True)),
+        (["a", "--drop", "b"], Click("a", drop=Drop("b"))),
+        (["a", "--drop-at=-5,+6"], Click("a", drop=Drop(by=(-5, 6)))),
         (["OK", "--right", "--text", "Done"], Click("OK", button="right")),
     ],
 )
@@ -44,7 +47,16 @@ def test_the_command_clicks(
 
 
 @pytest.mark.parametrize(
-    "words", [[], ["OK", "--at", "1,2"], ["--at", "here"], ["("], ["--double"]]
+    "words",
+    [
+        [],
+        ["OK", "--at", "1,2"],
+        ["--at", "here"],
+        ["("],
+        ["--double"],
+        ["--drop", "b"],
+        ["a", "--drop-at", "b"],
+    ],
 )
 def test_a_command_without_sense_is_a_usage_error(words: list[str]) -> None:
     assert cli.main(["click", "m", *words]) == EXIT_USAGE
@@ -75,3 +87,8 @@ def test_the_tool_clicks_first(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     with pytest.raises(StoppedError):
         mcp_tools.Toolbox(Workspace(tmp_path)).act(given, Cancel())
     assert steps == [Step(keys=("ret",), click=Click("OK", button="right", double=True))]
+
+
+def test_the_tool_drags() -> None:
+    assert click_of({"click": "a", "drop": "b"}) == Click("a", drop=Drop("b"))
+    assert click_of({"click_at": "1,2", "drop_at": "3,4"}) == Click(at=(1, 2), drop=Drop(at=(3, 4)))

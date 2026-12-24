@@ -186,3 +186,56 @@ def test_a_pointer_that_does_not_stand_still_has_not_arrived(paths: MachinePaths
     for x in range(100, 150):  # at some of these it passes by just when it is looked at
         with pytest.raises(NotClickedError):
             Pointer(guest, drift).move_to((x, 10))
+
+
+def test_with_a_button_down_the_corners_are_left_alone(paths: MachinePaths) -> None:
+    guest = Guest(paths)
+    go(guest, 50, 50)
+    drag = Pointer(guest, lambda _seconds: None, search=False)
+    drag.move_to((90, 60))
+    assert guest.place == (90, 60)
+    guest.dead = True
+    with pytest.raises(NotClickedError, match="does not come to 10,20"):
+        drag.move_to((10, 20))
+    assert guest.searches == 1
+
+
+def test_a_pointer_that_moves_on_late_is_brought_back(paths: MachinePaths) -> None:
+    """A thing would be dropped where a move that came late has taken it."""
+    guest = Guest(paths)
+    go(guest, 50, 50)
+    late = [(19, 39)]
+
+    def sleep(seconds: float) -> None:
+        if seconds == 0.3 and late:
+            guest.put(*late.pop())
+
+    drag = Pointer(guest, sleep, search=False)
+    drag.hold_at((90, 60), 0.3)
+    assert (guest.place, late) == ((90, 60), [])
+    late = [(19, 39)] * 9
+    with pytest.raises(NotClickedError, match="does not stay at 50,50"):
+        drag.hold_at((50, 50), 0.3)
+
+
+def test_the_place_is_told_only_when_it_is_known(paths: MachinePaths) -> None:
+    guest = Guest(paths)
+    pointer = Pointer(guest, lambda _seconds: None)
+    assert pointer.place() is None
+    go(guest, 50, 60)
+    assert pointer.place() == (50, 60)
+
+
+def test_a_drag_can_be_given_up_up_to_the_last_look(paths: MachinePaths) -> None:
+    guest = Guest(paths)
+    go(guest, 50, 50)
+    rested = False
+
+    def sleep(seconds: float) -> None:
+        nonlocal rested
+        if rested and seconds == 0:
+            raise KeyboardInterrupt
+        rested = rested or seconds == 0.3
+
+    with pytest.raises(KeyboardInterrupt):
+        Pointer(guest, sleep, search=False).hold_at((90, 60), 0.3)

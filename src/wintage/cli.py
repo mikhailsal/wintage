@@ -59,7 +59,7 @@ from wintage.cli_wait import (
     spec_from_args,
     watch_time,
 )
-from wintage.clicking import Click
+from wintage.clicking import Click, Drop
 from wintage.journal import recording, step_fields
 from wintage.mcp_tools import serve_stdio
 from wintage.qemu import LaunchError
@@ -181,10 +181,12 @@ def _do(workspace: Workspace, args: argparse.Namespace, step: Step) -> int:
     """Click, type, press, then wait; a change counts from before the input."""
 
     def run(vm: Vm) -> int:
-        done, reference = step, None
+        done = step
+        # Before the journal's entry: an input that never began does not belong in a draft.
+        reference = vm.frame() if step.acts and step.wait else None
         with recording(vm, step_fields(step)) as result:
             if step.acts:
-                done, reference = give_input(vm, step, vm.frame() if step.wait else None)
+                done, reference = give_input(vm, step, reference)
             code = run_wait(vm, done.wait, args, reference)
             result.ok, result.message = True, "done"
         return code
@@ -206,7 +208,13 @@ def cmd_click(workspace: Workspace, args: argparse.Namespace) -> int:
     """Click on a text or at a place; then wait if asked."""
     button = "right" if args.right else None
     try:
-        click = Click.of(args.what, args.at, button, double=args.double)
+        click = Click.of(
+            args.what,
+            args.at,
+            button,
+            double=args.double,
+            drop=Drop.of(args.drop, args.drop_at),
+        )
     except ValueError as error:
         raise UsageError(str(error)) from error
     if click is None:
@@ -349,6 +357,10 @@ def _add_input_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]
     click.add_argument("--at", metavar="X,Y", help="click here, in pixels")
     click.add_argument("--right", action="store_true", help="with the right button")
     click.add_argument("--double", action="store_true", help="twice")
+    click.add_argument("--drop", metavar="REGEX", help="drag it to this text")
+    click.add_argument(
+        "--drop-at", metavar="X,Y", help="drag it here, or so far: --drop-at=+100,-20"
+    )
     add_wait_options(click, after_action=True)
     click.set_defaults(handler=cmd_click)
     wait = sub.add_parser("wait", help="wait for text, a window, a picture, a change, ...")

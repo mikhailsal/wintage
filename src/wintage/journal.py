@@ -118,6 +118,10 @@ def _click_fields(click: Click) -> Fields:
     fields: Fields = {"click": click.text}
     if click.at is not None:
         fields = {"click_at": f"{click.at[0]},{click.at[1]}"}
+    if click.drop is not None and click.drop.text is not None:
+        fields["drop"] = click.drop.text
+    elif click.drop is not None:
+        fields["drop_at"] = click.drop.written
     if click.button != "left":
         fields["button"] = click.button
     return {**fields, "double": True} if click.double else fields

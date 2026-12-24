@@ -178,6 +178,16 @@ def test_what_is_done_at_the_command_line_comes_back_as_a_draft(
     assert "# Here go x=1 was played" in out
 
 
+def test_keys_that_never_went_out_are_not_written_down(
+    workspace: Workspace, vm: FakeVm, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The picture that ``--change`` compares with could not be had, so nothing was pressed."""
+    vm.has_picture = False
+    assert command(workspace, "key", "m@r", "ret", "--change") == 1
+    assert "no space left" in capsys.readouterr().err
+    assert (vm.did, read_journal(vm.paths)) == ([], [])
+
+
 def test_keys_are_pressed_without_a_picture_nobody_asked_for(
     workspace: Workspace, vm: FakeVm
 ) -> None:

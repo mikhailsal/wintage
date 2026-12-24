@@ -11,7 +11,7 @@ import pytest
 
 from wintage import acting
 from wintage.acting import Step, give_input, perform
-from wintage.clicking import PAGE_LAG_S, Click, aim
+from wintage.clicking import PAGE_LAG_S, Click, Drop, aim
 from wintage.draft import Words, write_draft
 from wintage.fontfiles import FontsMissingError
 from wintage.front import Front, Layer
@@ -76,6 +76,9 @@ class FakeVm:
     def press_button(self, button: str, *, double: bool, sleep: Callable[[float], None]) -> None:
         sleep(0)
         self.did.append(f"{button} {double}")
+
+    def drag_to(self, place: tuple[int, int], button: str, _sleep: object) -> None:
+        self.did.append(f"{button} down to {place[0]},{place[1]}")
 
     def type_text(self, text: str, _sleep: object) -> None:
         self.did.append(text)
@@ -446,3 +449,179 @@ def test_a_parameter_in_a_click_is_plain_text(tmp_path: Path) -> None:
     assert step.click == Click(r"^a\.txt$")
     with pytest.raises(ValueError, match="name is empty"):
         recipe.fill({"name": " "})
+
+
+@pytest.mark.parametrize(
+    ("drop", "end"),
+    [
+        (Drop("with"), "52,32"),
+        (Drop(at=(150, 50)), "150,50"),
+        (Drop(by=(30, -2)), "52,10"),
+        (Drop(by=(0, 0)), "22,12"),
+    ],
+)
+def test_a_drag_goes_from_one_place_to_another(drop: Drop, end: str) -> None:
+    vm = FakeVm()
+    outcome = perform(cast("Vm", vm), Step(click=Click("^Open$", drop=drop)), lambda _s: None)
+    assert (vm.did[-2], vm.did[-1]) == ("to 22,12", f"left down to {end}")
+    assert outcome.ok
+
+
+@pytest.mark.parametrize(
+    ("drop", "words"),
+    [
+        (Drop("Bin"), "'Bin' is not on the screen"),
+        (Drop("Copy"), "'Copy' is on the screen 2 times"),
+        (Drop(by=(-23, 0)), "-1,12 is outside the screen"),
+        (Drop(at=(200, 1)), "200,1 is outside the screen"),
+        (Drop(at=(1, 60)), "1,60 is outside the screen"),
+    ],
+)
+def test_nothing_is_picked_up_that_cannot_be_put_down(drop: Drop, words: str) -> None:
+    vm = FakeVm()
+    outcome = perform(cast("Vm", vm), Step(click=Click("^Open$", drop=drop)), lambda _s: None)
+    assert outcome.message.startswith(f"NOT CLICKED: {words}")
+    assert not any("down" in each for each in vm.did)
+
+
+def test_a_place_to_drop_on_that_moved_away_is_looked_for_again() -> None:
+    """The pointer took a second to the start: the end may be somewhere else by then."""
+    start = line("File", 10, 0)
+    before = ScreenText((start, line("Bin", 10, 40)))
+    after = ScreenText((start, line("Bin", 100, 40)))
+
+    class MovingVm(FakeVm):
+        def read_screen(self, frame: RgbImage, _page: PageView | None = None) -> AnyScreen:
+            return before if frame == BEFORE else after
+
+    vm = MovingVm()
+    perform(cast("Vm", vm), Step(click=Click("File", drop=Drop("Bin"))), lambda _s: None)
+    assert vm.did[-1] == "left down to 109,52"
+
+
+def test_a_place_to_drop_on_that_never_rests_is_said_so() -> None:
+    class RestlessVm(FakeVm):
+        looks = 0
+
+        def frame(self) -> RgbImage:
+            """Change under the lower line only."""
+            self.looks += 1
+            top, bottom = 200 * 20 * 3, 200 * 40 * 3
+            return RgbImage(200, 60, bytes(top) + bytes([self.looks % 250]) * bottom)
+
+    vm = RestlessVm()
+    step = Step(click=Click("^Open$", drop=Drop("with")))
+    outcome = perform(cast("Vm", vm), step, lambda _s: None)
+    assert outcome.message == "NOT CLICKED: 'with' does not stay in one place"
+    assert not any("down" in each for each in vm.did)
+
+
+@pytest.mark.parametrize(
+    ("text", "at", "drop"),
+    [
+        (None, None, None),
+        ("Bin", None, Drop("Bin")),
+        (None, "3, 4", Drop(at=(3, 4))),
+        (None, "+30,-4", Drop(by=(30, -4))),
+    ],
+)
+def test_where_to_drop_is_read_as_it_is_written(
+    text: str | None, at: str | None, drop: Drop | None
+) -> None:
+    assert Drop.of(text, at) == drop
+
+
+@pytest.mark.parametrize(
+    ("text", "at", "words"),
+    [
+        ("Bin", "1,2", "one of the two"),
+        ("", None, "drop on what"),
+        ("(", None, "bad regular expression"),
+        (None, "+3,4", "from the start"),
+        (None, "there", "from the start"),
+    ],
+)
+def test_a_drop_that_makes_no_sense_is_refused(
+    text: str | None, at: str | None, words: str
+) -> None:
+    with pytest.raises(ValueError, match=words):
+        Drop.of(text, at)
+
+
+def test_a_drop_has_one_place() -> None:
+    with pytest.raises(ValueError, match="one of them"):
+        Drop("Bin", by=(5, 5))
+    with pytest.raises(ValueError, match="one of them"):
+        Drop()
+
+
+def test_the_window_in_front_changes_and_so_does_the_place_to_drop_on() -> None:
+    """The same words are in two windows, and look the same all the time."""
+    left, right = (
+        Front(None, None, (Layer(Region(x, 0, 80, 100), None, active=True),)) for x in (0, 80)
+    )
+    steady = ScreenText((line("File", 10, 0), line("Bin", 10, 40), line("Bin", 90, 40)))
+
+    class Switching(FakeVm):
+        def frame(self) -> RgbImage:
+            return BEFORE
+
+        def front(self, _frame: RgbImage) -> Front:
+            return right if self.did else left
+
+    vm = Switching(steady)
+    step = Step(click=Click("File", drop=Drop("Bin")), wait=WaitSpec(stable=1))
+    perform(cast("Vm", vm), step, lambda _s: None)
+    assert vm.did[-1] == "left down to 99,52"
+
+
+def test_a_place_to_drop_on_in_a_web_page_is_asked_for_twice() -> None:
+    """The page was scrolled just before: the first answer is still the old one."""
+
+    class Scrolled(FakeVm):
+        asked = 0
+
+        def frame(self) -> RgbImage:
+            return BEFORE
+
+        def read_screen(self, _frame: RgbImage, _page: PageView | None = None) -> AnyScreen:
+            self.asked += 1
+            y = 40 if self.asked == 1 else 20
+            return ScreenText((replace(line("Bin", 10, y), on_page=True),))
+
+    vm, slept = Scrolled(), list[float]()
+    step = Step(click=Click(at=(1, 1), drop=Drop("Bin")), wait=WaitSpec(stable=1))
+    perform(cast("Vm", vm), step, slept.append)
+    assert vm.did[-1] == "left down to 19,32"
+    assert PAGE_LAG_S in slept
+
+
+def test_a_drag_wants_a_start_and_one_press() -> None:
+    with pytest.raises(ValueError, match="needs a text or a place"):
+        Click.of(None, None, None, double=False, drop=Drop("Bin"))
+    with pytest.raises(ValueError, match="drags nothing"):
+        Click("File", double=True, drop=Drop("Bin"))
+
+
+@pytest.mark.parametrize(
+    ("drop", "fields", "words"),
+    [
+        (Drop("Bin"), {"drop": "Bin"}, "right drag 'File' to 'Bin'"),
+        (Drop(at=(3, 4)), {"drop_at": "3,4"}, "right drag 'File' to 3,4"),
+        (Drop(by=(30, -4)), {"drop_at": "+30,-4"}, "right drag 'File' by +30,-4"),
+    ],
+)
+def test_a_drag_is_written_down_so_that_a_recipe_repeats_it(
+    drop: Drop, fields: dict[str, str], words: str
+) -> None:
+    step = Step(click=Click("File", button="right", drop=drop))
+    assert step.describe() == words
+    entry = Entry(step_fields(step), ok=True, message="", before=None, after=None)
+    written = tomllib.loads(write_draft("m@r", [entry], lambda _shown: Words()))["step"][0]
+    assert written == {**written, "click": "File", "button": "right", **fields}
+
+
+def test_a_recipe_drags_with_its_parameters() -> None:
+    step = {"click": "{name}", "drop": "^{name} here$", "stable": 1}
+    recipe = parse_recipe("r", {"about": "a", "params": ["name"], "step": [step]}, Path())
+    assert recipe.fill({"name": "a.b"})[0].click == Click(r"a\.b", drop=Drop(r"^a\.b here$"))

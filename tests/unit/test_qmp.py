@@ -153,3 +153,19 @@ def test_after_a_silence_nothing_more_is_sent(tmp_path: Path) -> None:
     qmp.connect()  # a new connection begins anew
     assert qmp.execute("stop") == {}
     qmp.close()
+
+
+def test_a_request_that_was_cut_off_is_a_silence_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def cut_off(_client: QmpClient, _message: object) -> None:
+        raise TimeoutError("timed out")
+
+    path = tmp_path / "qmp.sock"
+    start_server(path, [("qmp_capabilities", [{"return": {}}])], [])
+    with QmpClient(path) as qmp:
+        monkeypatch.setattr(QmpClient, "_send", cut_off)
+        with pytest.raises(TimeoutError, match="timed out"):
+            qmp.execute("stop")
+        with pytest.raises(TimeoutError, match="was not sent"):
+            qmp.execute("stop")

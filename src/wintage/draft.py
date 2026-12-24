@@ -21,7 +21,7 @@ from wintage.png import read_png
 from wintage.pointer import NOT_CLICKED
 from wintage.recipe import as_pattern, escape_places
 from wintage.screentext import ScreenText, TextLine
-from wintage.typist import NOT_TYPED, NOTHING_DONE
+from wintage.typist import NOTHING_DONE
 from wintage.vm import reader_of
 
 if TYPE_CHECKING:
@@ -32,9 +32,9 @@ if TYPE_CHECKING:
     from wintage.png import RgbImage
     from wintage.qemu import MachinePaths
 
-INPUT = ("click", "click_at", "button", "double", "type", "keys")
+INPUT = ("click", "click_at", "drop", "drop_at", "button", "double", "type", "keys")
 SAID = ("until_text", "until_window", "until_highlighted")  # looked for on the whole screen
-PATTERNS = ("click", *SAID, "fail_text")
+PATTERNS = ("click", "drop", *SAID, "fail_text")
 SURE = (*SAID, "until_image")  # these name what should come
 MORE = 3  # other new texts to mention
 LONGEST = 60  # characters of a suggested text
@@ -162,10 +162,7 @@ def write_draft(
 
 def _refused(entry: Entry) -> bool:
     """Tell whether nothing of an input was done."""
-    message = entry.message
-    return message.startswith(NOT_CLICKED) or (
-        message.startswith(NOT_TYPED) and message.endswith(NOTHING_DONE)
-    )
+    return entry.message.startswith(NOT_CLICKED) or entry.message.endswith(NOTHING_DONE)
 
 
 def _joined(entries: Sequence[Entry]) -> list[_Drafted | str]:

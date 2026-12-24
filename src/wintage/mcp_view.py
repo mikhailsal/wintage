@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from wintage.clicking import Click
+from wintage.clicking import Click, Drop
 from wintage.fontfiles import FontsMissingError
 from wintage.highlight import in_text, in_windows
 from wintage.image import Region, crop
@@ -62,9 +62,10 @@ def _png_path(arguments: JsonObject, name: str) -> Path | None:
 
 def click_of(arguments: JsonObject) -> Click | None:
     """Build the click the arguments ask for, or None."""
-    names = ("click", "click_at", "button")
-    text_, place, button = (string(arguments, name) for name in names)
-    return Click.of(text_, place, button, double=arguments.get("double") is True)
+    names = ("click", "click_at", "button", "drop", "drop_at")
+    text_, place, button, dropped, end = (string(arguments, name) for name in names)
+    double = arguments.get("double") is True
+    return Click.of(text_, place, button, double=double, drop=Drop.of(dropped, end))
 
 
 def wait_spec(arguments: JsonObject) -> WaitSpec | None:

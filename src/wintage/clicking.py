@@ -1,4 +1,4 @@
-"""A click: on a text of the screen, or at a place of it."""
+"""A click on a text of the screen, or at a place of it; a drag from there to another."""
 
 from __future__ import annotations
 
@@ -27,6 +27,51 @@ PAGE_LAG_S = 1.0  # by then a web page has told that it was scrolled: it looks e
 AIMS = 8  # looks at a text that lights up under the pointer, or moves away
 SHOWN = 8  # places to name when a text is there several times
 _PLACE = re.compile(r"\s*(\d{1,5})\s*,\s*(\d{1,5})\s*\Z")
+_WAY = re.compile(r"\s*([+-]\d{1,5})\s*,\s*([+-]\d{1,5})\s*\Z")
+
+
+@dataclass(frozen=True)
+class Drop:
+    """Where to let go of what is dragged: on a text, at a place, or so far from its start."""
+
+    text: str | None = None
+    at: Place | None = None
+    by: Place | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse what says no place, or two, and a pattern that cannot be looked for."""
+        if sum(each is not None for each in (self.text, self.at, self.by)) != 1:
+            raise ValueError("drop on a text, at a place or so far from the start: one of them")
+        if self.text is not None:
+            _check_pattern(self.text, "drop on")
+
+    @classmethod
+    def of(cls, text: str | None, at: str | None) -> Drop | None:
+        """Build it from options as they are written; None if they ask for none."""
+        if text is not None and at is not None:
+            raise ValueError("drop on a text or at a place: one of the two")
+        if at is None:
+            return None if text is None else cls(text)
+        way = _WAY.match(at)
+        if way is not None:
+            return cls(by=(int(way[1]), int(way[2])))
+        place = _PLACE.match(at)
+        if place is None:
+            raise ValueError(f"drop at x,y in pixels, or +x,-y from the start, not {at!r}")
+        return cls(at=(int(place[1]), int(place[2])))
+
+    @property
+    def written(self) -> str | None:
+        """The place or the way as it is written."""
+        if self.by is not None:
+            return f"{self.by[0]:+},{self.by[1]:+}"
+        return None if self.at is None else f"{self.at[0]},{self.at[1]}"
+
+    def describe(self) -> str:
+        """Return it in words, for messages."""
+        if self.text is not None:
+            return f"to {self.text!r}"
+        return f"{'to' if self.by is None else 'by'} {self.written}"
 
 
 @dataclass(frozen=True)
@@ -37,6 +82,7 @@ class Click:
     at: Place | None = None
     button: str = "left"
     double: bool = False
+    drop: Drop | None = None  # hold the button until there
 
     def __post_init__(self) -> None:
         """Refuse what cannot be clicked before anything is done."""
@@ -44,22 +90,27 @@ class Click:
             raise ValueError("click a text or a place: one of the two")
         if self.button not in BUTTONS:
             raise ValueError(f"no mouse button {self.button!r}: {' or '.join(BUTTONS)}")
+        if self.drop is not None and self.double:
+            raise ValueError("a double click drags nothing")
         if self.text is not None:
-            if not self.text:
-                raise ValueError("click on what? The text is empty")
-            try:
-                re.compile(self.text)
-            except (re.error, OverflowError, RecursionError) as error:
-                raise ValueError(f"bad regular expression {self.text!r}: {error}") from error
+            _check_pattern(self.text, "click on")
 
     @classmethod
     def of(
-        cls, text: str | None, at: str | None, button: str | None, *, double: bool
+        cls,
+        text: str | None,
+        at: str | None,
+        button: str | None,
+        *,
+        double: bool,
+        drop: Drop | None = None,
     ) -> Click | None:
         """Build a click from options as they are written; None if they ask for none."""
         if text is None and at is None:
-            if button is not None or double:
-                raise ValueError("a button or a double click needs a text or a place to click")
+            if button is not None or double or drop is not None:
+                raise ValueError(
+                    "a button, a double click or a drop needs a text or a place to click"
+                )
             return None
         place = None
         if at is not None:
@@ -67,7 +118,7 @@ class Click:
             if match is None:
                 raise ValueError(f"a place is x,y in pixels, not {at!r}")
             place = int(match[1]), int(match[2])
-        return cls(text, place, "left" if button is None else button, double)
+        return cls(text, place, "left" if button is None else button, double, drop)
 
     def describe(self) -> str:
         """Return the click in words, for messages."""
@@ -75,11 +126,68 @@ class Click:
             [*(["double"] if self.double else []), *(["right"] if self.button == "right" else [])]
         )
         what = repr(self.text) if self.at is None else f"{self.at[0]},{self.at[1]}"
+        if self.drop is not None:
+            return f"{how} drag {what} {self.drop.describe()}".strip()
         return f"{how} click {what}".strip()
 
 
-def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> RgbImage:
-    """Bring the pointer to what is to be clicked; return the screen as it is then.
+def _check_pattern(pattern: str, what: str) -> None:
+    if not pattern:
+        raise ValueError(f"{what} what? The text is empty")
+    try:
+        re.compile(pattern)
+    except (re.error, OverflowError, RecursionError) as error:
+        raise ValueError(f"bad regular expression {pattern!r}: {error}") from error
+
+
+@dataclass(frozen=True)
+class Aimed:
+    """The pointer is where the button is to be pressed."""
+
+    frame: RgbImage  # the screen as it is then
+    drop: Place | None = None  # where to let go, for a drag
+
+
+def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> Aimed:
+    """Bring the pointer to what is to be clicked, and look where to drag it."""
+    drop = click.drop
+    if drop is None:
+        return Aimed(_aim(vm, click, frame, sleep)[0])
+    for _ in range(AIMS):
+        # Looked for first, for the last thing before the button is a look at the start.
+        end = None if drop.by else _target(vm, Click(drop.text, drop.at), frame)
+        if end is not None and end.on_page:  # as for a click: told twice, for it may have moved
+            sleep(PAGE_LAG_S)
+            frame = vm.frame()
+            told, end = end, _target(vm, Click(drop.text, drop.at), frame)
+            if told != end or end.moved:
+                continue
+        now, start = _aim(vm, click, frame, sleep)
+        if end is None or _stays(vm, frame, now, end):
+            way = drop.by or (0, 0)
+            place = end.place if end else (start[0] + way[0], start[1] + way[1])
+            if not (0 <= place[0] < now.width and 0 <= place[1] < now.height):
+                raise NotClickedError(f"{place[0]},{place[1]} is outside the screen")
+            return Aimed(now, place)
+        frame = now
+    raise NotClickedError(f"{drop.text!r} does not stay in one place")
+
+
+def _stays(vm: Vm, frame: RgbImage, now: RgbImage, end: _Target) -> bool:
+    """Tell whether the end of a drag is still what it was when it was looked for."""
+    return end.line is None or (_same(frame, now, end.line) and _in_front(vm, now, end))
+
+
+def press(vm: Vm, click: Click, aimed: Aimed, sleep: Sleep) -> None:
+    """Click where the pointer is, or drag from there."""
+    if aimed.drop is None:
+        vm.press_button(click.button, double=click.double, sleep=sleep)
+    else:
+        vm.drag_to(aimed.drop, click.button, sleep)
+
+
+def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage, Place]:
+    """Bring the pointer to what is to be clicked; return the screen as it is then, and the place.
 
     The way takes a second or more. So a text is looked for again if the picture of its line has
     changed: another one may have come to its place. So is one chosen for its window, if another
@@ -102,7 +210,7 @@ def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> Rgb
         now = vm.frame()  # reading takes a second too: the last thing before the click is a look
         same = target.line is None or _same(frame, now, target.line)
         if settled and same and _in_front(vm, now, target):
-            return now
+            return now, target.place
         if not same:
             told = None  # the page may not know yet what is seen already
         frame = now

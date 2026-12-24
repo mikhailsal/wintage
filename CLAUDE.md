@@ -18,7 +18,7 @@ interface.
   `health.py` (hang check),
   `pointer.py` (the mouse to a pixel), `clicking.py` (what to click),
   `win9x.py` (the active window and the focus, out of Windows' memory), `front.py` (what it
-  tells), `uptake.py` (whether the guest has taken the keys), `pagetables.py`,
+  tells), `uptake.py` (whether the guest has taken the keys), `holding.py` (keys and buttons kept down), `pagetables.py`,
   `dosmemory.py` (programs that DOS keeps in memory),
   `highlight.py` (the chosen line of a menu or a list),
   `targets.py` (`name@run`, start, stop), `acting.py` (click, type, press, wait, look), `tables.py`
@@ -127,7 +127,7 @@ uv run wintage prune                        # delete runs whose test session was
   that is typed until `down`. Read a draft before it goes into git.
 - Windows draws a menu or a window from the top down: wait for the last thing drawn, or add
   `--stable 1`, before you look for something else on the same screen.
-Mouse (`click`; in `act` and in recipes `click`, `click_at`, `button`, `double`):
+Mouse (`click`; in `act` and in recipes `click`, `click_at`, `drop`, `drop_at`, `button`, `double`):
 - The text must be in one place, or be a whole line in only one. Failing that, the same is asked of
   the places in the active window alone. Else nothing is clicked (exit 1; `act` says `NOT CLICKED`)
   and the message lists the places. It is matched line by line: the name of an icon may take two
@@ -135,6 +135,9 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `button`, `double`)
 - The first click takes about 5 s more: it looks for the pointer in the guest's memory. A ready
   point keeps what was found: click once before `ready`, and its runs click at once.
 - After a click the pointer stays there: a tooltip may come up, and a menu item under it lights up.
+- Drag: `click win98se@try1 "^drop.txt$" --drop "^Корзина$"`, or `--drop-at 400,300`, or so far from the start:
+  `--drop-at=+100,-20` (with `=`). A window is dragged by its title: `--at` 10 pixels under its top (`front` tells
+  where it is). What comes of a drop may come late: wait for it, not for `--change` alone.
 - Needs a guest with a mouse driver that is up: Windows, not DOS.
 Typing (`type`; `key` for combinations):
 - The keyboard layout is changed where a letter needs it. In Windows programs it stays so, as a

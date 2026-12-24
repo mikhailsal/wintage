@@ -54,6 +54,8 @@ timeout = 90
 |---|---|
 | `click` | a regular expression: click on the text it matches on the screen, before the rest |
 | `click_at` | `"x,y"`: or click at this place, in pixels |
+| `drop` | a regular expression: hold the button from the place of the click to this text, and let go there |
+| `drop_at` | `"x,y"`: or let go at this place; `"+100,-20"`: or so far from the start |
 | `button`, `double` | `"right"` for the right button; `true` for a double click |
 | `type` | text to type, Latin or Russian; `\n` is Enter. The keyboard layout is changed as the letters need it |
 | `keys` | combinations to press after the text, one after another; `alt-ф` is the hot key of a Russian menu |
@@ -74,7 +76,8 @@ on the screen, for `click` and `until_text` too ([web-proxy.md](web-proxy.md)). 
 `click` wants one place: a text that is not there, or is in several places, fails the step
 (`NOT CLICKED`) before anything is typed. Of several places, one where the text is the whole line
 wins: `Open` over `Open with`. If that does not settle it, the places in the active window alone
-are judged in the same way (Windows 95 and 98). An icon opens with `double = true`.
+are judged in the same way (Windows 95 and 98). An icon opens with `double = true`. The text of `drop`
+is chosen by the same rules, before the button goes down.
 
 `until_text`, `until_window` and `until_highlighted` go together: all of them must hold at the same
 moment. `until_image` and `until_change` go with none of the others.

@@ -34,6 +34,7 @@ FAST, FAST_GAIN = 4, 2  # units that it doubles, as it is set up from the start
 NEAR = 24  # pixels from the target from where on the moves are slow
 FAST_ROUNDS = 4  # then only slow moves: a guest set up otherwise would jump to and fro
 ROUNDS = 12
+HOLDS = 3
 LOOK_S = 0.03
 LOOKS = 20  # after so many without a move, the guest did not follow
 CORNER_S = (0.4, 2.0)  # to get into a corner; the second for a guest slowed down by others
@@ -88,6 +89,7 @@ class Pointer:
 
     guest: Guest
     sleep: Sleep
+    search: bool = True  # for the place in the memory; not with a button down: it goes to corners
 
     def move_to(self, place: Place) -> None:
         """Bring the pointer to a place of the screen, exactly, or raise NotClickedError."""
@@ -100,6 +102,8 @@ class Pointer:
         known = self._load()
         if known and self._steer(known, place, size):
             return
+        if not self.search:
+            raise NotClickedError(f"the pointer does not come to {place[0]},{place[1]}")
         found = self._locate(size)  # the first time, or the guest was started anew
         if not self._steer(found, place, size):
             x, y = _where(self.guest, found)
@@ -107,6 +111,22 @@ class Pointer:
                 f"the pointer is at {x},{y} and does not come to {place[0]},{place[1]}"
             )
         self._save(found)
+
+    def hold_at(self, place: Place, pause: float) -> None:
+        """Bring the pointer to a place, and see that it is still there after a pause."""
+        for _ in range(HOLDS):
+            self.move_to(place)
+            self.sleep(pause)
+            now = self.place()
+            self.sleep(0)  # the last moment to give up
+            if now == place:  # else a move came late: the guest is busy
+                return
+        raise NotClickedError(f"the pointer does not stay at {place[0]},{place[1]}")
+
+    def place(self) -> Place | None:
+        """Return where the pointer is; None if it is not known where in the memory that is."""
+        known = self._load()
+        return _where(self.guest, known) if known else None
 
     def _steer(self, known: list[Spot], place: Place, size: Place) -> bool:
         """Go nearer and nearer. False if it does not come there, or nothing in ``known`` moved.
