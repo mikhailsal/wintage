@@ -94,18 +94,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
-### Windows restarted without the computer may hang
-
-**What:** Let `health` and the waits tell this hang, and see whether a newer QEMU or another CPU model is free of it.
-
-**Why:** After "Да" to "Новые параметры вступят в силу только после перезагрузки системы" Windows 98 goes back to DOS and starts anew without a reset of the computer. One of three such restarts on 2026-12-24 stood at "Идет перезагрузка Windows..." for good. `health` said `ok`, and the recipe ended only by its timeout of 300 s.
-
-**Context:** The cause, read from the hung guest: `CR0` was `0x1a`, so the TS flag was still set in real mode. The real-mode start of `vmm32` clears EM alone, then runs `fninit` (`3017:0033`); with TS set that is exception 7, whose vector leads to a bare `iret` in the BIOS (`f000:ff53`), and so round and round. The BIOS timer goes on, so the hang check, which looks at the timer, sees nothing. A real computer should do the same; that was not checked. A sign to look for: in real mode, one same EIP and that `iret` over many looks. Go round it with a full restart: "Нет", then Start, "Завершение работы", "перезагрузить компьютер", as the recipe `true-color` does. The Windows setup and driver wizards ask the same question.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
 ### Local APIC LINT0 after a Windows 98 reboot
 
 **What:** Find out why a reboot started from Windows 98 leaves the local APIC's LINT0 masked, and whether `-apic` is the right permanent answer.
@@ -291,6 +279,10 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### Windows restarted without the computer may hang
+
+**Completed:** 2026-12-24. `health` and the waits tell it: CR0.TS is set in real mode, the processor is at an instruction of the FPU or at the handler of exception 7, and that handler only returns (`fpu_loop` in `health.py`; checked with a boot sector that does the same). Windows itself still hangs so now and then, one of three such restarts did: answer "Нет" to its question and restart the computer, as the recipe `true-color` does. Not tried: a newer QEMU, another CPU model; both should do the same, for the processor is right.
 
 ### Rare cases the leak check does not cover
 

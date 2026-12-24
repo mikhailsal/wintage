@@ -29,7 +29,9 @@ if TYPE_CHECKING:
     from wintage.qemu import MachinePaths
     from wintage.qmp import QmpClient
 
-REAL_MODE = "EIP=0000b5a8 EFL=00000246 HLT=0\nCS =f000 000f0000\nCR0=00000010\n"
+REAL_MODE = (
+    "SS =0000 0\nCS =f000 000f0000\nESP=00001000 EIP=0000b5a8 EFL=00000246 HLT=0 CR0=00000010\n"
+)
 BLACK = RgbImage(4, 2, bytes(24))
 WHITE = RgbImage(4, 2, b"\xff" * 24)
 
