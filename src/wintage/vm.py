@@ -214,8 +214,7 @@ class Vm:
                     uptake.aim()
                 down.enter_context(self._held(part))
                 uptake.wait()
-            if len(parts) > 1:
-                self._see_read(keys, sleep)
+            self._see_read(keys, sleep)
             if uptake.tells:
                 uptake.settle()
             else:

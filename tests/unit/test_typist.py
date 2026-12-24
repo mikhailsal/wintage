@@ -13,7 +13,6 @@ from wintage.front import Front, Window
 from wintage.layouts import RUSSIAN, US, check_text, is_code, layout_of
 from wintage.machine import parse_machine
 from wintage.typist import (
-    FRONT_S,
     STALL_S,
     HalfTypedError,
     NotTypedError,
@@ -53,6 +52,7 @@ class Guest:
         self.unread = 0  # so many looks fail
         self.unfocused = 0  # so many looks find no window
         self.thread = 1
+        self.handle = 1
         self.memory = KEYB
         self.looks = 0
         self.typed = ""
@@ -82,7 +82,9 @@ class Guest:
             return Front(None, None)
         code = None if self.kind == "tty" else self.codes[0]
         active = Window(self.kind, "a.txt", None)
-        return Front(active, None, layout=code, menu=self.menu, thread=self.thread)
+        return Front(
+            active, None, layout=code, menu=self.menu, thread=self.thread, handle=self.handle
+        )
 
     def read_memory(self, address: int, size: int) -> bytes:
         assert (address, size) == (0, 1 << 20)
@@ -460,12 +462,15 @@ def test_a_layout_changed_while_the_guest_stood_still_is_changed_back(unread: in
 # Value: fails_when=only letters with a layout of their own are watched
 # Value: why_new=the other stalls come between letters of a Russian machine; seam=none; no_claim=DOS
 @pytest.mark.parametrize("codepage", ["cp866", "cp437"])
-@pytest.mark.parametrize("comes", [False, True])
+@pytest.mark.parametrize("comes", [None, "thread", "handle"])
 def test_every_character_is_watched_while_the_guest_stands_still(
-    codepage: str, *, comes: bool
+    codepage: str, comes: str | None
 ) -> None:
     guest = Guest(US.code, RUSSIAN.code, codepage=codepage)
-    guest.stalls = [(0.0, lambda: None), (STALL_S, lambda: setattr(guest, "thread", 1 + comes))]
+    guest.stalls = [
+        (0.0, lambda: None),
+        (STALL_S, lambda: vars(guest).update({comes: 2} if comes else {})),
+    ]
     if comes:
         with pytest.raises(HalfTypedError, match="came to the front meanwhile"):
             guest.type("123")
@@ -505,11 +510,49 @@ def test_dos_is_left_in_latin_when_the_way_back_is_interrupted(
     assert guest.codes == [US.code]
 
 
-def test_windows_that_cannot_be_read_are_looked_for_once_where_it_does_not_matter() -> None:
+def test_a_window_that_comes_with_the_next_line_is_watched_without_russian_too() -> None:
     guest = Guest(US.code, codepage="cp437")
-    guest.error = WindowsUnreadError("still booting")
-    assert guest.type("a\n1\nb\n") == "a\n1\nb\n"
-    assert guest.now < 2 * FRONT_S
+    guest.error = TextModeError("a text mode")
+
+    def comes() -> None:
+        guest.error = None
+
+    nothing = (0.0, lambda: None)
+    guest.stalls = [nothing, nothing, (0.0, comes), (STALL_S, lambda: setattr(guest, "thread", 2))]
+    with pytest.raises(HalfTypedError, match="came to the front meanwhile"):
+        guest.type("a\n12")
+    assert guest.typed == "a\n1"
+
+
+# Value: protects=the first letter of a line, when Enter brought a window with another layout
+# Value: fails_when=the window is looked at before the guest has read the Enter
+# Value: why_new=the other stalls are 0.5 s or longer; seam=none; no_claim=a real guest
+def test_a_line_begins_in_the_layout_of_the_window_that_came() -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+
+    def comes() -> None:
+        guest.thread = 2
+        guest.codes.reverse()
+
+    guest.stalls = [(0.0, lambda: None), (0.0, lambda: None), (0.1, comes)]
+    assert guest.type("a\na") == "a\na"
+
+
+@pytest.mark.parametrize("change", [{"thread": 2}, {"handle": 2}])
+def test_a_window_that_comes_after_a_change_of_the_layout_gets_no_letter(
+    change: dict[str, int],
+) -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+    guest.stalls = [(0.0, lambda: None), (STALL_S, lambda: vars(guest).update(change))]
+    with pytest.raises(HalfTypedError, match=r"^'д': .* came to the front meanwhile$"):
+        guest.type("д")
+    assert guest.typed == ""
+
+
+def test_a_line_of_digits_does_not_ask_for_a_layout() -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+    guest.stalls = [(0.0, lambda: None), (0.0, guest.codes.reverse)]
+    assert guest.type("1\n") == "1\n"
 
 
 def test_no_layout_is_chosen_before_on_a_machine_without_russian() -> None:

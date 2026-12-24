@@ -187,6 +187,13 @@ def test_an_event_of_another_program_does_not_pass_for_the_key(guest: Typed) -> 
     assert start + 1.94 <= guest.now < start + 2.1
 
 
+def test_a_window_that_cannot_be_told_is_not_mistaken_for_the_last_one(guest: Typed) -> None:
+    uptake = Uptake(guest, CTRL_ESC, guest.sleep)
+    guest.bring_up(guest.first, 0)  # none has the focus
+    uptake.aim()
+    assert not uptake.tells
+
+
 @pytest.mark.parametrize("before", [900, 1100])  # its last event: older, newer than the other's
 def test_keys_may_go_to_a_window_that_came_up_meanwhile(guest: Typed, before: int) -> None:
     guest.set(guest.second, 0, before)

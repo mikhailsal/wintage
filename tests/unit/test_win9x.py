@@ -77,6 +77,7 @@ def test_the_layout_is_that_of_the_window_with_the_focus(guest: Guest98) -> None
         guest.bring_up(one, box, edit)
     front = read_front(guest, SIZE)
     assert (front.layout, front.menu, front.thread) == (0x04190419, False, queue)
+    assert front.handle == box  # not the control in it: one more dialog of the thread is told
     assert front.lines()[-1] == "keyboard layout: Russian"
     guest.add("#32768", "", (0, 20, 50, 90), queue=queue, style=0)  # hidden
     guest.add("BaseBar", "", (0, 20, 50, 90), queue=other)  # a toolbar of the shell

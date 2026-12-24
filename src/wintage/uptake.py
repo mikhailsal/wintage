@@ -145,10 +145,10 @@ class Uptake:
         What another one took does not tell of that key: a timer may have woken it.
         """
         if self._inboxes:
+            self._inboxes.clear()
             with contextlib.suppress(WindowsUnreadError):
                 inbox = find_inbox(self._guest)
                 if inbox is not None:
-                    self._inboxes.clear()
                     self._wait_empty(inbox)
 
     def wait(self) -> None:

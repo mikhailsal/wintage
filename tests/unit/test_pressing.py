@@ -198,14 +198,16 @@ def test_a_press_cancelled_while_windows_is_looked_at_sends_no_key(
 # Value: protects=a combination is not told as pressed when the guest has not read its first key
 # Value: fails_when=the keys after it are sent all the same
 # Value: why_new=the guest always read the keys of a combination; seam=none; no_claim=QEMU
-@pytest.mark.parametrize("down", ["ctrl", "ctrl-esc"])
+@pytest.mark.parametrize(
+    ("down", "told"), [("ctrl", True), ("ctrl-esc", True), ("ctrl-esc", False)]
+)
 def test_a_combination_ends_when_the_guest_does_not_read_a_key_of_it(
-    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch, down: str
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch, down: str, *, told: bool
 ) -> None:
     keys = down.split("-")
 
     class Silent:
-        tells = True
+        tells = told
 
         def __init__(self, *_: object) -> None:
             pass

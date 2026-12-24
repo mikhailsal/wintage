@@ -86,9 +86,8 @@ class _Board:
 
     changes = False  # whether there is a way to another layout
 
-    def __init__(self, why: str, *, lasts: bool = False) -> None:
+    def __init__(self, why: str) -> None:
         self.layout = US
-        self.lasts = lasts  # whether to look for another one at the next line is a waste of time
         self._why = why
 
     def change(self, layout: Layout) -> None:
@@ -144,6 +143,7 @@ class _WindowsBoard(_Board):
         self._guest = guest
         self._sleep = sleep
         self._thread = front.thread
+        self._window = front.handle  # a dialog may be of the same thread
         self.layout = layout_of(code)
 
     def change(self, layout: Layout) -> None:
@@ -192,7 +192,8 @@ class _WindowsBoard(_Board):
 
     def _listens(self, front: Front) -> bool:
         """Tell whether the window is there; it must be the same."""
-        if front.thread and front.thread != self._thread:
+        dialog = front.handle and self._window and front.handle != self._window
+        if front.thread and (dialog or front.thread != self._thread):
             window = f"{front.active.title!r}" if front.active else "another window"
             raise NotTypedError(f"{window} came to the front meanwhile")
         return front.layout is not None
@@ -263,7 +264,7 @@ def _look(
 def _board(guest: Keyboard, sleep: Sleep) -> _Board:
     """Find out who listens to the keyboard, and which layout is on there."""
     russian = _has_russian(guest.machine)
-    latin = _Board(_only_latin(guest.machine), lasts=True)
+    latin = _Board(_only_latin(guest.machine))
 
     def tells(front: Front) -> bool:
         return front.layout is not None or _in_dos_box(front)
@@ -372,37 +373,44 @@ class _Typing:
         self._guest = guest
         self._sleep = sleep
         self.board: _Board | None = None
+        self._depends = False  # whether a letter of this line is another one in another layout
 
     def strokes(self, text: str) -> Iterator[tuple[str, ...]]:
         russian = next((char for char in text if char not in US.keys), None)
-        if russian is not None:
-            self.board = _board(self._guest, self._sleep)
-            if not self.board.changes:  # before the first letter is typed
-                _change(self.board, RUSSIAN, russian)
         for count, char in enumerate(text):
-            self.board = self.board or _board(self._guest, self._sleep)
-            with _telling(char, count):
-                if self._guest.wait_read(self._sleep) >= STALL_S:
-                    self.board.look_again()
-            keys = US.keys.get(char)
-            if keys is None or keys != RUSSIAN.keys.get(char):
-                keys = self._keys(self.board, char, count)
+            keys = self._keys(char, count, None if count else russian)
             if char == "\n":  # another window may come
                 self._finish()
             yield keys
         self._finish()
 
-    def _keys(self, board: _Board, char: str, count: int) -> tuple[str, ...]:
-        if char not in board.layout.keys:
+    def _keys(self, char: str, count: int, russian: str | None) -> tuple[str, ...]:
+        """Return the keys of a character once the guest has read all before, in the right layout.
+
+        ``russian``: a letter that will come; it is refused before the first one is typed.
+        """
+        pressed = False
+        while True:  # the layout, too, may change while the guest stands still
+            with _telling(char, count, pressed=pressed):
+                stood = self._guest.wait_read(self._sleep) >= STALL_S
+                if stood and self.board:
+                    self.board.look_again()
+            board = self.board = self.board or _board(self._guest, self._sleep)
+            if russian and not board.changes:
+                _change(board, RUSSIAN, russian)
+            keys = US.keys.get(char)
+            if keys is not None and keys == RUSSIAN.keys.get(char):
+                return keys
+            self._depends = True
+            if char in board.layout.keys:
+                return board.layout.keys[char]
             _change(board, US if char in US.keys else RUSSIAN, char, count)
-            with _telling(char, count, pressed=True):
-                self._guest.wait_read(self._sleep)
-        return board.layout.keys[char]
+            pressed = True
 
     def _finish(self) -> None:
-        board = self.board
-        if board and not board.lasts:
-            self.board = None
+        board, self.board = self.board, None
+        depends, self._depends = self._depends, False
+        if board and depends:
             try:
                 board.finish()
             except NotTypedError:  # it has done what it could

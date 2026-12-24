@@ -357,6 +357,7 @@ def _front(lists: _Lists, size: Size) -> Front:
             for kind, record in ((lists.kind(record), record) for _, record in shown)
         ),
         0 if listens is None else listens.queue,
+        active,
     )
 
 
