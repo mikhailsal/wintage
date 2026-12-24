@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from letters import BLACK, GREY, HEIGHT, WHITE, Canvas, make_font
 
@@ -152,3 +154,60 @@ def test_a_text_at_the_edge_and_an_empty_screen(reader: Reader) -> None:
     assert read(reader, canvas) == []
     canvas.write((1, 0), "ДОСКА", FONT)
     assert read(reader, canvas) == ["ДОСКА"]
+
+
+@pytest.mark.parametrize("hot", [-1, 0])
+@pytest.mark.parametrize("x", [0, 2, 30])
+def test_a_first_word_of_one_stroke_belongs_to_the_text(reader: Reader, x: int, hot: int) -> None:
+    canvas = Canvas()
+    end = canvas.write((x, 3), "I HOCKPD", FONT, hot=hot)
+    (line,) = reader.read(canvas.image()).lines
+    assert (line.text, line.region) == ("I HOCKPD", Region(x, 3, end - x, HEIGHT))
+    assert line.starts[:3] == (x, x + 3, x + 7)
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        (30, 4, 1, 9),  # a longer line
+        (27, 4, 1, 1),  # something to the left of it, or right after it
+        (32, 4, 1, 1),
+        (29, 0, 1, 30),  # a frame that touches it
+        (30, 7, 1, 1),  # its middle in another colour
+    ],
+)
+def test_the_edge_of_a_picture_before_a_text_is_no_word(
+    reader: Reader, spoil: tuple[int, int, int, int]
+) -> None:
+    canvas = Canvas()
+    canvas.write((30, 3), "I HOCKPD", FONT)
+    canvas.box(spoil, BLACK if spoil[3] > 1 else GREY)
+    assert read(reader, canvas) == ["HOCKPD"]
+
+
+@pytest.mark.parametrize("gap", [1, 2])
+def test_a_first_word_of_one_stroke_may_stand_at_the_edge_of_a_field(
+    reader: Reader, gap: int
+) -> None:
+    canvas = Canvas()
+    canvas.box((28 - gap, 0, 1, 40), GREY)
+    canvas.box((29 - gap, 0, 1, 40), BLACK)
+    canvas.write((30, 3), "I HOCKPD", FONT)
+    assert read(reader, canvas) == ["I HOCKPD"]
+
+
+def test_a_chosen_text_may_begin_with_a_stroke_right_at_the_edge() -> None:
+    stroke = next(glyph for glyph in FONT.glyphs if glyph.chars == "I")
+    inner = replace(stroke, columns=(0, *stroke.columns[:2]))  # its cell begins with a blank
+    font = replace(FONT, glyphs=tuple(inner if g is stroke else g for g in FONT.glyphs))
+    canvas = Canvas(paper=WHITE)
+    canvas.box((30, 3, 60, HEIGHT), BLACK)
+    canvas.write((30, 3), "I HOCKPD", font, WHITE)
+    assert read(Reader([font]), canvas) == ["I HOCKPD"]
+
+
+def test_a_stroke_of_another_colour_is_no_word(reader: Reader) -> None:
+    canvas = Canvas()
+    canvas.write((30, 3), "I", FONT, WHITE)
+    canvas.write((37, 3), "HOCKPD", FONT)
+    assert read(reader, canvas) == ["HOCKPD"]
