@@ -154,22 +154,24 @@ class Reader:
     def read(self, image: RgbImage) -> ScreenText:
         """Return the texts on the screen, top to bottom, then left to right."""
         found: list[_Found] = []
-        for columns in map(without_dotted_lines, _colour_columns(image)):
+        for colour, whole in _colour_columns(image):
+            columns = without_dotted_lines(whole)
             for (font, y), chains in self._chains(columns, image.height).items():
-                found += _lines(columns, (font, self.fonts[font]), self._last[font], y, chains)
+                lines = _lines(columns, (font, self.fonts[font]), self._last[font], y, chains)
+                found += [line._replace(colour=colour) for line in lines]
         clear = _without_scraps([self._begun(image, one) for one in _without_shadows(found)])
-        lines = [
+        texts = [
             TextLine(resolve(item.options), item.region, item.starts, self._twins_in(item.fonts))
             for item in clear
         ]
-        lines.sort(key=lambda line: (line.region.y, line.region.x))
-        return ScreenText(tuple(lines))
+        texts.sort(key=lambda line: (line.region.y, line.region.x))
+        return ScreenText(tuple(texts))
 
     def _begun(self, image: RgbImage, text: _Found) -> _Found:
         """Add a first word of one stroke, which the text was read without."""
         if not text.letters or (text.letters == 1 and not all(text.clear)):
             return text  # it may be a part of a picture itself
-        stroke = stroke_before(image, text.region, self.fonts[text.fonts[0]])
+        stroke = stroke_before(image, text.region, self.fonts[text.fonts[0]], text.colour)
         if stroke is None:
             return text
         x, chars = stroke
@@ -339,6 +341,7 @@ class _Found(NamedTuple):
     starts: tuple[int, ...]  # per character: its x
     region: Region
     clear: tuple[bool, bool]  # are there blank columns to the left, to the right
+    colour: bytes = b""
 
     @property
     def letters(self) -> int:
@@ -346,8 +349,8 @@ class _Found(NamedTuple):
         return sum(1 for chars in self.options if chars[0].isalnum())
 
 
-def _colour_columns(image: RgbImage) -> Iterator[list[int]]:
-    """Yield, for each frequent colour, the screen's columns as integers (bit 0 is the top row)."""
+def _colour_columns(image: RgbImage) -> Iterator[tuple[bytes, list[int]]]:
+    """Yield each frequent colour and the screen's columns as integers (bit 0 is the top row)."""
     count = image.width * image.height
     packed = bytearray(count * 4)
     for channel in range(3):
@@ -358,13 +361,14 @@ def _colour_columns(image: RgbImage) -> Iterator[list[int]]:
         if pixels < MIN_COLOUR_PIXELS:
             return
         mask = -1
-        for plane, value in zip(planes, colour.to_bytes(4, sys.byteorder)[:3], strict=True):
+        dot = colour.to_bytes(4, sys.byteorder)[:3]
+        for plane, value in zip(planes, dot, strict=True):
             table = bytes(0xFF if byte == value else 0 for byte in range(256))
             mask &= int.from_bytes(plane.translate(table), "little")
         digits = (mask & int.from_bytes(b"\x01" * count, "little")).to_bytes(count, "little")
         digits = digits.translate(bytes(range(48, 256)) + bytes(48))  # 0, 1 -> "0", "1"
         bottom = count - image.width
-        yield [int(digits[bottom + x :: -image.width], 2) for x in range(image.width)]
+        yield dot, [int(digits[bottom + x :: -image.width], 2) for x in range(image.width)]
 
 
 def _without_margin(glyph: Glyph) -> tuple[int, ...]:

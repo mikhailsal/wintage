@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-from letters import BLACK, GREY, HEIGHT, WHITE, Canvas, make_font
+from letters import BLACK, GREY, HEIGHT, PAPER, WHITE, Canvas, make_font
 
 from wintage.fonts import Font, Glyph
 from wintage.image import Region
@@ -249,6 +249,16 @@ def test_a_single_letter_keeps_its_first_word_of_one_stroke(reader: Reader) -> N
     canvas.write((30, 3), "I D", FONT)
     canvas.write((30, 17), "HOCKPD", FONT)
     assert read(reader, canvas) == ["I D", "HOCKPD"]
+
+
+def test_a_stroke_in_the_colour_of_the_ground_is_no_word() -> None:
+    font = with_a_blank_before("H")
+    canvas = Canvas()
+    stroke = next(glyph for glyph in font.glyphs if "I" in glyph.chars)
+    canvas.box((20, 0, 20, 20), BLACK)
+    canvas.write((40 - font.space - stroke.width, 3), "I", font, PAPER)
+    canvas.write((40, 3), "HOCKPD", font)
+    assert read(Reader([font]), canvas) == ["HOCKPD"]
 
 
 def test_a_first_word_of_one_stroke_beside_a_radio_button(reader: Reader) -> None:

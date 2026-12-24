@@ -20,23 +20,22 @@ if TYPE_CHECKING:
 
 STROKES = "I-"
 CLEAR = 2  # columns to the left of its cell: the circle of a radio button is 3 away
-FIRST = 5  # columns of the text's first letter: enough to see its colours
 DOTS = 8  # columns that four dots of a dotted line take
 
 
-def stroke_before(image: RgbImage, text: Region, font: Font) -> tuple[int, str] | None:
-    """Return the place of the stroke a space before a text, and what it may stand for."""
+def stroke_before(image: RgbImage, text: Region, font: Font, ink: bytes) -> tuple[int, str] | None:
+    """Return the place of the stroke a space before a text of this colour, and what it may be."""
     fits = [
         (left, glyph.chars)
         for glyph in font.glyphs
         if any(char in glyph.chars for char in STROKES) and not glyph.distinct
         if (left := text.x - font.space - glyph.width) >= 0
-        if _is_drawn(image, Region(left, text.y, text.x - left, text.height), glyph, font)
+        if _is_drawn(image, Region(left, text.y, text.x - left, text.height), glyph, font, ink)
     ]
     return max(fits, default=None)
 
 
-def _is_drawn(image: RgbImage, cell: Region, glyph: Glyph, font: Font) -> bool:
+def _is_drawn(image: RgbImage, cell: Region, glyph: Glyph, font: Font, ink: bytes) -> bool:
     """Tell whether this part of the screen shows the stroke, a space after it and no more."""
     margin = min(CLEAR, cell.x)
     end = min(image.width, cell.x + cell.width + DOTS)
@@ -66,12 +65,7 @@ def _is_drawn(image: RgbImage, cell: Region, glyph: Glyph, font: Font) -> bool:
         for y in range(cell.height)
         if column >> y & 1
     }
-    letter = {
-        dot
-        for x in range(margin + cell.width, min(area.width, margin + cell.width + FIRST))
-        for dot in seen[x :: area.width]
-    }
-    return any(_is_stroke(drawn, ink, glyph, font) for ink in letter - {ground})
+    return _is_stroke(drawn, ink, glyph, font)
 
 
 def _is_dotted(column: int) -> bool:

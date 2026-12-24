@@ -95,7 +95,7 @@ def _run(vm: Vm, command: str, wait: WaitSpec) -> None:
 
 
 def test_the_mouse_clicks_in_a_dos_program(vm: Vm) -> None:
-    _run(vm, "command.com", WaitSpec(change=True, stable=2))
+    _run(vm, "command.com", WaitSpec(window="MS-DOS", stable=2))
     vm.press("alt-ret")  # the full screen: a text mode
     vm.wait_for_text(">$")
     vm.wait(WaitSpec(stable=1))
