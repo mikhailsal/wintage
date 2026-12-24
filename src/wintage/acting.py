@@ -226,7 +226,8 @@ def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str
         spec = replace(spec, timeout=left, old_failures=reaction.old_failures)
     if spec is None:
         return True, "looked", None
-    result = vm.wait(spec, before if spec.change else None, sleep)
+    # Without an input the wait takes its own reference, once QEMU has finished what it does.
+    result = vm.wait(spec, before if spec.change and step.acts else None, sleep)
     place = f" at {result.found_at[0]},{result.found_at[1]}" if result.found_at else ""
     return True, f"{spec.describe()}: seen{place} after {result.elapsed:.1f} s", result.frame
 

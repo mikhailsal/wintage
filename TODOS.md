@@ -214,18 +214,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
-### Hang watch: deliberate pauses of the timer, other run states
-
-**What:** Let `Vm.wait_for_text` take `hang_after` (0 turns the watch off), and decide which QEMU run states other than `running` a wait should sit through.
-
-**Why:** A real-mode program that masks IRQ0 on purpose for longer than `--hang-after` (10 s by default) is reported hung (exit 4), and the Python API cannot raise the limit. Any state other than `running` (paused, suspended, prelaunch) fails a wait at once; that is right for `paused` but may be wrong for a machine that is just starting.
-
-**Context:** `_watch` in `waiting.py`. Noted by the adversarial review of PR #2; no case seen yet on a real guest.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
 ### Patterns read as letters
 
 **What:** Leave out lines such as "ШШШШШШ" and "юююююю" that `text` reads off dotted and striped patterns (seen in Internet Explorer's status bar and in its "Открыть" dialog).
@@ -321,6 +309,10 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### Hang watch: deliberate pauses of the timer, other run states
+
+**Completed:** 2026-12-24. `Vm.wait_for_text` takes `hang_after` (0 turns the watch off). A wait sits through the states of QEMU that pass by themselves: it starts, or saves or loads the machine. In any other but `running` it fails at once, as before: nothing comes from a paused, stopped or sleeping machine.
 
 ### `ready` on a run that is still starting
 

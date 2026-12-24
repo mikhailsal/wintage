@@ -338,10 +338,18 @@ class Vm:
         return held_down(self.qmp, key_events(keys, down=True), key_events(keys[::-1], down=False))
 
     def wait_for_text(
-        self, pattern: str, timeout: float = 60.0, interval: float = 0.5
+        self,
+        pattern: str,
+        timeout: float = 60.0,
+        interval: float = 0.5,
+        hang_after: float = WaitSpec.hang_after,
     ) -> AnyScreen:
-        """Poll the screen's text until a regular expression matches it."""
-        result = self.wait(WaitSpec(text=pattern, timeout=timeout, interval=interval))
+        """Poll the screen's text until a regular expression matches it.
+
+        ``hang_after=0`` is for a program that stops the BIOS timer on purpose.
+        """
+        spec = WaitSpec(text=pattern, timeout=timeout, interval=interval, hang_after=hang_after)
+        result = self.wait(spec)
         if result.screen is None:  # the condition holds only on a screen that was read
             raise AssertionError("text wait ended without a screen")
         return result.screen
