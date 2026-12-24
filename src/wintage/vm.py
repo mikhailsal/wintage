@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from wintage.clicking import Click, Drop, press, ready
 from wintage.fontfiles import FontsMissingError
 from wintage.fonts import load_fonts
-from wintage.health import BIOS_TICKS, Probe, parse_registers
+from wintage.health import BIOS_TICKS, Probe, fpu_loop, parse_registers
 from wintage.holding import held_down
 from wintage.image import Region, crop
 from wintage.keys import (
@@ -191,7 +191,8 @@ class Vm:
         status = self.status()
         ticks = int.from_bytes(self.read_memory(BIOS_TICKS, 4), "little")
         registers = parse_registers(self.registers())
-        return Probe(time.monotonic(), status, ticks, registers)
+        loop = fpu_loop(registers, lambda: parse_registers(self.registers()), self.read_memory)
+        return Probe(time.monotonic(), status, ticks, registers, loop)
 
     def wait(
         self,

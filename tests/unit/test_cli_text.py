@@ -43,7 +43,9 @@ if TYPE_CHECKING:
 FONT = make_font()
 REPO_MACHINES = Path(__file__).resolve().parents[2] / "machines"
 MACHINE = dataclasses.replace(load_machine(REPO_MACHINES, "bios-only"), name="m")
-RUNNING = parse_registers("EIP=0000b5a8 EFL=00000246 HLT=0\nCS =f000 000f0000\nCR0=00000010\n")
+RUNNING = parse_registers(
+    "SS =0000 0\nCS =f000 000f0000\nESP=00001000 EIP=0000b5a8 EFL=00000246 HLT=0 CR0=00000010\n"
+)
 
 
 class DesktopVm(Vm):

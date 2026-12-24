@@ -62,7 +62,8 @@ their own tests.
 - Waiting on the screen instead of sleeping: for text, the title of the active window, the
   highlighted line of a menu or a list, a picture, a change or stillness; `click`, `key` and `type` wait the same way after acting and can save a screenshot, so
   "act, wait, look" is one command. Blinking cursors are ignored. A wait fails fast when the
-  machine stops or hangs (the BIOS timer stands still in real mode); `health` reports the same.
+  machine stops or hangs (the BIOS timer stands still in real mode, or the processor is caught
+  in one instruction); `health` reports the same.
 - The mouse in Windows 98: `wintage click win98se@try1 "Пуск"` finds the text and clicks on it;
   `--at x,y`, `--right`, `--double`. It needs no driver in the guest. The first click takes
   some 5 s more, unless the run comes from a ready point that was clicked in before.

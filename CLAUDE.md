@@ -196,7 +196,8 @@ Waiting (`wait`, and `click`/`key`/`type` with the same options):
   message says what the screen shows), 4 the machine stopped or hung, 5 `--fail-text` showed or a
   recipe failed. A hang here means the BIOS
   timer stood still in real mode for `--hang-after` seconds (10 by default; `health` checks the
-  same), or QEMU did not answer QMP for 30 s.
+  same), the processor tried one FPU instruction for as long (Windows 98 after a restart without the
+  computer: answer "Нет" to that question, restart the computer), or QEMU did not answer QMP for 30 s.
 - QMP serves one client at a time: while a `wait` runs, another `wintage` command on that
   machine waits for it (and gives up after 30 s).
 Text in graphics modes (`text`, `find`, `wait`):

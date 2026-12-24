@@ -5,8 +5,10 @@ Needs ``qemu-system-i386``; run with ``make test-integration``.
 
 from __future__ import annotations
 
+import dataclasses
 import shutil
 import struct
+import subprocess
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -14,7 +16,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from wintage.image import Region, crop
-from wintage.machine import load_machine
+from wintage.machine import Disk, load_machine
 from wintage.png import PNG_SIGNATURE
 from wintage.qemu import LaunchError, machine_paths, running_pid, start, stop
 from wintage.textscreen import TextScreen
@@ -100,6 +102,34 @@ def test_a_machine_whose_timer_stopped_fails_the_wait_fast(vm: Vm) -> None:
     vm.qmp.hmp("o /b 0x21 0xff")  # mask every IRQ on the first PIC: the BIOS timer stops
     with pytest.raises(MachineStateError, match="hung: the BIOS timer stood still"):
         vm.wait(WaitSpec(change=True, timeout=60, hang_after=3))
+
+
+def test_a_processor_that_tries_one_instruction_for_ever_is_hung(tmp_path: Path) -> None:
+    """As a Windows 98 that restarted itself without the computer: the timer goes on."""
+    if shutil.which("qemu-system-i386") is None or shutil.which("qemu-img") is None:
+        pytest.skip("qemu-system-i386 or qemu-img is not installed")
+    machine = load_machine(REPO_MACHINES, "bios-only")
+    machine = dataclasses.replace(machine, name="loop", disk=Disk("disk.qcow2", "1M"))
+    paths = machine_paths(tmp_path / "var", machine.name)
+    paths.folder.mkdir(parents=True)
+    # sti; mov eax, cr0; or al, 8 (TS); mov cr0, eax; fninit; jmp $
+    code = bytes.fromhex("fb 0f20c0 0c08 0f22c0 dbe3 ebfe")
+    raw = tmp_path / "disk.raw"
+    raw.write_bytes(code.ljust(510, b"\0") + b"\x55\xaa" + bytes((1 << 20) - 512))
+    disk = str(paths.disk("disk.qcow2"))
+    command = ["qemu-img", "convert", "-O", "qcow2", str(raw), disk]
+    subprocess.run(command, check=True, capture_output=True)
+    start(machine, paths)
+    try:
+        with connect(machine, paths) as vm:
+            said = "hung: the instruction of the numeric processor at 0000:7c09"
+            with pytest.raises(MachineStateError, match=said):
+                vm.wait(WaitSpec(text="never", timeout=60, hang_after=3))
+            ticks = vm.probe().ticks
+            time.sleep(0.5)
+            assert vm.probe().ticks != ticks
+    finally:
+        stop(paths)
 
 
 def test_a_paused_machine_fails_the_wait_at_once(vm: Vm) -> None:

@@ -29,7 +29,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol
 
 from wintage.fontfiles import FontsMissingError
-from wintage.health import PASSING, Probe, timer_stopped, verdict
+from wintage.health import PASSING, Probe, hung, verdict
 from wintage.highlight import highlighted, is_highlighted
 from wintage.image import Region, crop, diff_box, find
 from wintage.matching import spans
@@ -352,7 +352,7 @@ class _Run:
         self._last_probe = self.now()
         if probe.status != "running":
             raise MachineStateError(f"the machine is {verdict(probe, probe)}")
-        if self._first is None or not timer_stopped(self._first, probe):
+        if self._first is None or not hung(self._first, probe):
             self._first = probe
             return
         hang_after = self.spec.hang_after
