@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.fonts import load_fonts
+from wintage.pruning import owned
 from wintage.qemu import LaunchError, running_pid
 
 if TYPE_CHECKING:
@@ -27,6 +28,7 @@ _PARTITION_TYPE = 446 + 4  # in the first entry of the partition table
 _PARTITION_START = 446 + 8
 _FAT_TYPES = (0x01, 0x04, 0x06, 0x0B, 0x0C, 0x0E)
 WINDOWS = "::WINDOWS"
+COPY_PREFIX = "fonts-"  # of the folder in the scratch one that holds a copy of the whole disk
 
 
 class FontsMissingError(LaunchError):
@@ -42,7 +44,10 @@ def fetch_fonts(machine: Machine, paths: MachinePaths) -> list[str]:
     if shutil.which("mcopy") is None:
         raise LaunchError("mcopy not found: install mtools")
     paths.scratch.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=paths.scratch, prefix="fonts-") as folder:
+    with (
+        tempfile.TemporaryDirectory(dir=paths.scratch, prefix=COPY_PREFIX) as folder,
+        owned(Path(folder)),
+    ):
         raw, files = Path(folder, "disk.raw"), Path(folder, "files")
         files.mkdir()
         disk = paths.disk(machine.disk.file)

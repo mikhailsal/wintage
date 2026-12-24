@@ -58,18 +58,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 ## Control
 
-### Clean up runs left by a killed test session
-
-**What:** `wintage prune`: stop and delete the runs whose owner is gone (a test session killed by SIGKILL, an out-of-memory kill or a CI timeout).
-
-**Why:** QEMU is a daemon, so it outlives a killed pytest, and nothing deletes the `runs/t<hex>/` folder. Each one holds memory and disk space until someone runs `wintage down` on it.
-
-**Context:** `wintage machines` lists such runs. `throwaway()` in `src/wintage/throwaway.py` could write its own pid and start time to `run.json`; `prune` would delete the runs of dead owners and leave the ones started by `wintage up`, which have none. Found by two reviewers of PR #3. The same command could delete `var/<machine>/tmp/fonts-*`: a `wintage fonts` killed by SIGKILL leaves a raw copy of the whole disk there (found in the review of PR #4).
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
 ### `ready` on a run that is still starting
 
 **What:** Let `wintage ready name@run` wait until `up` of the same run has returned.
@@ -154,16 +142,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
-### Monitor commands for debugging
-
-**What:** `wintage monitor <machine> "info registers"`: run any HMP command and print its answer.
-
-**Why:** A blank screen during the first install was explained by `info registers` (CPU at 0000:7E00 with DL=80h: booting an empty hard disk). It needed a throwaway script.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
 ### Text in TrueType fonts
 
 **What:** Read text that Windows 9x draws with TrueType fonts: web pages in Internet Explorer, WordPad, Word.
@@ -210,18 +188,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 **Effort:** S
 **Priority:** P4
-**Depends on:** None
-
-### `wintage find` with a pattern that never ends
-
-**What:** Search the lines in `ScreenText.find` through `matching.py`, as `contains` does.
-
-**Why:** `wintage find win98se "(a+)+$"` can hang on an unlucky line and hold the machine's QMP connection until it is killed.
-
-**Context:** `matching.spans` starts a process for every text it searches, and `find` searches each line on its own (`^` and `$` mean the line): it needs a helper that takes many texts at once. Only the command line uses `find`, so Ctrl+C ends it. Reported by the outside review of PR #5.
-
-**Effort:** S
-**Priority:** P3
 **Depends on:** None
 
 ### One helper process for all fonts of a screen
@@ -380,18 +346,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
-### `Vm.play` looks for recipes in the default workspace
-
-**What:** Give the `Vm` of `targets.running` the recipes of its own workspace.
-
-**Why:** With another workspace, `vm.play("name")` plays the recipe of the same name from the default one, or finds none.
-
-**Context:** By reading: `Vm.__init__` in `src/wintage/vm.py` sets `recipes` from `default_root()`; only the pytest plugin sets it again. The command line and the MCP server do not go this way. Found by the second Codex review of the `recipes` branch.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
 ## Web
 
 ## Backends
@@ -427,6 +381,22 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### `wintage find` with a pattern that never ends
+
+**Completed:** 2026-12-23, with the mouse (PR #7): `ScreenText.find` searches through `matching.py`.
+
+### Clean up runs left by a killed test session
+
+**Completed:** 2026-12-24. `wintage prune`: a test, or a `with throwaway(...)`, holds a lock on `owner.lock` in the folder of its run; the kernel frees it when the process dies, and `prune` deletes the runs with a free one. Runs of `wintage up` have no such file and stay. The same goes for the disk copies of `wintage fonts`.
+
+### Monitor commands for debugging
+
+**Completed:** 2026-12-24. `wintage monitor <machine> "info registers"`.
+
+### `Vm.play` looks for recipes in the default workspace
+
+**Completed:** 2026-12-24. `targets.running` gives the `Vm` the recipes of its own workspace.
 
 ### Retro web proxy
 

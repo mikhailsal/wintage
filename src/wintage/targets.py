@@ -6,23 +6,37 @@ the same rules and say the same words.
 
 from __future__ import annotations
 
+import shutil
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from wintage.draft import draft
+from wintage.fontfiles import COPY_PREFIX
 from wintage.machine import machine_names
-from wintage.qemu import VNC_BASE_PORT, VNC_DISPLAYS, LaunchError, running_pid, start, stop
+from wintage.pruning import is_left
+from wintage.qemu import (
+    VNC_BASE_PORT,
+    VNC_DISPLAYS,
+    LaunchError,
+    machine_paths,
+    running_pid,
+    start,
+    stop,
+)
+from wintage.qmp import QmpError
 from wintage.recipe import load_recipe, recipe_names
 from wintage.tables import DefinitionError
 from wintage.throwaway import (
     RunOptions,
     discard,
+    discard_left,
     ready_names,
     run_names,
     run_paths,
     save_ready,
     start_run,
+    subfolders,
 )
 from wintage.vm import connect
 
@@ -65,6 +79,7 @@ def running(workspace: Workspace, target: str) -> Iterator[Vm]:
     if running_pid(paths) is None:
         raise LaunchError(f"{target} is not running (wintage up {target})")
     with connect(machine, paths) as vm:
+        vm.recipes = workspace.recipes_dir
         yield vm
 
 
@@ -131,6 +146,37 @@ def take_down(workspace: Workspace, target: str) -> str:
         deleted = discard(workspace.paths(machine), run)
         return "stopped and deleted" if deleted else "no such run"
     return "stopped" if stop(paths) else "was not running"
+
+
+def prune(workspace: Workspace) -> tuple[str, bool]:
+    """Delete what killed programs left; return what was done, and whether all of it worked.
+
+    It goes by the state folders: a definition may be gone or broken by now.
+    """
+    done: list[str] = []
+    failed: list[str] = []
+    for name in subfolders(workspace.var_dir):
+        try:
+            _prune_machine(name, machine_paths(workspace.var_dir, name), done, failed)
+        except (OSError, LaunchError) as error:
+            failed.append(f"{name}: NOT searched: {error}")
+    return "\n".join(done + failed) or "nothing was left behind", not failed
+
+
+def _prune_machine(name: str, base: MachinePaths, done: list[str], failed: list[str]) -> None:
+    for run in run_names(base):
+        try:
+            if discard_left(base, run):
+                done.append(f"{name}@{run}: stopped and deleted, its test session is gone")
+        except (OSError, LaunchError, QmpError, ValueError) as error:
+            failed.append(f"{name}@{run}: NOT deleted: {error}")
+    for copy in sorted(base.scratch.glob(f"{COPY_PREFIX}*")):
+        try:
+            if is_left(copy):
+                shutil.rmtree(copy)
+                done.append(f"{copy}: deleted, a copy of the disk left by `wintage fonts`")
+        except OSError as error:
+            failed.append(f"{copy}: NOT deleted: {error}")
 
 
 def freeze(workspace: Workspace, target: str, tag: str, *, replace: bool) -> str:
