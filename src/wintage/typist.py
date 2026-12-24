@@ -117,7 +117,9 @@ class _DosBoard(_Board):
         before, self.layout = self.layout, layout  # a press given up may have done it already
         try:
             self._guest.press(layout.dos, self._sleep)
-        except NotTypedError:  # no key went down
+        except HalfTypedError:  # keys went down: the guest may read them yet
+            raise
+        except NotTypedError:  # no key did
             self.layout = before
             raise
 
@@ -126,7 +128,9 @@ class _DosBoard(_Board):
             try:  # not with a sleep that may end it: nothing tells of the layout later
                 self._guest.press(US.dos, time.sleep)
             except NotTypedError as error:  # but the letters were
-                raise HalfTypedError(f"the {self.layout.name} layout stays on: {error}") from error
+                raise HalfTypedError(
+                    f"the {self.layout.name} layout may stay on: {error}"
+                ) from error
             self.layout = US
 
     def give_up(self) -> bool:
@@ -326,9 +330,11 @@ def choose_layout(guest: Keyboard, text: str, combos: Sequence[str], sleep: Slee
     return True
 
 
-def _change(board: _Board, layout: Layout, what: str, typed: int = 0) -> None:
+def _change(
+    board: _Board, layout: Layout, what: str, typed: int = 0, *, pressed: bool = False
+) -> None:
     """Change the layout, or tell what could not be typed without it."""
-    with _telling(what, typed):
+    with _telling(what, typed, pressed=pressed):
         board.change(layout)
 
 
@@ -347,7 +353,7 @@ def _telling(what: str, typed: int, *, pressed: bool = False) -> Iterator[None]:
 def _give_up(board: _Board, error: BaseException) -> None:
     """Clean up after an error; if that fails and the error is about typing, tell it too."""
     if not board.give_up() and isinstance(error, NotTypedError):
-        raise HalfTypedError(f"{error}; the {board.layout.name} layout stays on") from error
+        raise HalfTypedError(f"{error}; the {board.layout.name} layout may stay on") from error
 
 
 def strokes(guest: Keyboard, text: str, sleep: Sleep) -> Generator[tuple[str, ...]]:
@@ -404,7 +410,7 @@ class _Typing:
             self._depends = True
             if char in board.layout.keys:
                 return board.layout.keys[char]
-            _change(board, US if char in US.keys else RUSSIAN, char, count)
+            _change(board, US if char in US.keys else RUSSIAN, char, count, pressed=pressed)
             pressed = True
 
     def _finish(self) -> None:

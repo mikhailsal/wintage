@@ -14,6 +14,19 @@ P4 someday.
 
 **Context:** Found by two reviewers with a mock, never seen on Windows 98: 0 of 32 Ctrl+Esc on machines with 5% of a processor took that long. `Uptake._look_again` takes the time of the last event there as the point to count from. To count from the first window's time instead is wrong: a timer of the new window would pass for the key (`test_keys_may_go_to_a_window_that_came_up_meanwhile`). One way: note the times of all queues before the key goes down, if that can be read quickly enough.
 
+The other side of it, also found with a mock only: after `_look_again` has added the new window, a timer of the first one still counts, though the key waits in the new one. The combination may then be released too early. "No watched queue may have anything waiting" is not the way: with it 7 of 12 first Ctrl+Esc took the full 10 s, since the Start menu's queue was busy.
+
+**Effort:** S
+**Priority:** P4
+
+### A line that begins while Windows names no window is typed unwatched
+
+**What:** When Windows does not tell for 1 s which window listens, look again before the next letters, and watch the window once it is told.
+
+**Why:** Such a line goes out to the end as on a US keyboard, with no message, also if another window comes to the front. The documentation names only DOS windows as not watched.
+
+**Context:** `_board` in `src/wintage/typist.py` returns a plain `_Board` then, whose `look_again` does nothing. Found by the last review of PR #12 with a mock; it was so before that PR too. Wait for the window before typing, as `CLAUDE.md` says, and it does not come up.
+
 **Effort:** S
 **Priority:** P4
 
