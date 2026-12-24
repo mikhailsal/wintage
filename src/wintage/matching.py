@@ -26,8 +26,7 @@ QUICK_LENGTH = 40  # characters of a pattern with a repeat: a second or so on a 
 _FLAGS = re.compile(r"\(\?[a-zA-Z]+\)")  # such as (?i), at the start of a pattern
 _HELPER = """
 import json, re, sys
-pattern, texts = json.load(sys.stdin)
-for number, text in enumerate(texts):
+for number, (pattern, text) in enumerate(json.load(sys.stdin)):
     for match in re.finditer(pattern, text, re.MULTILINE):
         print(number, *match.span(), flush=True)
 """
@@ -44,10 +43,21 @@ def spans(pattern: str, text: str) -> Iterator[tuple[int, int]]:
 
 def spans_in(pattern: str, texts: Sequence[str]) -> Iterator[tuple[int, int, int]]:
     """Search several texts, each on its own: the number of the text, the start and the end."""
-    compiled = re.compile(pattern, re.MULTILINE)
-    if _is_quick(pattern):
-        for number, text in enumerate(texts):
-            yield from ((number, *match.span()) for match in compiled.finditer(text))
+    re.compile(pattern)  # a malformed one is told even if there is nothing to search in
+    return search([(pattern, text) for text in texts], pattern)
+
+
+def search(jobs: Sequence[tuple[str, str]], asked: str) -> Iterator[tuple[int, int, int]]:
+    """Search each text for its own pattern: the number of the job, the start and the end.
+
+    All of them share one helper, if one is needed, and its time limit. ``asked`` is the pattern
+    they were made of: an error names it.
+    """
+    patterns = {pattern: re.compile(pattern, re.MULTILINE) for pattern, _ in jobs}
+    if all(map(_is_quick, patterns)):
+        for number, (pattern, text) in enumerate(jobs):
+            found = patterns[pattern].finditer(text)
+            yield from ((number, *match.span()) for match in found)
         return
     command = [sys.executable, "-I", "-S", "-c", _HELPER]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as helper:
@@ -58,7 +68,7 @@ def spans_in(pattern: str, texts: Sequence[str]) -> Iterator[tuple[int, int, int
                 raise AssertionError("no pipes to the helper")
             # A helper killed before it has read everything: its exit code tells about it below.
             with contextlib.suppress(BrokenPipeError), helper.stdin:
-                helper.stdin.write(json.dumps([pattern, texts]).encode("ascii"))
+                helper.stdin.write(json.dumps(jobs).encode("ascii"))
             for line in helper.stdout:
                 number, start, end = map(int, line.split())
                 yield number, start, end
@@ -67,7 +77,7 @@ def spans_in(pattern: str, texts: Sequence[str]) -> Iterator[tuple[int, int, int
             limit.cancel()
             helper.kill()
     if code != 0:
-        raise SlowPatternError(f"the regular expression {pattern!r} takes too long: simplify it")
+        raise SlowPatternError(f"the regular expression {asked!r} takes too long: simplify it")
 
 
 def _is_quick(pattern: str) -> bool:

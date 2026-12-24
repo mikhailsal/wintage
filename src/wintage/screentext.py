@@ -18,7 +18,7 @@ from itertools import accumulate, groupby
 from typing import TYPE_CHECKING
 
 from wintage.image import Region
-from wintage.matching import spans, spans_in
+from wintage.matching import search, spans
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -111,12 +111,14 @@ class ScreenText:
         if not self.lines:
             yield from (text[start:end] for start, end in spans(pattern, text))
             return
-        for key, twins in self._fonts.items():
-            for start, end in spans(with_twins(pattern, twins), text):
-                if self._fonts_of((start, end)) == {key}:
-                    yield text[start:end]
-        for start, end in spans(with_twins(pattern, join_twins(self._fonts.values())), text):
-            if len(self._fonts_of((start, end))) > 1:
+        keys, fonts = [*self._fonts], [*self._fonts.values()]
+        if len(fonts) > 1:
+            fonts.append(join_twins(fonts))
+        for number, start, end in search(
+            [(with_twins(pattern, twins), text) for twins in fonts], pattern
+        ):
+            used = self._fonts_of((start, end))
+            if used == {keys[number]} if number < len(keys) else len(used) > 1:
                 yield text[start:end]
 
     @cached_property
@@ -141,11 +143,11 @@ class ScreenText:
         A line where it matches no characters (``$``) is there once, as a whole.
         """
         found: dict[int, list[tuple[int, int]]] = {}
-        for key, twins in self._fonts.items():
-            numbers = [at for at, line in enumerate(self.lines) if id(line.twins) == key]
-            texts = [self.lines[number].text for number in numbers]
-            for at, start, end in spans_in(with_twins(pattern, twins), texts):
-                found.setdefault(numbers[at], []).append((start, end))
+        patterns = {key: with_twins(pattern, twins) for key, twins in self._fonts.items()}
+        for number, start, end in search(
+            [(patterns[id(line.twins)], line.text) for line in self.lines], pattern
+        ):
+            found.setdefault(number, []).append((start, end))
         return [
             Match(line.text[start:end], line, _part(line, start, end))
             for number, line in enumerate(self.lines)
@@ -181,7 +183,8 @@ def with_twins(pattern: str, twins: Mapping[str, str]) -> str:
 
     With ``(?i)`` for the whole pattern, those that look like its other case count too.
     """
-    any_case = re.compile(pattern).flags & re.IGNORECASE
+    flags = re.compile(pattern).flags
+    any_case = flags & re.IGNORECASE
     result: list[str] = []
     first = -1  # inside [...]: where its first member is
     dash = False  # the member before was the "-" of a range
@@ -193,6 +196,11 @@ def with_twins(pattern: str, twins: Mapping[str, str]) -> str:
             at, dash = syntax.end(), False
             continue
         char = pattern[at]
+        if char == "#" and first < 0 and flags & re.VERBOSE:  # a comment, up to the line's end
+            end = pattern.find("\n", at) + 1 or len(pattern)
+            result.append(pattern[at:end])
+            at = end
+            continue
         others = ""
         if char.isalnum():
             others = twins.get(char, "") + (twins.get(char.swapcase(), "") if any_case else "")
