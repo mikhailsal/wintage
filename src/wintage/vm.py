@@ -11,7 +11,7 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from wintage.clicking import Click, Drop, aim, press
+from wintage.clicking import Click, Drop, press, ready
 from wintage.fontfiles import FontsMissingError
 from wintage.fonts import load_fonts
 from wintage.health import BIOS_TICKS, Probe, parse_registers
@@ -279,6 +279,10 @@ class Vm:
         """Bring the mouse pointer to a place of the screen, x and y in pixels."""
         Pointer(self, sleep or time.sleep).move_to(place)
 
+    def pointer_place(self) -> tuple[int, int] | None:
+        """Return where the mouse pointer is; None before the first ``move_to`` of a machine."""
+        return Pointer(self, time.sleep).place()
+
     def press_button(
         self, button: str = "left", *, double: bool = False, sleep: Sleep | None = None
     ) -> None:
@@ -323,7 +327,8 @@ class Vm:
         if isinstance(text, Click) and beside:
             raise ValueError("a whole Click says it all: nothing goes beside it")
         click = text if isinstance(text, Click) else Click(text, at, button, double, drop)
-        press(self, click, aim(self, click, self.frame()), time.sleep)
+        with ready(self, click, self.frame(), time.sleep) as aimed:
+            press(self, click, aimed, time.sleep)
 
     def _held(self, keys: tuple[str, ...]) -> AbstractContextManager[None]:
         """Keep keys down together.

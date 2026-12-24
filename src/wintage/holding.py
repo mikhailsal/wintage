@@ -22,19 +22,23 @@ def held_down(
     """Keep keys or a mouse button down; ``off``, if given, lets them go after a failure.
 
     What cannot be let go, for QEMU does not answer, is owed: whatever is held around it lets that
-    go too. It ends there: later it could get into another window.
+    go too. With the outermost it ends: later it could get into another window.
     """
-    qmp.owed.clear()
     end = off or up
+    qmp.holds += 1
     try:
         qmp.execute("input-send-event", down)
         yield
         end = up  # it may be done, with only the answer lost: do no more than that again
         qmp.execute("input-send-event", up)
     except BaseException:  # a key left down would spoil everything typed later
-        qmp.owed.append((end, up))
+        qmp.owed.append([end, up])
         _release(qmp)
         raise
+    finally:
+        qmp.holds -= 1
+        if not qmp.holds:
+            qmp.owed.clear()
 
 
 def _release(qmp: QmpClient) -> None:
@@ -50,14 +54,16 @@ def _release(qmp: QmpClient) -> None:
 
 def _pay(qmp: QmpClient) -> bool:
     """Send what is owed, each on its own: one refusal does not keep the others back."""
-    left = []
-    for events, again in qmp.owed:
+    for debt in list(qmp.owed):
+        if qmp.unanswered:
+            return False
+        events, again = debt
+        debt[0] = again  # if this is broken off, it may be done: then do no more than let go
         try:
-            if not qmp.unanswered:
-                qmp.execute("input-send-event", events)
-                continue
-            left.append((events, again))
-        except (OSError, QmpError):  # with only the answer lost, do no more than let go again
-            left.append((again if qmp.unanswered else events, again))
-    qmp.owed = left
-    return not left
+            qmp.execute("input-send-event", events)
+        except (OSError, QmpError):
+            if not qmp.unanswered:  # it was refused, or not sent
+                debt[0] = events
+        else:
+            qmp.owed = [each for each in qmp.owed if each is not debt]
+    return not qmp.owed

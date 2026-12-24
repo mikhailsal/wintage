@@ -12,12 +12,14 @@ from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, crop
 from wintage.keys import parse_combo
 from wintage.matching import SlowPatternError
+from wintage.pagelink import look_at_page
 from wintage.pointer import NotClickedError
+from wintage.screentext import ScreenText
 from wintage.textscreen import TextScreen
 from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
 
     from wintage.png import RgbImage
     from wintage.pointer import Place, Sleep
@@ -27,6 +29,7 @@ if TYPE_CHECKING:
 BUTTONS = ("left", "right")
 HELD = ("ctrl", "shift")
 DRAWN_S = 0.15  # the pointer is drawn at its new place, and what it points at has lit up
+CARET_LOOKS, CARET_S = 12, 0.1  # a caret blinks each 0.5 s
 PAGE_LAG_S = 1.0  # by then a web page has told that it was scrolled: it looks each 0.5 s
 AIMS = 8  # looks at a text that lights up under the pointer, or moves away
 SHOWN = 8  # places to name when a text is there several times
@@ -192,23 +195,49 @@ def _stays(vm: Vm, frame: RgbImage, now: RgbImage, target: _Target) -> bool:
     return target.line is None or (_same(frame, now, target.line) and _in_front(vm, now, target))
 
 
+@contextlib.contextmanager
+def ready(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> Iterator[Aimed]:
+    """Bring the pointer there and hold the keys; what is yielded is the last look before."""
+    aimed = aim(vm, click, frame, sleep)
+    with vm.holding(click.hold, sleep):
+        yield _look_again(vm, aimed, "-".join(click.hold), sleep) if click.hold else aimed
+
+
 def press(vm: Vm, click: Click, aimed: Aimed, sleep: Sleep) -> None:
     """Click where the pointer is, or drag from there."""
-    with vm.holding(click.hold, sleep):
-        if click.hold:  # the guest took its time to notice them, so look again
-            _check_still_there(vm, aimed, "-".join(click.hold))
-        if aimed.drop is None:
-            vm.press_button(click.button, double=click.double, sleep=sleep)
-        else:
-            vm.drag_to(aimed.drop, click.button, sleep, click.hold)
+    if aimed.drop is None:
+        vm.press_button(click.button, double=click.double, sleep=sleep)
+    else:
+        vm.drag_to(aimed.drop, click.button, sleep, click.hold)
 
 
-def _check_still_there(vm: Vm, aimed: Aimed, held: str) -> None:
-    """Refuse if a text has changed. It is not read again: the pointer lies on it now."""
+def _look_again(vm: Vm, aimed: Aimed, held: str, sleep: Sleep) -> Aimed:
+    """Refuse if something has changed while the guest took its time to notice the keys.
+
+    The text is not read off the screen again: the pointer lies on it now and may hide a letter.
+    """
+    meanwhile = f"while {held} was being pressed"
     now = vm.frame()
+    for _ in range(CARET_LOOKS):  # a caret blinking on it is no change
+        if all(_stays(vm, aimed.frame, now, target) for target in aimed.targets):
+            break
+        sleep(CARET_S)
+        now = vm.frame()
     for target in aimed.targets:
         if not _stays(vm, aimed.frame, now, target):
-            raise NotClickedError(f"{target.text!r} changed while {held} was being pressed")
+            raise NotClickedError(f"{target.text!r} changed {meanwhile}")
+    if (now.width, now.height) != (aimed.frame.width, aimed.frame.height):
+        raise NotClickedError(f"the screen changed its size {meanwhile}")
+    if vm.pointer_place() not in (None, aimed.targets[0].place):
+        raise NotClickedError(f"the pointer was moved away {meanwhile}")
+    on_page = [target for target in aimed.targets if target.on_page]
+    if on_page:
+        page = look_at_page(vm, now).on(ScreenText(()))
+        told = {(_upper(line.region), line.text) for line in page.lines if not line.moved}
+        for target in on_page:
+            if (target.line, target.text) not in told:
+                raise NotClickedError(f"{target.text!r} on the web page changed {meanwhile}")
+    return replace(aimed, frame=now)
 
 
 def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage, _Target]:
@@ -286,10 +315,14 @@ def _target(vm: Vm, click: Click, frame: RgbImage) -> _Target:
     except (FontsMissingError, SlowPatternError) as error:
         raise NotClickedError(str(error)) from error
     match, chosen = _meant(vm, frame, matches, pattern)
-    region = match.line.region
-    line = replace(region, height=max(1, region.height - 1))
     told = match.line
+    line = _upper(told.region)
     return _Target(_spot(match), line, chosen, told.on_page, told.moved, told.text)
+
+
+def _upper(line: Region) -> Region:
+    """Return a line of text without the row that the pointer is on."""
+    return replace(line, height=max(1, line.height - 1))
 
 
 def _meant(vm: Vm, frame: RgbImage, matches: list[Match], pattern: str) -> tuple[Match, bool]:

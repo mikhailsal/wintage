@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from wintage.clicking import Click
+from wintage.clicking import DRAWN_S, Click
 from wintage.machine import parse_machine
 from wintage.mouse import BUTTON_HOLD_S, COMBO_HOLD_S, DROP_S, NOTCH_S
 from wintage.png import RgbImage
@@ -37,7 +38,8 @@ class Keyboard:
         self.interrupt = False
         self.breaks: BaseException | None = None  # instead of the answer to the first event
         self.connections = 1
-        self.owed: list[tuple[dict[str, object], dict[str, object]]] = []
+        self.holds = 0
+        self.owed: list[list[dict[str, object]]] = []
         self.unanswered = False
         self.blind = False
         self.closed = 0
@@ -55,7 +57,8 @@ class Keyboard:
             self.log.append(("+" if data["down"] else "-") + str(key))
         if self.breaks is not None:
             error, self.breaks = self.breaks, None
-            self.unanswered = type(error) is not QmpError  # that one is an answer
+            # A QmpError is an answer, and after a BrokenPipeError nothing was sent.
+            self.unanswered = type(error) not in (QmpError, BrokenPipeError)
             raise error
         return {}
 
@@ -425,7 +428,7 @@ def test_a_click_presses_where_the_pointer_was_brought(
     monkeypatch.setattr(Vm, "frame", lambda _vm: frame)
     monkeypatch.setattr(Vm, "move_to", lambda _vm, place, _sleep: keyboard.log.append(str(place)))
     vm.click(at=(5, 6), button="right")
-    assert keyboard.log == ["(5, 6)", "+right", BUTTON_HOLD_S, "-right"]
+    assert keyboard.log == ["(5, 6)", DRAWN_S, "+right", BUTTON_HOLD_S, "-right"]
 
 
 class Way:
@@ -587,29 +590,55 @@ def test_a_button_that_could_not_be_let_go_goes_up_with_the_key_around_it(
     assert keyboard.owed == []
 
 
-@pytest.mark.parametrize("lost", [True, False])
-def test_a_drag_is_called_off_with_one_esc(
-    vm: Vm, keyboard: Keyboard, way: Way, *, lost: bool
+@pytest.mark.parametrize(
+    ("trouble", "escapes"),
+    [
+        (TimeoutError("silent"), 1),  # a second one could close a window
+        (KeyboardInterrupt(), 1),
+        (QmpError("no such button"), 2),
+        (BrokenPipeError("not sent"), 2),  # else the thing would be dropped halfway
+    ],
+)
+def test_a_drag_is_called_off_once(
+    vm: Vm, keyboard: Keyboard, way: Way, trouble: BaseException, escapes: int
 ) -> None:
-    """The second one could close a window. A refusal does not keep the keys down either."""
-
     def answer(seconds: float) -> None:
         if seconds == BUTTON_HOLD_S:  # with the button down
-            keyboard.breaks = TimeoutError("silent") if lost else QmpError("no such button")
+            keyboard.breaks = trouble
 
     way.error = NotClickedError("stuck")
-    with pytest.raises(NotClickedError), vm.holding(("ctrl",), answer):
+    with pytest.raises((NotClickedError, KeyboardInterrupt)), vm.holding(("ctrl",), answer):
         vm.drag_to((3, 4), "left", answer, ("ctrl",))
     ends = [each for each in keyboard.log if str(each).startswith("-")]
     assert ends[-1] == "-ctrl"
     assert ends.count("-left") == 2
-    assert ends.count("-esc") == 2 - lost
+    assert ends.count("-esc") == escapes
 
 
-def test_what_is_owed_does_not_get_into_another_window(vm: Vm, keyboard: Keyboard) -> None:
-    keyboard.owed = [({"events": []}, {"events": []})]
-    vm.press("ret")
-    assert keyboard.owed == []
+def test_what_is_owed_ends_with_the_outermost_key(
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another key pressed meanwhile keeps it; after that it could get into another window."""
+
+    def dead() -> None:
+        raise OSError
+
+    monkeypatch.setattr(keyboard, "connect", dead)
+
+    def hold_two() -> None:
+        with vm.holding(("ctrl",), keyboard.sleep):
+            with contextlib.suppress(NotClickedError), vm.holding(("shift",), keyboard.sleep):
+                keyboard.unanswered = True
+                raise NotClickedError
+            keyboard.unanswered = False
+            vm.press("ret")
+            assert len(keyboard.owed) == 1
+            keyboard.breaks = QmpError("refused")
+
+    with pytest.raises(QmpError, match="refused"):
+        hold_two()
+    assert keyboard.log[-3:] == ["-ctrl", "-shift", "-ctrl"]
+    assert (keyboard.owed, keyboard.holds) == ([], 0)
 
 
 def test_no_key_goes_down_for_a_click_that_is_given_up(vm: Vm, keyboard: Keyboard) -> None:

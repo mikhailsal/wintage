@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from wintage.clicking import Click, aim, press
+from wintage.clicking import Click, press, ready
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, diff_box
 from wintage.keys import parse_combo
@@ -162,11 +162,11 @@ def _give(
     check_machine(vm, step.text, step.keys)
     page: PageView | None = None
     if step.click:
-        aimed = aim(vm, step.click, before or vm.frame(), sleep)
-        before = aimed.frame
-        if step.wait and step.wait.fail_text is not None:
-            page = look_at_page(vm, before)  # it says only how it is now, so ask before the click
-        press(vm, step.click, aimed, sleep)
+        with ready(vm, step.click, before or vm.frame(), sleep) as aimed:
+            before = aimed.frame
+            if step.wait and step.wait.fail_text is not None:
+                page = look_at_page(vm, before)  # it tells only how it is now: before the click
+            press(vm, step.click, aimed, sleep)
         done.append("click")
     if step.wait and before and step.acts:  # not before the click: reading takes a while
         step = replace(step, wait=_knowing_old_failure(vm, step.wait, before, page))

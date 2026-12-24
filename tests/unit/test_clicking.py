@@ -74,6 +74,9 @@ class FakeVm:
         self.at = place
         self.did.append(f"to {place[0]},{place[1]}")
 
+    def pointer_place(self) -> tuple[int, int] | None:
+        return self.at
+
     def press_button(self, button: str, *, double: bool, sleep: Callable[[float], None]) -> None:
         sleep(0)
         self.did.append(f"{button} {double}")
@@ -675,6 +678,76 @@ def test_what_changes_while_a_key_is_being_held_is_not_clicked(
     name = "Copy" if changed else "Open"
     assert outcome.message == f"NOT CLICKED: {name!r} changed while ctrl was being pressed"
     assert not any("left" in each for each in vm.did)
+
+
+class Meanwhile(FakeVm):
+    """Something happens while ctrl is being pressed."""
+
+    def __init__(self, screen: AnyScreen = SCREEN, *shades: int, width: int = 200) -> None:
+        super().__init__(screen)
+        self.shades = list(shades)
+        self.width = width
+        self.place: tuple[int, int] | None = (22, 12)
+        self.start: RgbImage | None = None
+
+    def frame(self) -> RgbImage:
+        if "+ctrl" not in self.did or "left False" in self.did:
+            return BEFORE
+        shade = self.shades.pop(0) if self.shades else 0
+        return RgbImage(self.width, 60, bytes([shade]) * (self.width * 180))
+
+    def pointer_place(self) -> tuple[int, int] | None:
+        return self.place
+
+
+def with_ctrl(vm: FakeVm, click: Click) -> str:
+    step = Step(click=replace(click, hold=("ctrl",)), wait=WaitSpec(change=True))
+    outcome = perform(cast("Vm", vm), step, lambda _s: None)
+    assert outcome.ok == ("left False" in vm.did)
+    return outcome.message
+
+
+def test_a_caret_that_blinks_on_a_text_does_not_stop_a_click() -> None:
+    assert "seen" in with_ctrl(Meanwhile(SCREEN, 1, 1, 0), Click("^Open$"))
+    assert "'Open' changed while" in with_ctrl(Meanwhile(SCREEN, *[1] * 99), Click("^Open$"))
+
+
+def test_a_change_counts_from_the_last_look_before_the_button() -> None:
+    vm = Meanwhile(SCREEN, 1)
+    with_ctrl(vm, Click(at=(22, 12)))
+    assert vm.reference is not None
+    assert vm.reference.pixels[0] == 1
+
+
+def test_a_place_is_not_clicked_when_the_pointer_or_the_screen_is_another() -> None:
+    vm = Meanwhile()
+    vm.place = (23, 12)
+    assert "the pointer was moved away while ctrl" in with_ctrl(vm, Click(at=(22, 12)))
+    vm.place = None  # nothing tells: the memory has not been searched
+    assert "seen" in with_ctrl(vm, Click(at=(22, 12)))
+    assert "changed its size" in with_ctrl(Meanwhile(width=100), Click(at=(22, 12)))
+
+
+@pytest.mark.parametrize(
+    ("text", "y", "moved", "clicked"),
+    [
+        ("Open", 0, False, True),
+        ("Delete", 0, False, False),  # the name of a picture, which looks the same
+        ("Open", 20, False, False),
+        ("Open", 0, True, False),
+    ],
+)
+def test_a_web_page_is_asked_again_once_a_key_is_down(
+    monkeypatch: pytest.MonkeyPatch, text: str, y: int, *, moved: bool, clicked: bool
+) -> None:
+    class Page:
+        def on(self, _screen: ScreenText) -> ScreenText:
+            return ScreenText((replace(line(text, 10, y), on_page=True, moved=moved),))
+
+    monkeypatch.setattr("wintage.clicking.look_at_page", lambda _vm, _frame: Page())
+    vm = Meanwhile(ScreenText((replace(line("Open", 10, 0), on_page=True),)))
+    message = with_ctrl(vm, Click("Open"))
+    assert ("on the web page changed" in message) is not clicked
 
 
 @pytest.mark.parametrize("hold", ["alt", "ctrl-ctrl", "a", ""])
