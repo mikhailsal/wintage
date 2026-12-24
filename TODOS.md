@@ -290,25 +290,13 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P3
 **Depends on:** None
 
-## Quality gates
+## Completed
 
 ### Rare cases the leak check does not cover
 
-**What:** Close three gaps in `tools/quality/check_leaks.py` and fix one weak test:
-1. `commits_and_tags` checks the end of each object but not that the whole answer of `git cat-file --batch` was read, so an understated size of the last object leaves the rest of it unread. Require `start == len(answer)` after the loop.
-2. `read_push` takes any line with an all-zero local object name for a deletion and skips its ref names. Accept it as one only when the first field is `(delete)`.
-3. `key_shaped` drops the word `OEM` from both key shapes before it looks for a placeholder, so five groups made of one repeated letter and `OEM` do not count as a key. Drop it for the OEM shape only.
-4. In `test_key_is_found_whatever_is_around_it` the row with a placeholder in front of the key also passes on the old code: pad it with the first letter of `FAKE_KEY`, not with `X`.
+**What:** `check_leaks.py` refuses an answer of git that is longer than it says, and a push line with an all-zero object that is not a deletion; `OEM` inside a group of five no longer hides a key; the weak test now fails on code that jumps over a placeholder.
 
-**Why:** The check guards a public repository, so it should fail closed in these cases too.
-
-**Context:** Found by the last review round of PR #1; the owner decided on 2026-12-22 to ship with them written down. The first two need git itself to answer wrongly, the third needs a key of one letter plus `OEM`. A key in `[secrets]` of `local.toml` is searched for separately, so the third gap does not hide it.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
-## Completed
+**Completed:** 2026-12-24
 
 ### Hang watch: deliberate pauses of the timer, other run states
 
