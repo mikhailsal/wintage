@@ -329,6 +329,12 @@ def test_input_that_was_refused_whole_is_no_step(*, whole: bool) -> None:
     assert ("type" in steps[0]) is not whole
 
 
+def test_keys_that_met_a_silent_machine_are_pressed_once() -> None:
+    failed = "MACHINE STOPPED OR HUNG: QEMU does not answer" + NOTHING_DONE
+    _text, steps = draft(entry({"keys": ["ret"]}, failed=failed), entry({"keys": ["ret"]}))
+    assert [step["keys"] for step in steps] == [["ret"]]
+
+
 @pytest.mark.parametrize("entries", [[], [entry({})], [entry({"play": "ie-open", "params": {}})]])
 def test_without_a_step_there_is_no_draft(entries: list[Entry]) -> None:
     with pytest.raises(ValueError, match="no step to write down in m@r"):

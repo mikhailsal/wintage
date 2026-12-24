@@ -9,6 +9,7 @@ import pytest
 
 from wintage.machine import parse_machine
 from wintage.png import RgbImage
+from wintage.pointer import NotClickedError
 from wintage.qemu import machine_paths
 from wintage.qmp import QmpError
 from wintage.typist import HalfTypedError, NotTypedError
@@ -17,6 +18,7 @@ from wintage.vm import (
     BUTTON_HOLD_S,
     COMBO_HOLD_S,
     DOUBLE_PAUSE_S,
+    DROP_S,
     PRESS_HOLD_S,
     TYPE_HOLD_S,
     Vm,
@@ -423,3 +425,96 @@ def test_a_click_presses_where_the_pointer_was_brought(
     monkeypatch.setattr(Vm, "move_to", lambda _vm, place, _sleep: keyboard.log.append(str(place)))
     vm.click(at=(5, 6), button="right")
     assert keyboard.log == ["(5, 6)", "+right", BUTTON_HOLD_S, "-right"]
+
+
+class Way:
+    """A pointer whose way with the button down is recorded, or ends badly."""
+
+    def __init__(self, keyboard: Keyboard, error: BaseException | None = None) -> None:
+        self.keyboard = keyboard
+        self.error = error
+        self.known: tuple[int, int] | None = (1, 1)
+
+    def __call__(self, _vm: Vm, _sleep: object, *, search: bool) -> Way:
+        assert not search  # it goes to the corners, and would drop things there
+        return self
+
+    def place(self) -> tuple[int, int] | None:
+        return self.known
+
+    def hold_at(self, place: tuple[int, int], pause: float) -> None:
+        self.keyboard.log += [f"to {place[0]},{place[1]}", pause]
+        if self.error is not None:
+            raise self.error
+
+
+@pytest.fixture
+def way(keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch) -> Way:
+    way = Way(keyboard)
+    monkeypatch.setattr("wintage.vm.Pointer", way)
+    return way
+
+
+PICKED = ["+left", BUTTON_HOLD_S, "to 3,4", DROP_S]
+
+
+@pytest.mark.usefixtures("way")
+def test_a_drag_keeps_the_button_down_on_its_way(vm: Vm, keyboard: Keyboard) -> None:
+    vm.drag_to((3, 4), "left", keyboard.sleep)
+    assert keyboard.log == [*PICKED, "-left"]
+
+
+@pytest.mark.parametrize("error", [NotClickedError("stuck"), KeyboardInterrupt()])
+def test_a_drag_given_up_drops_nothing(
+    vm: Vm, keyboard: Keyboard, way: Way, error: BaseException
+) -> None:
+    """Let go of half-way, a file would be moved to where the pointer came to."""
+    way.error = error
+    with pytest.raises(type(error), match="called off: stuck" if str(error) else None):
+        vm.drag_to((3, 4), "left", keyboard.sleep)
+    assert keyboard.log == [*PICKED, "+esc", "-esc", "-left"]
+
+
+def test_a_drag_is_called_off_over_a_new_connection_after_a_silence(
+    vm: Vm, keyboard: Keyboard, way: Way
+) -> None:
+    keyboard.unanswered = True
+    way.error = TimeoutError("silent")
+    with pytest.raises(TimeoutError, match="silent"):
+        vm.drag_to((3, 4), "left", keyboard.sleep)
+    assert keyboard.log == [*PICKED, "+esc", "-esc", "-left"]
+    assert keyboard.closed == 1
+
+
+@pytest.mark.usefixtures("way")
+def test_a_drop_whose_answer_was_lost_is_not_called_off(
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The thing is dropped, and ``esc`` would close the question that Windows asks about it."""
+    execute = keyboard.execute
+
+    def losing(command: str, arguments: dict[str, list[dict[str, object]]]) -> object:
+        answer = execute(command, arguments)
+        if keyboard.log[-1] == "-left" and not keyboard.closed:
+            keyboard.unanswered = True
+            raise TimeoutError("lost")
+        return answer
+
+    monkeypatch.setattr(keyboard, "execute", losing)
+    with pytest.raises(TimeoutError, match="lost"):
+        vm.drag_to((3, 4), "left", keyboard.sleep)
+    assert keyboard.log == [*PICKED, "-left", "-left"]
+
+
+def test_a_drag_cancelled_before_it_began_presses_nothing(
+    vm: Vm, keyboard: Keyboard, way: Way
+) -> None:
+    def cancelled(_seconds: float) -> None:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        vm.drag_to((3, 4), "left", cancelled)
+    way.known = None  # nor is anything picked up that nobody can bring anywhere
+    with pytest.raises(NotClickedError, match="where the pointer is"):
+        vm.drag_to((3, 4), "left", keyboard.sleep)
+    assert keyboard.log == []

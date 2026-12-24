@@ -18,7 +18,7 @@ from wintage.matching import SlowPatternError
 from wintage.png import RgbImage
 from wintage.qmp import QmpClosedError
 from wintage.textscreen import TextScreen, VideoState
-from wintage.typist import HalfTypedError, NotTypedError
+from wintage.typist import NOTHING_DONE, HalfTypedError, NotTypedError
 from wintage.waiting import (
     FailureSeenError,
     MachineStateError,
@@ -188,6 +188,8 @@ def test_a_machine_that_is_gone_before_the_input_is_an_outcome() -> None:
     outcome = act(vm, Step(keys=("ret",)))
     assert (outcome.ok, outcome.frame, vm.did) == (False, None, [])
     assert outcome.message.startswith("MACHINE STOPPED OR HUNG")
+    assert outcome.message.endswith(NOTHING_DONE)  # so a draft leaves it out
+    assert not act(FakeVm(before=QmpClosedError("gone")), Step()).message.endswith(NOTHING_DONE)
 
 
 def test_a_pattern_that_never_ends_does_not_hide_the_screen() -> None:

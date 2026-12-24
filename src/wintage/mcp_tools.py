@@ -52,7 +52,7 @@ what should come; no separate sleeping or looking.
 new one by hand? `draft` writes it down as a recipe.
 - `click` takes a text on the screen (a regular expression), `click_at` a place; "Пуск" is the \
 Start button of a Russian Windows. The keyboard is quicker where it does the same (ctrl-esc opens \
-Start, alt-f4 closes, tab, arrows, alt-letter for menus).
+Start, alt-f4 closes, tab, arrows, alt-letter for menus). With `drop` or `drop_at` it drags.
 - Text of a graphics screen comes from all windows, top to bottom, each line after its x,y,w,h; \
 with `active`, only from the active one. Above it stand the active window and the control with the \
 focus, by their real titles, as Windows 95 and 98 keep them, and the highlighted line of a menu or \
@@ -263,6 +263,15 @@ class Toolbox:
             "click_at": {"type": "string", "description": "Or click at this place: x,y"},
             "button": {"type": "string", "enum": list(BUTTONS), "description": "left if not given"},
             "double": {"type": "boolean", "description": "A double click: opens an icon"},
+            "drop": {
+                "type": "string",
+                "description": "Drag: hold the button from the place of the click to this text "
+                "(a regular expression), and let go there",
+            },
+            "drop_at": {
+                "type": "string",
+                "description": "Or let go at x,y, or so far from the start: +100,-20",
+            },
             "type": {
                 "type": "string",
                 "description": "Then type this text, Latin or Russian; \\n is Enter. The keyboard "

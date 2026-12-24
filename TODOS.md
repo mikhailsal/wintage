@@ -70,13 +70,25 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
+### A label that grows while the pointer is on its way
+
+**What:** Before the button goes down, look also at the pixels right after the text that was found.
+
+**Why:** Only the picture of the found line itself is compared. "Bin" that becomes "Binary" meanwhile looks the same there, and `^Bin$` is clicked, or something is dropped on it.
+
+**Context:** `_same` in `src/wintage/clicking.py`; the way takes about a second. Reproduced with a mock only, by the Codex review of the drag. Of the same review: when QEMU answers on neither connection, a button may stay down, and the message says only that the drag was called off (`_release` in `holding.py`); the next command then tells that the machine is hung.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
 ### The mouse beyond a click
 
-**What:** Drag, the wheel, and a mouse in DOS programs.
+**What:** The wheel, a drag with ctrl or shift held, and a mouse in DOS programs.
 
-**Why:** `wintage click` covers left, right and double clicks in Windows 98. Moving a window, a slider or a file, and DOS programs with a mouse, are still out of reach.
+**Why:** `wintage click` covers left, right and double clicks and drags in Windows 98. DOS programs with a mouse are still out of reach; for the wheel there are the keys `pgdn` and `pgup`.
 
-**Context:** `press_button` in `src/wintage/vm.py` presses and releases; a drag needs the button down while `pointer.py` moves (its corrections must not leave the way too far). A DOS mouse driver counts in its own units (640x200 in text modes), so `Pointer` finds no pixel place in the memory and says so.
+**Context:** Windows 98 takes the wheel with no driver: `input-send-event` with the buttons `wheel-down` and `wheel-up` scrolled Notepad (2026-12-24). A DOS mouse driver counts in its own units (640x200 in text modes), so `Pointer` finds no pixel place in the memory and says so.
 
 **Effort:** M
 **Priority:** P3

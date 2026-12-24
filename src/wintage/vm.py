@@ -11,17 +11,18 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from wintage.clicking import Click, aim
+from wintage.clicking import Click, Drop, aim, press
 from wintage.fontfiles import FontsMissingError
 from wintage.fonts import load_fonts
 from wintage.health import BIOS_TICKS, Probe, parse_registers
+from wintage.holding import held_down
 from wintage.image import Region, crop
-from wintage.keys import button_events, key_events, move_events, parse_combo
+from wintage.keys import button_events, call_off_events, key_events, move_events, parse_combo
 from wintage.layouts import check_text
 from wintage.pagelink import PageView, look_at_page
 from wintage.playing import RecipeFailedError, play, words_on_screen
 from wintage.png import RgbImage, encode_png, parse_ppm
-from wintage.pointer import Pointer
+from wintage.pointer import NotClickedError, Pointer
 from wintage.qmp import QmpClient, QmpClosedError, QmpError
 from wintage.reading import Reader
 from wintage.recipe import find_recipe
@@ -56,6 +57,7 @@ COMBO_HOLD_S = 0.6  # where the guest does not tell when it has taken a combinat
 TYPE_HOLD_S = 0.04
 BUTTON_HOLD_S = 0.1
 MEMORY_PART = 16 << 20
+DROP_S = 0.3  # what lies under the thing dragged has lit up
 DOUBLE_PAUSE_S = 0.08  # Windows takes two clicks within 0.5 s as a double one
 SAVE_MEMORY_TIMEOUT = 120.0
 WRITER_TIMEOUT = 10.0  # s for the last piece of the memory to reach the disk
@@ -280,8 +282,27 @@ class Vm:
         sleep = sleep or time.sleep
         for pause in (0, DOUBLE_PAUSE_S) if double else (0,):
             sleep(pause)
-            with self._down(button_events(button, down=True), button_events(button, down=False)):
+            with held_down(
+                self.qmp, button_events(button, down=True), button_events(button, down=False)
+            ):
                 sleep(BUTTON_HOLD_S)
+
+    def drag_to(self, place: tuple[int, int], button: str, sleep: Sleep) -> None:
+        """Press a mouse button where the pointer is, and release it at another place.
+
+        Given up on the way, it is called off with ``esc``: nothing is dropped where it came to.
+        """
+        pointer = Pointer(self, sleep, search=False)
+        if pointer.place() is None:
+            raise NotClickedError("nothing tells where the pointer is")
+        sleep(0)
+        down, up = button_events(button, down=True), button_events(button, down=False)
+        with held_down(self.qmp, down, up, call_off_events(button)):
+            sleep(BUTTON_HOLD_S)
+            try:
+                pointer.hold_at(place, DROP_S)
+            except NotClickedError as error:
+                raise NotClickedError(f"the drag was called off: {error}") from error
 
     def click(
         self,
@@ -290,40 +311,21 @@ class Vm:
         at: tuple[int, int] | None = None,
         button: str = "left",
         double: bool = False,
+        drop: Drop | None = None,
     ) -> None:
-        """Click on a text (a regular expression) or at a place; NotClickedError if it cannot."""
-        aim(self, Click(text, at, button, double), self.frame())
-        self.press_button(button, double=double)
+        """Click on a text (a regular expression) or at a place; NotClickedError if it cannot.
+
+        With ``drop`` hold the button until there: ``Drop("Bin")``, ``Drop(by=(50, 0))``.
+        """
+        click = Click(text, at, button, double, drop)
+        press(self, click, aim(self, click, self.frame()), time.sleep)
 
     def _held(self, keys: tuple[str, ...]) -> contextlib.AbstractContextManager[None]:
         """Keep keys down together.
 
         Not QMP's ``send-key``: it waits after every key of a combination, going down and up.
         """
-        return self._down(key_events(keys, down=True), key_events(keys[::-1], down=False))
-
-    @contextlib.contextmanager
-    def _down(self, down: dict[str, object], up: dict[str, object]) -> Iterator[None]:
-        """Keep keys or a mouse button down."""
-        try:
-            self.qmp.execute("input-send-event", down)
-            yield
-            self.qmp.execute("input-send-event", up)
-        except BaseException:  # a key left down would spoil everything typed later
-            self._release(up)
-            raise
-
-    def _release(self, up: dict[str, object]) -> None:
-        """Let keys or a button go after a failure, as well as it can be done."""
-        if not self.qmp.unanswered:
-            with contextlib.suppress(OSError, QmpError):
-                self.qmp.execute("input-send-event", up)
-                return
-        # The connection is lost, or an answer may still be on its way: begin anew.
-        with contextlib.suppress(OSError, QmpError):
-            self.qmp.close()
-            self.qmp.connect()
-            self.qmp.execute("input-send-event", up)
+        return held_down(self.qmp, key_events(keys, down=True), key_events(keys[::-1], down=False))
 
     def wait_for_text(
         self, pattern: str, timeout: float = 60.0, interval: float = 0.5

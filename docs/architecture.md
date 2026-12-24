@@ -122,7 +122,12 @@
     changed while the pointer was on its way, the text is looked for again before the button goes
     down: another one may have taken its place;
   - the pointer shows in the picture, so for a click a change counts from the moment the pointer
-    has arrived: a button that does nothing is not taken for one that did.
+    has arrived: a button that does nothing is not taken for one that did;
+  - a drag (`Drop` in `clicking.py`) looks for its end before the button goes down, and once more if
+    the end has changed while the pointer was on its way to the start. With the button down the
+    pointer is only corrected, never sent to the corners, and it must have come to rest at the end.
+    A drag given up on the way is called off: `esc` and the release of the button go to QEMU in one
+    command, so nothing is dropped half-way, even if the connection was lost.
 - **Interfaces**: the `wintage` command (`cli.py`, `cli_text.py`, `cli_wait.py`, `cli_recipe.py`), a pytest
   plugin (`pytest_plugin.py`: the `wintage_run` fixture) and an MCP server for AI agents. What
   `name@run` means, and how machines start, stop and freeze, is shared (`targets.py`).

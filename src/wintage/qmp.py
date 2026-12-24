@@ -78,13 +78,17 @@ class QmpClient:
         if arguments:
             request["arguments"] = dict(arguments)
         self.unanswered = True
+        try:
+            return self._ask(command, request)
+        except TimeoutError:  # half of the request may be sent, or the answer still come
+            self.silent = True
+            raise
+
+    def _ask(self, command: str, request: JsonObject) -> object:
+        """Send a request and read up to its answer."""
         self._send(request)
         while True:
-            try:
-                message = self._read_message()
-            except TimeoutError:
-                self.silent = True
-                raise
+            message = self._read_message()
             if "event" in message:
                 self.events.append(message)
                 continue

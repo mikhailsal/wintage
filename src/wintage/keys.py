@@ -140,17 +140,29 @@ def russian_letter(combo: str) -> bool:
 
 def key_events(keys: tuple[str, ...], *, down: bool) -> dict[str, object]:
     """Arguments of QMP ``input-send-event`` that press or release keys, in this order."""
-    return {
-        "events": [
-            {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": key}}}
-            for key in keys
-        ]
-    }
+    return {"events": [_key(key, down=down) for key in keys]}
 
 
 def button_events(button: str, *, down: bool) -> dict[str, object]:
     """Arguments of QMP ``input-send-event`` that press or release a mouse button."""
-    return {"events": [{"type": "btn", "data": {"button": button, "down": down}}]}
+    return {"events": [_button(button, down=down)]}
+
+
+def call_off_events(button: str) -> dict[str, object]:
+    """Arguments of QMP ``input-send-event`` that end a drag with ``esc``, so nothing is dropped.
+
+    All at once: whatever happens to the connection, the button does not go up without the key.
+    """
+    esc = [_key("esc", down=down) for down in (True, False)]
+    return {"events": [*esc, _button(button, down=False)]}
+
+
+def _key(key: str, *, down: bool) -> dict[str, object]:
+    return {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": key}}}
+
+
+def _button(button: str, *, down: bool) -> dict[str, object]:
+    return {"type": "btn", "data": {"button": button, "down": down}}
 
 
 def move_events(dx: int, dy: int) -> dict[str, object]:

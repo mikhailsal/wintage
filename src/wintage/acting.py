@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from wintage.clicking import Click, aim
+from wintage.clicking import Click, aim, press
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, diff_box
 from wintage.keys import parse_combo
@@ -101,7 +101,8 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
         with telling_loss():
             before = vm.frame()
     except MachineStateError as error:
-        return Outcome(ok=False, message=f"MACHINE STOPPED OR HUNG: {error}", frame=None)
+        undone = NOTHING_DONE if step.acts else ""
+        return Outcome(ok=False, message=f"MACHINE STOPPED OR HUNG: {error}{undone}", frame=None)
     screen = None
     try:
         with telling_loss():
@@ -155,10 +156,11 @@ def _give(
     check_machine(vm, step.text, step.keys)
     page: PageView | None = None
     if step.click:
-        before = aim(vm, step.click, before or vm.frame(), sleep)
+        aimed = aim(vm, step.click, before or vm.frame(), sleep)
+        before = aimed.frame
         if step.wait and step.wait.fail_text is not None:
             page = look_at_page(vm, before)  # it says only how it is now, so ask before the click
-        vm.press_button(step.click.button, double=step.click.double, sleep=sleep)
+        press(vm, step.click, aimed, sleep)
         done.append("click")
     if step.wait and before and step.acts:  # not before the click: reading takes a while
         step = replace(step, wait=_knowing_old_failure(vm, step.wait, before, page))
