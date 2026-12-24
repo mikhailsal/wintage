@@ -651,20 +651,29 @@ def test_keys_are_held_only_while_the_button_is_down() -> None:
     assert [each for each in vm.did if each != "to 3,4"] == [*pressed, "wheel -2", "x"]
 
 
-def test_a_text_that_goes_while_a_key_is_being_held_is_not_clicked() -> None:
+@pytest.mark.parametrize("changed", [None, 0, 40])
+@pytest.mark.parametrize("drop", [None, Drop("Copy$")])
+def test_what_changes_while_a_key_is_being_held_is_not_clicked(
+    changed: int | None, drop: Drop | None
+) -> None:
     """The guest takes its time to notice the key, and another button may have come there."""
 
-    class ChangingVm(FakeVm):
-        @contextmanager
-        def holding(self, keys: tuple[str, ...], sleep: object) -> Iterator[None]:
-            with super().holding(keys, sleep):
-                self.screen = ScreenText((line("Delete", 10, 0),))
-                yield
+    class HoldingVm(FakeVm):
+        def frame(self) -> RgbImage:
+            shades = bytearray(36_000)
+            if changed is not None and "+ctrl" in self.did:
+                shades[changed * 600 : (changed + 13) * 600] = b"\1" * 7_800
+            return RgbImage(200, 60, bytes(shades))
 
-    vm = ChangingVm()
-    click = Click("Open with", hold=("ctrl",))
+    vm = HoldingVm(ScreenText((line("Open", 10, 0), line("Copy", 10, 40))))
+    click = Click("Open", drop=drop, hold=("ctrl",))
     outcome = perform(cast("Vm", vm), Step(click=click), lambda _s: None)
-    assert outcome.message.startswith("NOT CLICKED")
+    if changed is None or (changed == 40 and drop is None):  # another line does not matter
+        assert outcome.ok, outcome.message
+        assert vm.did[-2] == ("left False" if drop is None else "left down to 22,52")
+        return
+    name = "Copy" if changed else "Open"
+    assert outcome.message == f"NOT CLICKED: {name!r} changed while ctrl was being pressed"
     assert not any("left" in each for each in vm.did)
 
 

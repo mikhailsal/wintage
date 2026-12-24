@@ -37,7 +37,7 @@ class Keyboard:
         self.interrupt = False
         self.breaks: BaseException | None = None  # instead of the answer to the first event
         self.connections = 1
-        self.owed: list[dict[str, object]] = []
+        self.owed: list[tuple[dict[str, object], dict[str, object]]] = []
         self.unanswered = False
         self.blind = False
         self.closed = 0
@@ -55,7 +55,7 @@ class Keyboard:
             self.log.append(("+" if data["down"] else "-") + str(key))
         if self.breaks is not None:
             error, self.breaks = self.breaks, None
-            self.unanswered = True
+            self.unanswered = type(error) is not QmpError  # that one is an answer
             raise error
         return {}
 
@@ -73,6 +73,7 @@ class Keyboard:
 
     def connect(self) -> None:
         self.connections += 1
+        self.unanswered = False
 
     def save_flags(self, arguments: dict[str, object]) -> object:
         """The guest sees the keys at the third look, or never."""
@@ -583,6 +584,31 @@ def test_a_button_that_could_not_be_let_go_goes_up_with_the_key_around_it(
     with pytest.raises(NotClickedError), vm.holding(("ctrl",), lose_the_answer):
         vm.drag_to((3, 4), "left", lose_the_answer, ("ctrl",))
     assert keyboard.log[-6:] == [DROP_S, "-ctrl", "+esc", "-esc", "-left", "-ctrl"]
+    assert keyboard.owed == []
+
+
+@pytest.mark.parametrize("lost", [True, False])
+def test_a_drag_is_called_off_with_one_esc(
+    vm: Vm, keyboard: Keyboard, way: Way, *, lost: bool
+) -> None:
+    """The second one could close a window. A refusal does not keep the keys down either."""
+
+    def answer(seconds: float) -> None:
+        if seconds == BUTTON_HOLD_S:  # with the button down
+            keyboard.breaks = TimeoutError("silent") if lost else QmpError("no such button")
+
+    way.error = NotClickedError("stuck")
+    with pytest.raises(NotClickedError), vm.holding(("ctrl",), answer):
+        vm.drag_to((3, 4), "left", answer, ("ctrl",))
+    ends = [each for each in keyboard.log if str(each).startswith("-")]
+    assert ends[-1] == "-ctrl"
+    assert ends.count("-left") == 2
+    assert ends.count("-esc") == 2 - lost
+
+
+def test_what_is_owed_does_not_get_into_another_window(vm: Vm, keyboard: Keyboard) -> None:
+    keyboard.owed = [({"events": []}, {"events": []})]
+    vm.press("ret")
     assert keyboard.owed == []
 
 

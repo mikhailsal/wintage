@@ -158,13 +158,15 @@ class Aimed:
 
     frame: RgbImage  # the screen as it is then
     drop: Place | None = None  # where to let go, for a drag
+    targets: tuple[_Target, ...] = ()  # what was found on it
 
 
 def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> Aimed:
     """Bring the pointer to what is to be clicked, and look where to drag it."""
     drop = click.drop
     if drop is None:
-        return Aimed(_aim(vm, click, frame, sleep)[0])
+        now, start = _aim(vm, click, frame, sleep)
+        return Aimed(now, targets=(start,))
     for _ in range(AIMS):
         # Looked for first, for the last thing before the button is a look at the start.
         end = None if drop.by else _target(vm, Click(drop.text, drop.at), frame)
@@ -177,33 +179,40 @@ def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> Aim
         now, start = _aim(vm, click, frame, sleep)
         if end is None or _stays(vm, frame, now, end):
             way = drop.by or (0, 0)
-            place = end.place if end else (start[0] + way[0], start[1] + way[1])
+            place = end.place if end else (start.place[0] + way[0], start.place[1] + way[1])
             if not (0 <= place[0] < now.width and 0 <= place[1] < now.height):
                 raise NotClickedError(f"{place[0]},{place[1]} is outside the screen")
-            return Aimed(now, place)
+            return Aimed(now, place, (start, end) if end else (start,))
         frame = now
     raise NotClickedError(f"{drop.text!r} does not stay in one place")
 
 
-def _stays(vm: Vm, frame: RgbImage, now: RgbImage, end: _Target) -> bool:
-    """Tell whether the end of a drag is still what it was when it was looked for."""
-    return end.line is None or (_same(frame, now, end.line) and _in_front(vm, now, end))
+def _stays(vm: Vm, frame: RgbImage, now: RgbImage, target: _Target) -> bool:
+    """Tell whether what was found is still what it was when it was looked for."""
+    return target.line is None or (_same(frame, now, target.line) and _in_front(vm, now, target))
 
 
-def press(vm: Vm, click: Click, aimed: Aimed, sleep: Sleep) -> RgbImage:
-    """Click where the pointer is, or drag from there; return the screen as it was before."""
+def press(vm: Vm, click: Click, aimed: Aimed, sleep: Sleep) -> None:
+    """Click where the pointer is, or drag from there."""
     with vm.holding(click.hold, sleep):
-        if click.hold:  # the guest took its time to notice them: look again
-            aimed = aim(vm, click, aimed.frame, sleep)
+        if click.hold:  # the guest took its time to notice them, so look again
+            _check_still_there(vm, aimed, "-".join(click.hold))
         if aimed.drop is None:
             vm.press_button(click.button, double=click.double, sleep=sleep)
         else:
             vm.drag_to(aimed.drop, click.button, sleep, click.hold)
-    return aimed.frame
 
 
-def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage, Place]:
-    """Bring the pointer to what is to be clicked; return the screen as it is then, and the place.
+def _check_still_there(vm: Vm, aimed: Aimed, held: str) -> None:
+    """Refuse if a text has changed. It is not read again: the pointer lies on it now."""
+    now = vm.frame()
+    for target in aimed.targets:
+        if not _stays(vm, aimed.frame, now, target):
+            raise NotClickedError(f"{target.text!r} changed while {held} was being pressed")
+
+
+def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage, _Target]:
+    """Bring the pointer to what is to be clicked; return the screen as it is then, and that.
 
     The way takes a second or more. So a text is looked for again if the picture of its line has
     changed: another one may have come to its place. So is one chosen for its window, if another
@@ -226,7 +235,7 @@ def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage,
         now = vm.frame()  # reading takes a second too: the last thing before the click is a look
         same = target.line is None or _same(frame, now, target.line)
         if settled and same and _in_front(vm, now, target):
-            return now, target.place
+            return now, target
         if not same:
             told = None  # the page may not know yet what is seen already
         frame = now
