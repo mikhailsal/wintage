@@ -286,10 +286,15 @@ def test_a_picture_that_cannot_be_written_does_not_hide_the_failure(
     assert told.value is error
     assert f"no picture in {args.shot}" in capsys.readouterr().err
 
+
+def test_a_picture_cut_short_does_not_hide_the_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     def cut_short() -> RgbImage:
         raise ValueError("a PPM cut short")
 
+    args = argparse.Namespace(shot=tmp_path / "s.png")
     fake = FakeVm(MachineStateError("the machine is hung"))
-    fake.frame = cut_short  # type: ignore[method-assign]
+    monkeypatch.setattr(fake, "frame", cut_short)
     with pytest.raises(MachineStateError, match="hung"):
         run_wait(as_vm(fake), WaitSpec(stable=1), args)
