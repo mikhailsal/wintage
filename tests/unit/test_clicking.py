@@ -766,15 +766,34 @@ def test_the_page_is_asked_once_and_before_the_last_look(monkeypatch: pytest.Mon
     step = Step(
         click=Click("^Open$", hold=("ctrl",)), wait=WaitSpec(change=True, fail_text="Error")
     )
-    messages = []
+    messages, times = [], []
     for then in (([], (22, 12)), ([1] * 99, (22, 12)), ([], (23, 12))):
         vm.then, vm.place = then, (22, 12)
         vm.did.clear()
         messages.append(perform(cast("Vm", vm), step, lambda _s: None).message)
-    assert len(asked) == 3
+        times.append(len(asked))
+    assert times == [1, 1 + 13, 1 + 13 + 1]  # again only when the picture is another
     assert "seen" in messages[0]
     assert "'Open' changed while" in messages[1]
     assert "the pointer was moved away" in messages[2]
+
+
+def test_the_page_is_asked_again_when_the_picture_has_to_be(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """While a caret was waited for, a picture may have got another meaning."""
+    names = ["Open", "Delete"]
+
+    class Page:
+        def __init__(self) -> None:
+            self.name = names.pop(0)
+
+        def on(self, _screen: ScreenText) -> ScreenText:
+            return ScreenText((replace(line(self.name, 10, 0), on_page=True),))
+
+    monkeypatch.setattr("wintage.clicking.look_at_page", lambda _vm, _frame: Page())
+    vm = Meanwhile(ScreenText((replace(line("Open", 10, 0), on_page=True),)), 0, 1, 0)
+    assert "on the web page changed" in with_ctrl(vm, Click("Open"))
 
 
 @pytest.mark.parametrize("hold", ["alt", "ctrl-ctrl", "a", ""])

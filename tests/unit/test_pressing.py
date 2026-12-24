@@ -615,7 +615,10 @@ def test_a_drag_is_called_off_once(
     assert ends.count("-esc") == escapes
 
 
-def test_nothing_is_called_off_once_another_key_goes_down(vm: Vm, keyboard: Keyboard) -> None:
+@pytest.mark.parametrize("refused", [False, True])
+def test_nothing_is_called_off_once_another_key_goes_down(
+    vm: Vm, keyboard: Keyboard, *, refused: bool
+) -> None:
     """The escape owed for a drag could close the window that has come since."""
 
     def ups(*names: str) -> dict[str, object]:
@@ -625,13 +628,15 @@ def test_nothing_is_called_off_once_another_key_goes_down(vm: Vm, keyboard: Keyb
     def go_on() -> None:
         with vm.holding(("ctrl",), keyboard.sleep):
             keyboard.owed.append([ups("esc", "a"), ups("a")])
+            keyboard.breaks = BrokenPipeError("not sent") if refused else None
             vm.press("ret")
             raise KeyboardInterrupt
 
-    with pytest.raises(KeyboardInterrupt):
+    with pytest.raises((KeyboardInterrupt, OSError)):
         go_on()
     keys = [each for each in keyboard.log if isinstance(each, str)]
-    assert keys[-3:] == ["-ret", "-a", "-ctrl"]
+    assert (keys[2:4] == ["-esc", "-a"]) is refused  # then nothing has come since
+    assert keys[-3:] == (["-a", "-ret", "-ctrl"] if refused else ["-ret", "-a", "-ctrl"])
 
 
 def test_what_is_owed_ends_with_the_outermost_key(

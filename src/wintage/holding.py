@@ -25,12 +25,10 @@ def held_down(
     go too. With the outermost it ends: later it could get into another window. For the same
     reason nothing is called off any more, only let go, once another thing goes down.
     """
-    for debt in qmp.owed:
-        debt[0] = debt[1]
     end = off or up
     qmp.holds += 1
     try:
-        qmp.execute("input-send-event", down)
+        _put_down(qmp, down)
         yield
         end = up  # it may be done, with only the answer lost: do no more than that again
         qmp.execute("input-send-event", up)
@@ -42,6 +40,20 @@ def held_down(
         qmp.holds -= 1
         if not qmp.holds:
             qmp.owed.clear()
+
+
+def _put_down(qmp: QmpClient, down: Events) -> None:
+    """Press; what is owed is only let go from then on, unless this was refused or not sent."""
+    pressed = True
+    try:
+        qmp.execute("input-send-event", down)
+    except (OSError, QmpError):
+        pressed = qmp.unanswered
+        raise
+    finally:
+        if pressed:
+            for debt in qmp.owed:
+                debt[0] = debt[1]
 
 
 def _release(qmp: QmpClient) -> None:

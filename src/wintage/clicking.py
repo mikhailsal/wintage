@@ -220,13 +220,13 @@ def _look_again(vm: Vm, aimed: Aimed, held: str, sleep: Sleep) -> Aimed:
     A web page is asked first, for that takes the longest, and the pointer comes last.
     """
     meanwhile = f"while {held} was being pressed"
-    page = look_at_page(vm, vm.frame())
     now = vm.frame()
-    for _ in range(CARET_LOOKS):  # a caret blinking on it is no change
+    for look in range(1 + CARET_LOOKS):  # a caret blinking on it is no change
+        sleep(CARET_S if look else 0)
+        page = look_at_page(vm, now)
+        now = vm.frame()
         if all(_stays(vm, aimed.frame, now, target) for target in aimed.targets):
             break
-        sleep(CARET_S)
-        now = vm.frame()
     for target in aimed.targets:
         if not _stays(vm, aimed.frame, now, target):
             raise NotClickedError(f"{target.text!r} changed {meanwhile}")
