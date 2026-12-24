@@ -276,6 +276,17 @@ def test_a_failure_after_the_input_does_not_say_that_nothing_was_done(step: Step
     assert act(vm, step).message == "NOT TYPED: the layout went away"
 
 
+def test_a_wheel_that_has_not_turned_is_not_said_to_have(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_args: object) -> bool:
+        raise NotTypedError("a menu is open")
+
+    monkeypatch.setattr("wintage.acting.choose_layout", refuse)
+    vm = FakeVm()
+    vm.machine = dataclasses.replace(vm.machine, codepage="cp866")
+    assert act(vm, Step("д", wheel=3)).message == f"NOT TYPED: a menu is open{NOTHING_DONE}"
+    assert vm.did == []
+
+
 # Value: protects=a click or a text before the refused key is not said to be missing
 # Value: fails_when=the input that was given is not recorded: `draft` would leave it out
 # Value: why_new=only a pressed key before the refusal had a test; seam=none; no_claim=the layout

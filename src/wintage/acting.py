@@ -77,8 +77,8 @@ class Step:
     def __post_init__(self) -> None:
         """Refuse a key nobody has before the first one is pressed."""
         check_text(self.text)
-        if abs(self.wheel) > MOST_NOTCHES:
-            raise ValueError(f"the wheel turns by {MOST_NOTCHES} notches at most")
+        if self.wheel not in range(-MOST_NOTCHES, MOST_NOTCHES + 1):
+            raise ValueError(f"the wheel turns by whole notches, {MOST_NOTCHES} at most")
         for combo in self.keys:
             parse_combo(combo)
 
@@ -166,16 +166,15 @@ def _give(
         before = aimed.frame
         if step.wait and step.wait.fail_text is not None:
             page = look_at_page(vm, before)  # it says only how it is now, so ask before the click
-        press(vm, step.click, aimed, sleep)
+        before = press(vm, step.click, aimed, sleep)
         done.append("click")
-    if step.wheel:
-        done.append("wheel")  # already when it begins: some notches may have gone
     if step.wait and before and step.acts:  # not before the click: reading takes a while
         step = replace(step, wait=_knowing_old_failure(vm, step.wait, before, page))
     if before and not step.click and (_only_stable(step.wait) or (step.wait and step.wait.change)):
         before = _with_layout(vm, step, before, sleep)
     if step.wheel:
         sleep(CLICKED_S if step.click else 0)
+        done.append("wheel")  # already when it begins: some notches may have gone
         vm.roll(step.wheel, sleep)
     if step.text:
         vm.type_text(step.text, sleep)

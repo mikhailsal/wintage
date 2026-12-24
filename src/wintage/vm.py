@@ -319,6 +319,9 @@ class Vm:
         With ``drop`` hold the button until there: ``Drop("Bin")``, ``Drop(by=(50, 0))``. Or give
         it whole, as with keys held meanwhile: ``Click("a.txt", hold=("ctrl",))``.
         """
+        beside = (at, button, double, drop) != (None, "left", False, None)
+        if isinstance(text, Click) and beside:
+            raise ValueError("a whole Click says it all: nothing goes beside it")
         click = text if isinstance(text, Click) else Click(text, at, button, double, drop)
         press(self, click, aim(self, click, self.frame()), time.sleep)
 

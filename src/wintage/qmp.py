@@ -40,6 +40,7 @@ class QmpClient:
         self.events: list[JsonObject] = []
         self.unanswered = False  # a command was sent, and its answer has not been read
         self.silent = False  # one was not answered in time: nothing more is sent here
+        self.owed: list[JsonObject] = []  # keys and buttons to let go, once QEMU answers again
 
     def connect(self) -> None:
         """Connect, read the greeting and enter command mode."""

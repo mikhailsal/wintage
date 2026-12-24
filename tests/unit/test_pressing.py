@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from wintage.clicking import Click
 from wintage.machine import parse_machine
 from wintage.mouse import BUTTON_HOLD_S, COMBO_HOLD_S, DROP_S, NOTCH_S
 from wintage.png import RgbImage
@@ -36,6 +37,7 @@ class Keyboard:
         self.interrupt = False
         self.breaks: BaseException | None = None  # instead of the answer to the first event
         self.connections = 1
+        self.owed: list[dict[str, object]] = []
         self.unanswered = False
         self.blind = False
         self.closed = 0
@@ -558,3 +560,41 @@ def test_a_drag_with_ctrl_is_not_called_off_with_ctrl_esc(
         vm.drag_to((3, 4), "left", keyboard.sleep, ("ctrl", "shift"))
     ends = ["-shift", "-ctrl", "+esc", "-esc", "-left"]
     assert keyboard.log[-7:] == [*ends, "-shift", "-ctrl"]
+
+
+def test_a_button_that_could_not_be_let_go_goes_up_with_the_key_around_it(
+    vm: Vm, keyboard: Keyboard, way: Way, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Else the next move of the mouse would drag the thing on."""
+    connect = keyboard.connect
+    refusals = [OSError("no connection")]
+
+    def refused_once() -> None:
+        if refusals:
+            raise refusals.pop()
+        connect()
+
+    monkeypatch.setattr(keyboard, "connect", refused_once)
+    way.error = NotClickedError("stuck")
+
+    def lose_the_answer(seconds: float) -> None:
+        keyboard.unanswered = seconds == BUTTON_HOLD_S  # with the button down
+
+    with pytest.raises(NotClickedError), vm.holding(("ctrl",), lose_the_answer):
+        vm.drag_to((3, 4), "left", lose_the_answer, ("ctrl",))
+    assert keyboard.log[-6:] == [DROP_S, "-ctrl", "+esc", "-esc", "-left", "-ctrl"]
+    assert keyboard.owed == []
+
+
+def test_no_key_goes_down_for_a_click_that_is_given_up(vm: Vm, keyboard: Keyboard) -> None:
+    def sleep(_seconds: float) -> None:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt), vm.holding(("shift",), sleep):
+        pass
+    assert keyboard.log == []
+
+
+def test_nothing_goes_beside_a_whole_click(vm: Vm) -> None:
+    with pytest.raises(ValueError, match="nothing goes beside it"):
+        vm.click(Click(at=(1, 2)), double=True)

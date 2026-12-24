@@ -107,3 +107,4 @@ def test_the_command_turns_the_wheel(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cli.main(["wheel", "m", "-3"]) == 0
     assert steps == [Step(wheel=-3)]
     assert cli.main(["wheel", "m", "101"]) == EXIT_USAGE
+    assert cli.main(["wheel", "m", "0"]) == EXIT_USAGE

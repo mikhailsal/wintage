@@ -226,6 +226,8 @@ def cmd_click(workspace: Workspace, args: argparse.Namespace) -> int:
 
 def cmd_wheel(workspace: Workspace, args: argparse.Namespace) -> int:
     """Turn the mouse wheel; then wait if asked."""
+    if not args.notches:
+        raise UsageError("turn the wheel by how much? 3 is down, -3 is up")
     try:
         step = Step(wait=spec_from_args(args), wheel=args.notches)
     except ValueError as error:

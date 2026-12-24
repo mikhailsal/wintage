@@ -32,13 +32,23 @@ def held_down(
 
 
 def _release(qmp: QmpClient, up: Events) -> None:
-    """Let keys or a button go after a failure, as well as it can be done."""
+    """Let keys or a button go after a failure, as well as it can be done.
+
+    What was held inside of this, and could not be let go, goes first: a button under a key.
+    """
+    qmp.owed.append(up)
     if not qmp.unanswered:
         with contextlib.suppress(OSError, QmpError):
-            qmp.execute("input-send-event", up)
+            _pay(qmp)
             return
     # The connection is lost, or an answer may still be on its way: begin anew.
     with contextlib.suppress(OSError, QmpError):
         qmp.close()
         qmp.connect()
-        qmp.execute("input-send-event", up)
+        _pay(qmp)
+
+
+def _pay(qmp: QmpClient) -> None:
+    while qmp.owed:
+        qmp.execute("input-send-event", qmp.owed[0])
+        del qmp.owed[0]

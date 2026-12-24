@@ -190,13 +190,16 @@ def _stays(vm: Vm, frame: RgbImage, now: RgbImage, end: _Target) -> bool:
     return end.line is None or (_same(frame, now, end.line) and _in_front(vm, now, end))
 
 
-def press(vm: Vm, click: Click, aimed: Aimed, sleep: Sleep) -> None:
-    """Click where the pointer is, or drag from there."""
+def press(vm: Vm, click: Click, aimed: Aimed, sleep: Sleep) -> RgbImage:
+    """Click where the pointer is, or drag from there; return the screen as it was before."""
     with vm.holding(click.hold, sleep):
+        if click.hold:  # the guest took its time to notice them: look again
+            aimed = aim(vm, click, aimed.frame, sleep)
         if aimed.drop is None:
             vm.press_button(click.button, double=click.double, sleep=sleep)
         else:
             vm.drag_to(aimed.drop, click.button, sleep, click.hold)
+    return aimed.frame
 
 
 def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage, Place]:

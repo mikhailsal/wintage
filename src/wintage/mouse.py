@@ -37,6 +37,7 @@ def holding(vm: Vm, keys: tuple[str, ...], sleep: Sleep) -> Iterator[None]:
         yield
         return
     vm.wait_read(sleep)
+    sleep(0)  # the last chance to give it up before a key goes down
     with held_down(vm.qmp, key_events(keys, down=True), key_events(keys[::-1], down=False)):
         wait_seen(vm, keys, sleep)
         sleep(COMBO_HOLD_S)

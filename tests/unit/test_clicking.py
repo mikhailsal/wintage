@@ -648,7 +648,24 @@ def test_keys_are_held_only_while_the_button_is_down() -> None:
     perform(cast("Vm", vm), Step("x", click=click, wheel=-2), slept.append)
     assert CLICKED_S in slept  # else a browser does not notice the wheel
     pressed = ["+ctrl", "+shift", "right False", "-ctrl", "-shift"]
-    assert vm.did[1:] == [*pressed, "wheel -2", "x"]
+    assert [each for each in vm.did if each != "to 3,4"] == [*pressed, "wheel -2", "x"]
+
+
+def test_a_text_that_goes_while_a_key_is_being_held_is_not_clicked() -> None:
+    """The guest takes its time to notice the key, and another button may have come there."""
+
+    class ChangingVm(FakeVm):
+        @contextmanager
+        def holding(self, keys: tuple[str, ...], sleep: object) -> Iterator[None]:
+            with super().holding(keys, sleep):
+                self.screen = ScreenText((line("Delete", 10, 0),))
+                yield
+
+    vm = ChangingVm()
+    click = Click("Open with", hold=("ctrl",))
+    outcome = perform(cast("Vm", vm), Step(click=click), lambda _s: None)
+    assert outcome.message.startswith("NOT CLICKED")
+    assert not any("left" in each for each in vm.did)
 
 
 @pytest.mark.parametrize("hold", ["alt", "ctrl-ctrl", "a", ""])
@@ -660,5 +677,7 @@ def test_only_ctrl_and_shift_are_held(hold: str) -> None:
 def test_the_wheel_turns_so_far_and_no_more() -> None:
     assert Step(wheel=3).acts
     assert Step(wheel=-3).describe() == "wheel -3"
-    with pytest.raises(ValueError, match="100 notches at most"):
+    with pytest.raises(ValueError, match="whole notches, 100 at most"):
         Step(wheel=101)
+    with pytest.raises(ValueError, match="whole notches"):
+        Step(wheel=cast("int", 1.5))
