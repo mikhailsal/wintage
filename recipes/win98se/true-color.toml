@@ -59,11 +59,11 @@ keys = ["ret"]
 until_text = "SeaBIOS|keyb ru"
 
 [[step]]
-until_text = '(?m)^Пуск$'
+until_text = '^Пуск$'
 stable = 10
 timeout = 300
 
 [[step]]  # the pointer keeps its hourglass until the mouse moves; here it hides no dialog's text
 click_at = "700,500"
-until_text = '(?m)^Пуск$'
+until_text = '^Пуск$'
 stable = 5

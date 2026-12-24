@@ -18,5 +18,5 @@ until_text = "Открыть:"
 
 [[step]]
 type = "{url}\n"
-until_text = "(?m)^{title} - Microsoft Internet Explorer"
-fail_text = '(?m)^(Сервер не найден|Невозможно отобразить страницу|HTTP [45]\d\d .+) - Microsoft Internet Explorer'
+until_text = "^{title} - Microsoft Internet Explorer"
+fail_text = '^(Сервер не найден|Невозможно отобразить страницу|HTTP [45]\d\d .+) - Microsoft Internet Explorer'

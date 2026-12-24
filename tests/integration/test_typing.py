@@ -38,8 +38,8 @@ def test_text_comes_out_as_given_in_windows_and_in_dos(wintage_run: StartRun) ->
     vm.type_text("notepad\n")
     vm.wait(WaitSpec(window="Блокнот$", stable=1))
     vm.type_text(f"{FIRST}\n{SECOND}")
-    vm.wait(WaitSpec(text=f"(?m)^{re.escape(FIRST)}$"))
-    vm.wait(WaitSpec(text=f"(?m)^{re.escape(SECOND)}$"))
+    vm.wait(WaitSpec(text=f"^{re.escape(FIRST)}$"))
+    vm.wait(WaitSpec(text=f"^{re.escape(SECOND)}$"))
     assert vm.front().layout == RUSSIAN.code
 
     vm.press("alt-ф")
@@ -65,9 +65,9 @@ def test_text_comes_out_as_given_in_windows_and_in_dos(wintage_run: StartRun) ->
     vm.wait(WaitSpec(window="MS-DOS", stable=2))
     vm.type_text("rem Мир, World №5\n")
     vm.press("alt-ret")
-    vm.wait(WaitSpec(text="(?m)>rem Мир, World №5$"))
+    vm.wait(WaitSpec(text=">rem Мир, World №5$"))
     vm.type_text("echo Ёж dir/w\n")
-    vm.wait(WaitSpec(text="(?m)^Ёж dir/w$"))
+    vm.wait(WaitSpec(text="^Ёж dir/w$"))
     vm.type_text("rem Ж")
     vm.type_text("x\n")  # Latin again, though DOS does not tell its layout
-    vm.wait(WaitSpec(text="(?m)>rem Жx$"))
+    vm.wait(WaitSpec(text=">rem Жx$"))

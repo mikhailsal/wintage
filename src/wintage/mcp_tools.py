@@ -74,7 +74,7 @@ _WAIT: dict[str, JsonObject] = {
     "until_text": {
         "type": "string",
         "description": "Wait until this regular expression matches the text on the screen "
-        "(case matters; use (?i) if it should not)",
+        "(case matters; use (?i) if it should not). ^ and $ are the ends of a line",
     },
     "until_window": {
         "type": "string",

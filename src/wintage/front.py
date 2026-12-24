@@ -35,7 +35,12 @@ class Window:
 
     def row(self) -> str:
         """Return its place, kind and title with tabs between: one line."""
-        return f"{self.region or '-'}\t{self.kind}\t{_BREAKS.sub(' ', self.title)}"
+        return f"{self.region or '-'}\t{self.kind}\t{self.caption}"
+
+    @property
+    def caption(self) -> str:
+        """The title in one line, as it is told and looked for."""
+        return _BREAKS.sub(" ", self.title)
 
 
 @dataclass(frozen=True)

@@ -45,8 +45,8 @@ until_text = "Открыть:"
 
 [[step]]
 type = "{url}\n"
-until_text = "(?m)^{title} - Microsoft Internet Explorer"
-fail_text = "(?m)^Сервер не найден"
+until_text = "^{title} - Microsoft Internet Explorer"
+fail_text = "^Сервер не найден"
 timeout = 90
 ```
 
@@ -96,8 +96,9 @@ and call `vm.play` from it.
 
 - Take a text that was **not** on the screen before the step. Text comes from all windows, so an
   old one behind the new window proves nothing.
-- A pattern also matches inside a longer text: `Home` is found in "My Home". With `(?m)` at the
-  start, `^` is the beginning of a line and `$` its end; without it, those of the whole screen.
+- A pattern also matches inside a longer text: `Home` is found in "My Home", `^Home$` only as a
+  whole line. `^` and `$` are the ends of a line in every pattern; those of the whole screen are
+  `\A` and `\Z`.
 - Is it a window you wait for? `until_window` knows the active one from those behind it, and takes
   the title as Windows keeps it: the whole of it, also when the title bar cuts it, with its real
   letters (a Latin "C" is not a Cyrillic one there). A window is active before it is drawn: add
