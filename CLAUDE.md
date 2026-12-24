@@ -147,6 +147,9 @@ Typing (`type`; `key` for combinations):
   program in front has taken it (0.5 s, on a busy computer some seconds; 2-5 s more where the windows
   are not known: the first one on a new machine, each one in the setup and while Windows boots), and
   a letter goes out when the guest has read the last one. A guest that reads no keys for 10 s is told (`NOT TYPED`).
+  In DOS, in a DOS window, in setup, while Windows boots and for `ctrl-alt-delete` it cannot be told
+  that a key was taken: there the combination goes up 0.6 s after the guest has noted shift, ctrl or
+  alt. The same happens, with no message, when a key is not taken within 10 s.
 - Not known: Caps Lock, and Russian left on in DOS by keys pressed by hand.
 - In Windows setup and while Windows boots the layout cannot be read: Latin only, as on a US keyboard.
   So it is in a text mode without `keyb ru` in the memory (a boot menu, a DOS from another disk),

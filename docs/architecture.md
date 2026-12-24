@@ -47,8 +47,9 @@
     count only once the guest has read the keyboard and 2 ticks of its clock have passed. They count
     for the program that is in front when the key goes down, and for one that comes up after that:
     a timer of another one tells nothing of the key. Where the
-    queue cannot be read (DOS, setup, a full-screen DOS program, and ctrl-alt-delete, which no program
-    gets), the combination stays down until the BIOS shift flags at 0x417 show it, and 0.6 s more;
+    queue cannot be read (DOS, setup, a DOS program in a window or on the full screen, and
+    ctrl-alt-delete, which no program gets), and when a key is not taken within 10 s, the combination
+    stays down until the BIOS shift flags at 0x417 show it, and 0.6 s more;
   - the active window and the focus (`win9x.py`, `pagetables.py`): Windows 95 and 98 keep the list
     of their windows in memory that every program shares, and so does the place of each window, its
     title, its class and which one is active. It is read from outside, with no program in the guest.
