@@ -106,6 +106,11 @@ Below, `hmp` means a command of QEMU's own monitor: `uv run wintage monitor win9
       LAPIC LINT0 came up masked (`info lapic`: LVT0 0x00010000), timer interrupts never
       reached the CPU, the BIOS tick count at 0x46C stood still, and IO.SYS looped at
       8505:9DFB waiting for it. Without the APIC the PIC is wired to the CPU directly.
+      The cause (found 2026-12-24): while it starts, Windows 98 turns the APIC off (it writes
+      0xFEE00100 to the register 0x1B). QEMU then takes the APIC out of what CPUID tells, and does
+      not put it back at a reset. SeaBIOS asks CPUID, finds no APIC and leaves LINT0 as the reset
+      made it: masked. A boot sector that does the same and resets hangs too, with no Windows. By
+      its sources, QEMU's master of that day has the same gap, so `-apic` stays for any version.
     - After the reboot Windows finds the PCI devices one by one; each wizard is "Далее" four
       times and "Готово" (search on the CD only): Intel 82441FX host bridge, 82371SB PCI-ISA
       bridge, IRQ steering (installs by itself), 82371SB Bus Master IDE (twice, "Обновленный

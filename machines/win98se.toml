@@ -8,8 +8,8 @@ emulator = "qemu"
 [qemu]
 binary = "qemu-system-i386"
 machine = "pc"           # i440FX + PIIX, the chipset Windows 98 knows
-cpu = "pentium3,-apic"   # no local APIC: after Windows 98 reboots the guest, QEMU 6.2 leaves
-                         # LINT0 masked, the BIOS timer stops and IO.SYS hangs (seen 2026-12-21)
+cpu = "pentium3,-apic"   # no local APIC: Windows 98 turns it off, QEMU forgets it at the reset,
+                         # and the BIOS timer stops: a reboot hangs (docs/win98se-install.md)
 memory_mb = 256          # Windows 98 misbehaves above 512 MB
 vga = "cirrus"           # Cirrus Logic GD5446: Windows 98 has the driver
 nic = "pcnet"            # AMD PCnet: Windows 98 has the driver; the host is 10.0.2.2 from inside

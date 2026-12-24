@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from wintage.cells import on_pixels, text_mode
 from wintage.fontfiles import FontsMissingError
-from wintage.image import Region, crop
+from wintage.image import Region, crop, diff_box
 from wintage.keys import parse_combo
 from wintage.matching import SlowPatternError
 from wintage.pagelink import look_at_page
@@ -32,6 +32,7 @@ BUTTONS = ("left", "right")
 HELD = ("ctrl", "shift")
 DRAWN_S = 0.15  # the pointer is drawn at its new place, and what it points at has lit up
 CARET_LOOKS, CARET_S = 12, 0.1  # a caret blinks each 0.5 s
+CARET_WIDTH = 2  # pixels
 PAGE_LAG_S = 1.0  # by then a web page has told that it was scrolled: it looks each 0.5 s
 AIMS = 8  # looks at a text that lights up under the pointer, or moves away
 SHOWN = 8  # places to name when a text is there several times
@@ -287,7 +288,11 @@ def _same(vm: Vm, frame: RgbImage, now: RgbImage, target: _Target) -> bool:
         screen = text_mode(vm, now)
         lines = on_pixels(screen, now.width, now.height).lines if screen else ()
         return any((_upper(line.region), line.text) == (target.line, target.text) for line in lines)
-    return crop(frame, target.line) == crop(now, target.line)
+    if crop(frame, target.line) != crop(now, target.line):
+        return False
+    after = replace(target.line, x=target.line.x + target.line.width, width=target.line.height)
+    grown = diff_box(frame, now, after)  # "Bin" may have become "Binary"
+    return grown is None or grown.width <= CARET_WIDTH
 
 
 def _in_front(vm: Vm, frame: RgbImage, target: _Target) -> bool:
