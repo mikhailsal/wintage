@@ -36,6 +36,7 @@ class DosMouse:
     graphics: bool = False
     moves: int = 0
     turns: tuple[int, int] = (0, 0)  # with no pointer, the program changes the colours of row 0
+    doubles: int = 1000  # moves of so many units and more go twice as far
     late: int = 0  # so many looks after the pointer has come it goes on, 5 columns
 
     def __post_init__(self) -> None:
@@ -47,7 +48,8 @@ class DosMouse:
     def move_mouse(self, dx: int, dy: int) -> None:
         self.moves += 1
         if self.moves not in self.lost:
-            self.waiting.append((dx, dy))
+            fast = max(abs(dx), abs(dy)) >= self.doubles
+            self.waiting.append((dx * 2, dy * 2) if fast else (dx, dy))
 
     def sleep(self, seconds: float) -> None:
         self.slept += seconds
@@ -101,6 +103,14 @@ def test_moves_that_were_lost_are_made_up_for() -> None:
     assert guest.moves > 30
     again = DosMouse(lost=list(range(guest.moves - 8, guest.moves - 3)))
     assert go(again, (42, 12)) == (42, 12)
+
+
+@pytest.mark.parametrize("cell", [(0, 0), (1, 0), (42, 12), (79, 24)])
+@pytest.mark.parametrize("doubles", [8, 4, 2])
+def test_a_driver_that_doubles_fast_moves_is_given_slower_ones(
+    doubles: int, cell: tuple[int, int]
+) -> None:
+    assert go(DosMouse(doubles=doubles), cell) == cell
 
 
 def test_a_guest_that_wakes_up_late_is_given_time() -> None:

@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from wintage.textscreen import TextScreen
 
 COLUMN, ROW = 8, 16  # units of the mouse from one cell to the next, as every driver begins with
-UNIT = 8  # units of one move: a faster mouse may be sped up by the driver
+UNIT = 8  # units of one move at first: a driver may speed a faster mouse up
 COLOURS = 0x77  # the driver turns these bits of the colours over; the brightness may be lost
 STANDS_S = 0.2  # a move that comes late has come by then
 MOVED = 2  # cells change when the pointer goes from one to another
@@ -90,11 +90,11 @@ class CellPointer:
         here, look = (0, 0), self._look()
         goals = [(1, 0), cell] if cell == here else [cell]  # it must be seen to move
         for goal in goals:
-            for _ in range(ROUNDS):
+            for turn in range(ROUNDS):
                 if here == goal:
                     break
                 way = (goal[0] - here[0]) * step[0], (goal[1] - here[1]) * step[1]
-                self._travel(*way, UNIT)
+                self._travel(*way, max(1, UNIT >> turn))  # slower, if it went past the goal
                 now = self._settled(look)
                 there = _follow(look, now, here)
                 if there is None:
