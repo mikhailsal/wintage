@@ -101,7 +101,8 @@
   - `playing.py` performs the steps in turn and stops at the first that fails. `Vm.play`,
     `wintage play` and the MCP tool `play` are thin layers over it;
   - `journal.py` keeps what was done with a throwaway run in its folder (`journal/steps.jsonl`,
-    screens as PNG or text), whichever interface did it. If it cannot be written, the step still
+    screens as PNG or text, the text of a web page beside them), for the command line and the MCP server.
+    A Python program leaves none: it is a script already. If it cannot be written, the step still
     counts and a warning is logged. A base machine has none: nobody would delete it;
   - `draft.py` turns a journal into a recipe. It joins a look into the input before it and
     suggests texts that were new on the screen. Screens are read only here, so the journal costs a

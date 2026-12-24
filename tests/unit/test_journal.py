@@ -14,6 +14,7 @@ from wintage.journal import Entry, Shown, picture, read_journal, recording, step
 from wintage.png import RgbImage
 from wintage.qemu import MachinePaths
 from wintage.qmp import QmpClosedError
+from wintage.screentext import ScreenText, TextLine
 from wintage.textscreen import TextScreen, VideoState
 from wintage.typist import NotTypedError
 from wintage.vm import Vm
@@ -111,6 +112,38 @@ def test_a_graphics_screen_is_kept_as_a_picture_and_a_text_screen_as_text(
     assert pictures == [DOT, SPOT]
     entry = record(Screens(paths, [TEXT_MODE, TEXT_MODE], "Ы C:\\>"))
     assert entry.before == entry.after == Shown(text="Ы C:\\>")
+
+
+def test_the_text_of_a_web_page_is_kept_beside_the_picture(
+    paths: MachinePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def told(text: str) -> ScreenText:
+        return ScreenText((TextLine(text, Region(1, 2, 3, 4), (1,) * len(text), on_page=True),))
+
+    class Page:
+        def __init__(self, text: str) -> None:
+            self.text = text
+
+        def on(self, _screen: ScreenText) -> ScreenText:
+            return told(self.text)
+
+    answers: list[Page | Exception] = [Page("before"), Page("after"), QmpClosedError("gone")]
+
+    def look(_vm: Vm, _frame: RgbImage) -> Page:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr("wintage.journal.look_at_page", look)
+    entry = record(Screens(paths))
+    assert entry.before == Shown(picture="00000.png", page=(("1,2,3,4", "before"),))
+    assert entry.after == Shown(picture="00001.png", page=(("1,2,3,4", "after"),))
+    with recording(cast("Vm", Screens(paths)), {}) as result:  # the first look fails
+        result.ok, result.frame, result.screen = True, SPOT, told("read already")
+    entry = read_journal(paths)[-1]
+    assert entry.before == Shown(picture="00002.png")
+    assert entry.after == Shown(picture="00003.png", page=(("1,2,3,4", "read already"),))
 
 
 def test_a_base_machine_has_no_journal(tmp_path: Path) -> None:

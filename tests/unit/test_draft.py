@@ -14,10 +14,12 @@ from wintage import matching
 from wintage.draft import Words, new_texts, write_draft
 from wintage.draft import draft as draft_of_run
 from wintage.fontfiles import FontsMissingError
+from wintage.image import Region
 from wintage.journal import Entry, Shown
 from wintage.png import RgbImage, encode_png
 from wintage.qemu import MachinePaths
 from wintage.recipe import parse_recipe
+from wintage.screentext import ScreenText, TextLine
 from wintage.typist import NOTHING_DONE
 
 if TYPE_CHECKING:
@@ -28,7 +30,9 @@ NO_LETTER = "\N{REPLACEMENT CHARACTER}"
 
 def words(shown: Shown | None) -> Words:
     text = (shown.text if shown else None) or ""
-    return Words(tuple(text.splitlines()), lambda pattern: re.search(pattern, text) is not None)
+    lines = tuple(text.splitlines())
+    page = tuple(line for _place, line in shown.page) if shown else ()
+    return Words((*lines, *page), lambda pattern: re.search(pattern, text) is not None, page)
 
 
 def entry(did: dict[str, object], before: str = "", after: str = "", failed: str = "") -> Entry:
@@ -209,6 +213,55 @@ def test_a_pattern_toml_cannot_hold_is_written_in_another_way(
 def test_the_last_look_shows_what_came() -> None:
     _, (step,) = draft(entry({"keys": ["ret"]}, "", ""), entry({}, "", "Slow window"))
     assert step["until_text"] == "Slow window"
+
+
+def page(title: str, *lines: str) -> Shown:
+    return Shown(title, page=tuple(("1,2,3,4", line) for line in lines))
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_a_text_of_the_new_page_is_better_than_its_title(*, late: bool) -> None:
+    """It comes after the title, and may come after the end of the step."""
+    old, new = page("Shop", "Log in", "Help"), page("Welcome", "Help", "Hello, Bob")
+    seen = page("Welcome") if late else new
+    steps = [
+        Entry({"click": "Log in"}, ok=True, message="", before=old, after=seen),
+        Entry({"keys": ["f1"]}, ok=True, message="", before=new, after=new),
+    ]
+    text, (first, second) = draft(*steps)
+    assert first["until_text"] == "Hello, Bob"
+    assert "Others: | Welcome" in text
+    assert "until_text" not in second
+
+
+def test_what_came_after_a_later_look_is_not_mixed_in() -> None:
+    _, steps = draft(
+        entry({"keys": ["ret"]}, "", ""),
+        entry({}, "Too early", "Slow window"),
+        entry({"keys": ["f1"]}, "Slow window", "Help"),
+    )
+    assert [step["until_text"] for step in steps] == ["Slow window", "Help"]
+
+
+def test_the_page_of_a_picture_is_read_with_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    blot = TextLine("Blot", Region(12, 12, 20, 8), (12, 17, 22, 27))
+
+    class Reader:
+        def read(self, _frame: RgbImage) -> ScreenText:
+            return ScreenText((blot,))
+
+    monkeypatch.setattr("wintage.draft.reader_of", lambda *_given: Reader())
+    (tmp_path / "journal").mkdir()
+    (tmp_path / "journal" / "0.png").write_bytes(encode_png(RgbImage(1, 1, b"abc")))
+    shown = {"text": None, "picture": "0.png"}
+    told = {**shown, "page": [["10,10,80,20", "Welcome (1)"]]}
+    line = {"did": {"keys": ["ret"]}, "ok": True, "message": "", "before": shown, "after": told}
+    file = tmp_path / "journal" / "steps.jsonl"
+    file.write_text(json.dumps(line) + "\n", encoding="utf-8")
+    text = draft_of_run("m@r", cast("Machine", None), MachinePaths(tmp_path))
+    assert tomllib.loads(text)["step"] == [{"keys": ["ret"], "until_text": r"Welcome \(1\)"}]
 
 
 def test_a_played_recipe_is_a_remark() -> None:

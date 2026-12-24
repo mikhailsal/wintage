@@ -2,10 +2,11 @@
 
 ``wintage draft`` makes a recipe of it. It lies in the run's folder and is deleted with the run.
 It holds everything typed, passwords too, so the folder is closed to other users. A base
-machine and the machines of tests have no journal.
+machine has no journal, and what a Python program does with a Vm is not written down.
 
 One line of ``steps.jsonl`` is one step, its fields named as in a recipe. A screen is kept as its
 text in a text mode, else as a picture: reading one takes a second, so that is left to the draft.
+The text of a web page is kept beside its picture: nobody could tell it later.
 """
 
 from __future__ import annotations
@@ -13,13 +14,15 @@ from __future__ import annotations
 import json
 import logging
 import os
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from wintage.pagelink import look_at_page
 from wintage.png import RgbImage, decode_png, encode_png
 from wintage.pointer import NOT_CLICKED, NotClickedError
 from wintage.qmp import QmpError
+from wintage.screentext import ScreenText
 from wintage.textscreen import TextScreen
 from wintage.typist import NOT_TYPED, NotTypedError
 from wintage.waiting import FailureSeenError, UnwatchedError, WaitSpec, WaitTimeoutError
@@ -34,6 +37,7 @@ if TYPE_CHECKING:
     from wintage.waiting import AnyScreen
 
     Fields = dict[str, object]
+    PageLines = tuple[tuple[str, str], ...]
 
 FOLDER = "journal"
 STEPS = "steps.jsonl"
@@ -47,6 +51,7 @@ class Shown:
 
     text: str | None = None
     picture: str | None = None
+    page: PageLines = ()  # the lines of a web page on the picture: the place, the text
 
 
 @dataclass(frozen=True)
@@ -58,6 +63,14 @@ class Entry:
     message: str
     before: Shown | None
     after: Shown | None
+
+
+@dataclass(frozen=True)
+class _Seen:
+    """A screen on its way into the journal."""
+
+    screen: str | RgbImage
+    page: PageLines = ()
 
 
 @dataclass
@@ -158,25 +171,28 @@ def _still_there(paths: MachinePaths, run: int) -> bool:
         return False
 
 
-def _look(
-    vm: Vm, frame: RgbImage | None = None, screen: AnyScreen | None = None
-) -> str | RgbImage | None:
+def _look(vm: Vm, frame: RgbImage | None = None, screen: AnyScreen | None = None) -> _Seen | None:
     """Return the text of a text mode, else the picture; None if there is none to have."""
     try:
         frame = frame or vm.frame()
         screen = screen or vm.text_screen()
     except (QmpError, OSError, ValueError):  # the last: a picture cut off by a full disk
-        return frame
+        return None if frame is None else _Seen(frame)
     if isinstance(screen, TextScreen) and screen.state.draws(frame.width, frame.height):
-        return screen.text()
-    return frame
+        return _Seen(screen.text())
+    if not isinstance(screen, ScreenText):  # else it was read with the page in it
+        screen = ScreenText(())
+        with suppress(QmpError, OSError, ValueError):
+            screen = look_at_page(vm, frame).on(screen)
+    page = tuple((str(line.region), line.text) for line in screen.lines if line.on_page)
+    return _Seen(frame, page)
 
 
 def _write(
     paths: MachinePaths,
     did: Fields,
     result: Result,
-    screens: tuple[str | RgbImage | None, str | RgbImage | None],
+    screens: tuple[_Seen | None, _Seen | None],
 ) -> None:
     """Add an entry. A failure is only told: the step itself is done."""
     folder = paths.folder / FOLDER
@@ -185,14 +201,16 @@ def _write(
         taken = (int(file.stem) for file in folder.glob("*.png") if file.stem.isdecimal())
         number = 1 + max(taken, default=-1)
         shown: list[Shown | None] = []
-        for screen in screens:
-            if isinstance(screen, RgbImage):
+        for seen in screens:
+            if seen is None:
+                shown.append(None)
+            elif isinstance(seen.screen, RgbImage):
                 name = f"{number:05}.png"
                 number += 1
-                (folder / name).write_bytes(encode_png(screen))
-                shown.append(Shown(picture=name))
+                (folder / name).write_bytes(encode_png(seen.screen))
+                shown.append(Shown(picture=name, page=seen.page))
             else:
-                shown.append(None if screen is None else Shown(text=screen))
+                shown.append(Shown(text=seen.screen))
         entry = Entry(did, result.ok, result.message, *shown)
         # half of a character cannot be written as UTF-8; backslashed, it is JSON all the same
         line = json.dumps(asdict(entry), ensure_ascii=False).encode("utf-8", "backslashreplace")
@@ -218,12 +236,19 @@ def read_journal(paths: MachinePaths) -> list[Entry]:
         except ValueError:  # cut off when the disk was full
             _LOG.warning("a damaged step in %s is left out", file)
             continue
-        before, after = (Shown(**data[side]) if data[side] else None for side in _SIDES)
+        before, after = (_shown(data[side]) for side in _SIDES)
         entries.append(Entry(data["did"], data["ok"], data["message"], before, after))
     return entries
 
 
 _SIDES = ("before", "after")
+
+
+def _shown(data: dict[str, Any] | None) -> Shown | None:
+    if not data:
+        return None
+    page = tuple((place, text) for place, text in data.get("page", ()))
+    return Shown(data.get("text"), data.get("picture"), page)
 
 
 def picture(paths: MachinePaths, name: str) -> RgbImage:

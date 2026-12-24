@@ -119,7 +119,8 @@ uv run wintage draft win98se@try1 > my-recipe.toml
 ```
 
 (the MCP tool is `draft`). Where a step waited for stillness or for nothing, the draft suggests a
-text that was new on the screen and lists others. A look that followed a step becomes the step's
+text that was new on the screen and lists others. That may be a text of a web page, if the browser goes
+through the [proxy](web-proxy.md). A look that followed a step becomes the step's
 wait, and the step keeps its own `fail_text` and `stable`; two waits that do not fit into one step
 stay two steps. Check each step, put `{name}` in place of what changes, and play the recipe on a
 fresh run.
@@ -127,4 +128,5 @@ fresh run.
 **The journal keeps everything that is typed, passwords and keys too**, as plain text in
 `var/<machine>/runs/<run>/journal/`. Do not type secrets in a run you mean to draft from, and read
 a draft before you commit it. `wintage down` deletes the journal with the run; `wintage ready` does
-not carry it into the ready point. A base machine has no journal.
+not carry it into the ready point. A base machine has no journal, and what a Python program does with a
+`Vm`, `Vm.play` too, is not written down.
