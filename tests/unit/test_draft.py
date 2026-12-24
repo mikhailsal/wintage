@@ -234,6 +234,55 @@ def test_a_text_of_the_new_page_is_better_than_its_title(*, late: bool) -> None:
     assert "until_text" not in second
 
 
+def test_a_page_seen_when_an_input_was_refused_or_a_look_failed_is_known() -> None:
+    old, title, new = page("Shop"), page("Welcome"), page("Welcome", "Your orders")
+    click: dict[str, object] = {"click": "Your orders"}
+    went = Entry({"click": "Log in"}, ok=True, message="", before=old, after=title)
+    refused = Entry(click, ok=False, message="NOT CLICKED: no", before=title, after=title)
+    clicked = Entry(click, ok=True, message="", before=new, after=new)
+    _, (first, _second) = draft(went, refused, clicked)
+    assert first["until_text"] == "Your orders"
+    broken = Entry({"until_text": "x"}, ok=False, message="", before=new, after=None)
+    _, (first,) = draft(went, broken)
+    assert first["until_text"] == "Your orders"
+
+
+def test_a_text_of_the_title_or_of_a_failure_is_not_the_first_choice() -> None:
+    did: dict[str, object] = {"keys": ["ret"], "fail_text": "Error"}
+    after = page("Welcome - Browser", "Error 5", "Welcome", "Your orders")
+    text, (step,) = draft(Entry(did, ok=False, message="", before=page("Shop"), after=after))
+    assert step["until_text"] == "Your orders"
+    assert "Others: | Welcome | Welcome - Browser\n" in text
+
+
+def test_a_text_that_only_looks_new_is_not_suggested() -> None:
+    """A Cyrillic letter on the picture passes for the Latin one of the page."""
+    twins = Words(("Сервис",), lambda pattern: pattern == "Cервис")
+    new = page("", "Cервис", "Welcome")
+
+    def read(shown: Shown | None) -> Words:
+        return words(shown) if shown is new else twins
+
+    done = Entry({"keys": ["ret"]}, ok=True, message="", before=Shown("old"), after=new)
+    text = write_draft("m@r", [done], read)
+    assert tomllib.loads(text)["step"][0]["until_text"] == "Welcome"
+
+
+def test_an_unread_screen_after_the_step_does_not_take_its_text_away() -> None:
+    def read(shown: Shown | None) -> Words:
+        if shown is not None and shown.picture:
+            raise FontsMissingError("run `wintage fonts m`")
+        return words(shown)
+
+    logo = Shown(picture="0.png")
+    steps = [
+        entry({"keys": ["ret"]}, "", "Starting Windows"),
+        Entry({"stable": 1.0}, ok=False, message="", before=logo, after=None),
+    ]
+    text = write_draft("m@r", steps, read)
+    assert tomllib.loads(text)["step"] == [{"keys": ["ret"], "until_text": "Starting Windows"}]
+
+
 def test_what_came_after_a_later_look_is_not_mixed_in() -> None:
     _, steps = draft(
         entry({"keys": ["ret"]}, "", ""),

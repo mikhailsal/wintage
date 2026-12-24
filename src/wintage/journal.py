@@ -184,8 +184,9 @@ def _look(vm: Vm, frame: RgbImage | None = None, screen: AnyScreen | None = None
         screen = ScreenText(())
         with suppress(QmpError, OSError, ValueError):
             screen = look_at_page(vm, frame).on(screen)
-    page = tuple((str(line.region), line.text) for line in screen.lines if line.on_page)
-    return _Seen(frame, page)
+    lines = (line for line in screen.lines if line.on_page)
+    page = ((str(line.region), line.text) for line in lines if line.region.width > 0)
+    return _Seen(frame, tuple(page))
 
 
 def _write(

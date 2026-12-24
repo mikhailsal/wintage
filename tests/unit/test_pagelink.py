@@ -23,7 +23,7 @@ from wintage.pagelink import (
     look_at_page,
     remember_proxy,
 )
-from wintage.pagetext import WHOLE, Page, read_pages
+from wintage.pagetext import ANSWERS, WHOLE, Page, read_pages
 from wintage.png import RgbImage
 from wintage.qemu import MachinePaths
 from wintage.screentext import ScreenText, TextLine
@@ -139,25 +139,30 @@ def test_a_page_that_has_moved_says_so(guest: Guest, proxy: WebProxy) -> None:
     assert guest.read().find("Help")[0].line.moved
 
 
+class Endless(http.server.BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(200)
+        if self.path == "/ours":
+            self.send_header(ANSWERS, "1")
+        self.end_headers()
+        with contextlib.suppress(OSError):
+            while True:
+                self.wfile.write(b"x")
+                time.sleep(0.01)
+
+    def log_message(self, *args: object) -> None:
+        """Say nothing."""
+
+
 def test_a_program_that_never_ends_its_answer_is_left_alone(tmp_path: Path) -> None:
-    class Endless(http.server.BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            self.send_response(200)
-            self.end_headers()
-            with contextlib.suppress(OSError):
-                while True:
-                    self.wfile.write(b"x")
-                    time.sleep(0.01)
-
-        def log_message(self, *args: object) -> None:
-            """Say nothing."""
-
     guest = Guest(tmp_path, BROWSER)
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Endless) as server:
         server.daemon_threads = True
         threading.Thread(target=server.serve_forever, daemon=True).start()
         remember_proxy(guest.paths, server.server_address[1])
         assert guest.read().text() == "Home"
+        with pytest.raises(NoProxyError, match="does not end"):
+            ask_proxy(server.server_address[1], "/ours", 0.2)
         server.shutdown()
 
 

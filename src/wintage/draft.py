@@ -16,7 +16,7 @@ from wintage.fontfiles import FontsMissingError
 from wintage.image import Region
 from wintage.journal import DEFAULT_TIMEOUT, picture, read_journal
 from wintage.matching import SlowPatternError, spans
-from wintage.pagelink import merged
+from wintage.pagelink import NO_TWINS, merged
 from wintage.png import read_png
 from wintage.pointer import NOT_CLICKED
 from wintage.recipe import as_pattern, escape_places
@@ -133,7 +133,9 @@ def _of_text(text: str) -> Words:
 
 
 def _of_screen(screen: ScreenText, page: PageLines) -> Words:
-    lines = [TextLine(text, Region.parse(place), (), on_page=True) for place, text in page]
+    lines = [
+        TextLine(text, Region.parse(place), (), NO_TWINS, on_page=True) for place, text in page
+    ]
     whole = merged(screen, lines, lambda _x, _y: True)  # only what was to be seen was kept
     texts = tuple(text for _place, text in page)
     return Words(tuple(whole.text().splitlines()), whole.contains, texts)
@@ -171,7 +173,7 @@ def _joined(entries: Sequence[Entry]) -> list[_Drafted | str]:
     items: list[_Drafted | str] = []
     for entry in entries:
         if items and isinstance(items[-1], _Drafted):
-            items[-1].then = items[-1].then or entry.before
+            items[-1].then = entry.before or items[-1].then
         if _refused(entry):
             continue
         if "play" in entry.did:
@@ -185,7 +187,8 @@ def _joined(entries: Sequence[Entry]) -> list[_Drafted | str]:
         waited = entry.ok and any(name in entry.did for name in (*SURE, "until_change", "stable"))
         joined = last.joined(entry.did) if last is not None and waited else None
         if last is not None and not last.sure and (joined or not waited):
-            last.after, last.then = entry.after or last.after, None
+            if entry.after:
+                last.after, last.then = entry.after, None
             if joined:
                 last.fields, last.ok = joined, True
         elif waited:
@@ -273,15 +276,39 @@ def _came(step: _Drafted, words: Callable[[Shown | None], Words]) -> list[str]:
 
     The page may have told them only after the step had ended.
     """
-    old = words(step.before).lines
-    after = words(step.after)
-    page = new_texts(old, after.page)
-    others = new_texts(old, after.lines)
+    before, after = words(step.before), words(step.after)
+    failure = step.fields.get("fail_text")
+
+    def worth(text: str) -> bool:
+        if before.contains(as_pattern(text)):  # letters that look the same: it would be old
+            return False
+        return not (isinstance(failure, str) and _matches(failure, text))
+
+    def new(lines: Sequence[str]) -> list[str]:
+        return [text for text in new_texts(before.lines, lines) if worth(text)]
+
+    page, others = _page_first(new(after.page), after), new(after.lines)
     if not page or not others:
-        then = words(step.then)
-        page = page or new_texts(old, then.page)
-        others = others or new_texts(old, then.lines)
+        try:
+            then = words(step.then)
+        except FontsMissingError:  # what is known already is enough
+            then = Words()
+        page = page or _page_first(new(then.page), then)
+        others = others or new(then.lines)
     return list(dict.fromkeys([*page, *others]))
+
+
+def _page_first(texts: list[str], screen: Words) -> list[str]:
+    """Put last what a title says too: a wait for it would be over before the page has come."""
+    rest = [line for line in screen.lines if line not in screen.page]
+    return sorted(texts, key=lambda text: any(text in line for line in rest))
+
+
+def _matches(pattern: str, text: str) -> bool:
+    try:
+        return any(True for _ in spans(pattern, text))
+    except SlowPatternError:
+        return False
 
 
 def _with_some_wait(step: _Drafted) -> dict[str, object]:

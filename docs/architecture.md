@@ -106,7 +106,7 @@
     counts and a warning is logged. A base machine has none: nobody would delete it;
   - `draft.py` turns a journal into a recipe. It joins a look into the input before it and
     suggests texts that were new on the screen. Screens are read only here, so the journal costs a
-    run no more than two pictures for each step.
+    run two pictures for each step; with a proxy also a question to it and a look at the windows.
 - **Mouse** (`Vm.click`, `wintage click`, `click` of `act` and of a recipe):
   - `pointer.py` brings the pointer to a pixel. The guest has a plain PS/2 mouse, which can only
     be moved by so much, and Windows makes of that what it likes. So the pointer is moved, looked
