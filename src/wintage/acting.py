@@ -165,7 +165,8 @@ def _give(
         with ready(vm, step.click, before or vm.frame(), sleep) as aimed:
             before = aimed.frame
             if step.wait and step.wait.fail_text is not None:
-                page = look_at_page(vm, before)  # it tells only how it is now: before the click
+                # It tells only how it is now: before the click.
+                page = aimed.page or look_at_page(vm, before)
             press(vm, step.click, aimed, sleep)
         done.append("click")
     if step.wait and before and step.acts:  # not before the click: reading takes a while

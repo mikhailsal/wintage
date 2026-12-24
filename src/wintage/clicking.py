@@ -21,6 +21,7 @@ from wintage.win9x import WindowsUnreadError
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
+    from wintage.pagelink import PageView
     from wintage.png import RgbImage
     from wintage.pointer import Place, Sleep
     from wintage.screentext import Match
@@ -162,6 +163,7 @@ class Aimed:
     frame: RgbImage  # the screen as it is then
     drop: Place | None = None  # where to let go, for a drag
     targets: tuple[_Target, ...] = ()  # what was found on it
+    page: PageView | None = None  # what a web page told then, if it was asked
 
 
 def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> Aimed:
@@ -215,8 +217,10 @@ def _look_again(vm: Vm, aimed: Aimed, held: str, sleep: Sleep) -> Aimed:
     """Refuse if something has changed while the guest took its time to notice the keys.
 
     The text is not read off the screen again: the pointer lies on it now and may hide a letter.
+    A web page is asked first, for that takes the longest, and the pointer comes last.
     """
     meanwhile = f"while {held} was being pressed"
+    page = look_at_page(vm, vm.frame())
     now = vm.frame()
     for _ in range(CARET_LOOKS):  # a caret blinking on it is no change
         if all(_stays(vm, aimed.frame, now, target) for target in aimed.targets):
@@ -228,16 +232,14 @@ def _look_again(vm: Vm, aimed: Aimed, held: str, sleep: Sleep) -> Aimed:
             raise NotClickedError(f"{target.text!r} changed {meanwhile}")
     if (now.width, now.height) != (aimed.frame.width, aimed.frame.height):
         raise NotClickedError(f"the screen changed its size {meanwhile}")
+    lines = page.on(ScreenText(())).lines
+    told = {(_upper(line.region), line.text) for line in lines if not line.moved}
+    for target in aimed.targets:
+        if target.on_page and (target.line, target.text) not in told:
+            raise NotClickedError(f"{target.text!r} on the web page changed {meanwhile}")
     if vm.pointer_place() not in (None, aimed.targets[0].place):
         raise NotClickedError(f"the pointer was moved away {meanwhile}")
-    on_page = [target for target in aimed.targets if target.on_page]
-    if on_page:
-        page = look_at_page(vm, now).on(ScreenText(()))
-        told = {(_upper(line.region), line.text) for line in page.lines if not line.moved}
-        for target in on_page:
-            if (target.line, target.text) not in told:
-                raise NotClickedError(f"{target.text!r} on the web page changed {meanwhile}")
-    return replace(aimed, frame=now)
+    return replace(aimed, frame=now, page=page)
 
 
 def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage, _Target]:

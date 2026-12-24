@@ -22,8 +22,11 @@ def held_down(
     """Keep keys or a mouse button down; ``off``, if given, lets them go after a failure.
 
     What cannot be let go, for QEMU does not answer, is owed: whatever is held around it lets that
-    go too. With the outermost it ends: later it could get into another window.
+    go too. With the outermost it ends: later it could get into another window. For the same
+    reason nothing is called off any more, only let go, once another thing goes down.
     """
+    for debt in qmp.owed:
+        debt[0] = debt[1]
     end = off or up
     qmp.holds += 1
     try:

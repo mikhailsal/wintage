@@ -689,6 +689,7 @@ class Meanwhile(FakeVm):
         self.width = width
         self.place: tuple[int, int] | None = (22, 12)
         self.start: RgbImage | None = None
+        self.then: tuple[list[int], tuple[int, int]] = ([], (22, 12))  # after a page has told
 
     def frame(self) -> RgbImage:
         if "+ctrl" not in self.did or "left False" in self.did:
@@ -713,7 +714,7 @@ def test_a_caret_that_blinks_on_a_text_does_not_stop_a_click() -> None:
 
 
 def test_a_change_counts_from_the_last_look_before_the_button() -> None:
-    vm = Meanwhile(SCREEN, 1)
+    vm = Meanwhile(SCREEN, 0, 1)
     with_ctrl(vm, Click(at=(22, 12)))
     assert vm.reference is not None
     assert vm.reference.pixels[0] == 1
@@ -748,6 +749,32 @@ def test_a_web_page_is_asked_again_once_a_key_is_down(
     vm = Meanwhile(ScreenText((replace(line("Open", 10, 0), on_page=True),)))
     message = with_ctrl(vm, Click("Open"))
     assert ("on the web page changed" in message) is not clicked
+
+
+def test_the_page_is_asked_once_and_before_the_last_look(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It takes a while: what changes meanwhile is seen, and the pointer comes last."""
+    vm = Meanwhile()
+    asked = []
+
+    def look(_vm: Vm, _frame: RgbImage) -> PageView:
+        asked.append(vm.place)
+        vm.shades, vm.place = vm.then
+        return PageView()
+
+    monkeypatch.setattr("wintage.clicking.look_at_page", look)
+    monkeypatch.setattr("wintage.acting.look_at_page", look)
+    step = Step(
+        click=Click("^Open$", hold=("ctrl",)), wait=WaitSpec(change=True, fail_text="Error")
+    )
+    messages = []
+    for then in (([], (22, 12)), ([1] * 99, (22, 12)), ([], (23, 12))):
+        vm.then, vm.place = then, (22, 12)
+        vm.did.clear()
+        messages.append(perform(cast("Vm", vm), step, lambda _s: None).message)
+    assert len(asked) == 3
+    assert "seen" in messages[0]
+    assert "'Open' changed while" in messages[1]
+    assert "the pointer was moved away" in messages[2]
 
 
 @pytest.mark.parametrize("hold", ["alt", "ctrl-ctrl", "a", ""])

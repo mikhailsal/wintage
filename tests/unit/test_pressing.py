@@ -615,6 +615,25 @@ def test_a_drag_is_called_off_once(
     assert ends.count("-esc") == escapes
 
 
+def test_nothing_is_called_off_once_another_key_goes_down(vm: Vm, keyboard: Keyboard) -> None:
+    """The escape owed for a drag could close the window that has come since."""
+
+    def ups(*names: str) -> dict[str, object]:
+        keys = [{"down": False, "key": {"type": "qcode", "data": name}} for name in names]
+        return {"events": [{"type": "key", "data": key} for key in keys]}
+
+    def go_on() -> None:
+        with vm.holding(("ctrl",), keyboard.sleep):
+            keyboard.owed.append([ups("esc", "a"), ups("a")])
+            vm.press("ret")
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        go_on()
+    keys = [each for each in keyboard.log if isinstance(each, str)]
+    assert keys[-3:] == ["-ret", "-a", "-ctrl"]
+
+
 def test_what_is_owed_ends_with_the_outermost_key(
     vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
 ) -> None:
