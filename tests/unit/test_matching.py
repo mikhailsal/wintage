@@ -70,6 +70,8 @@ def test_a_match_is_told_before_the_search_gets_stuck() -> None:
 def test_a_malformed_pattern_is_told_as_such(pattern: str) -> None:
     with pytest.raises(re.error):
         list(spans(pattern, TEXT))
+    with pytest.raises(re.error):
+        list(spans_in(pattern, []))
 
 
 def test_a_long_pattern_is_told_slow_or_quick_at_once() -> None:

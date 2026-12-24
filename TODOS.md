@@ -166,18 +166,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
-### One helper process for all fonts of a screen
-
-**What:** Search the text of every font in one helper process, and let a cancelled call end it.
-
-**Why:** A pattern with a group or two repeats starts a Python process for each font on every look at a graphics screen, and a cancelled `act` waits for it, up to 5 s in the worst case.
-
-**Context:** `ScreenText.contains` calls `matching.spans` once for each font's letters and once more for all of them. Plain patterns ("OK|Cancel", "Done.*") are searched for without a process. The same helper would serve `find` (above). Reported by the review of PR #5; the cost was not measured.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
 ### A failed picture could take another program's file with it
 
 **What:** Write the picture of `act`'s `save_to` under a temporary name and give it its own name only when it is whole.
@@ -279,6 +267,10 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### One helper process for all fonts of a screen
+
+**Completed:** 2026-12-24. `matching.search` takes many pairs of a pattern and a text and searches them all in one helper; `matching`, `find` and `wait` on a graphics screen start one process for each look, whatever the number of fonts (it was one for each font, some 60 ms each on a busy computer). The time limit of 5 s is for all of them together, so a cancelled `act` waits for a bad pattern no longer than that.
 
 ### Windows restarted without the computer may hang
 
