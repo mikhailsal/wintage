@@ -11,7 +11,7 @@ import pytest
 from wintage import matching
 from wintage.fontfiles import FontsMissingError
 from wintage.front import Front, Layer, Window
-from wintage.health import Probe, parse_registers
+from wintage.health import PASSING, Probe, parse_registers
 from wintage.image import Region
 from wintage.png import RgbImage
 from wintage.screentext import ScreenText, TextLine
@@ -560,6 +560,50 @@ def test_a_paused_machine_fails_at_once() -> None:
     with pytest.raises(MachineStateError, match=r"not running \(paused\)"):
         run(machine, WaitSpec(stable=1))
     assert machine.t == 0
+
+
+@pytest.mark.parametrize("state", sorted(PASSING))
+def test_the_screen_is_not_looked_at_until_a_state_has_passed(state: str) -> None:
+    """It is still the old one, and stands still."""
+
+    class Loading(Machine):
+        def probe(self) -> Probe:
+            self.status = state if self.t < 20 else "running"
+            return super().probe()
+
+    def loading() -> Machine:
+        return Loading(
+            text=lambda _t: text,
+            screen=lambda t: frame((5, 5, 20, 20)) if t < 20 else frame(),
+        )
+
+    text = "ready"
+    for spec in (WaitSpec(text=text), WaitSpec(text=text, fail_text="Error"), WaitSpec(stable=1)):
+        machine = loading()
+        assert 20 <= run(machine, spec) < 20.5 + spec.stable
+        assert min(machine.frames_taken, default=20) >= 20
+    machine = loading()
+    with pytest.raises(WaitTimeoutError):
+        run(machine, WaitSpec(change=True, timeout=25))  # the old screen is no reference
+    machine = loading()
+    with pytest.raises(WaitTimeoutError, match=f"the state {state}; nobody has looked"):
+        run(machine, WaitSpec(window="Run", timeout=5))
+
+
+@pytest.mark.parametrize("state", sorted(PASSING))
+def test_a_state_that_passes_by_itself_is_sat_through(state: str) -> None:
+    class Loading(Machine):
+        def probe(self) -> Probe:
+            self.status = state if self.t < 20 else "running"
+            return super().probe()
+
+    text = "ready"
+    machine = Loading(text=lambda t: text if t >= 26 else "", ticks=lambda _t: 1234)
+    assert 26 <= run(machine, WaitSpec(text=text)) < 27  # a still timer counts from 20 s on
+    machine = Loading(text=lambda _t: "", ticks=lambda _t: 1234)
+    with pytest.raises(MachineStateError, match="hung"):
+        run(machine, WaitSpec(text=text))
+    assert 30 <= machine.t < 34
 
 
 @pytest.mark.parametrize(

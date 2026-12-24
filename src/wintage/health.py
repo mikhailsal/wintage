@@ -17,6 +17,9 @@ BIOS_TICKS = 0x46C
 TICKS_PER_SECOND = 18.2065
 TICKS_PER_DAY = 0x1800B0  # the BIOS wraps the count at midnight
 
+# States of QEMU that pass by themselves: it starts, or saves or loads the machine.
+PASSING = frozenset({"prelaunch", "inmigrate", "restore-vm", "save-vm", "finish-migrate"})
+
 _CR0 = re.compile(r"\bCR0=([0-9a-fA-F]+)")
 _EFLAGS = re.compile(r"\bEFL=([0-9a-fA-F]+)")
 _EIP = re.compile(r"\bEIP=([0-9a-fA-F]+)")

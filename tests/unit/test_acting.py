@@ -114,6 +114,13 @@ def test_types_first_then_presses_then_waits() -> None:
     assert outcome.changed == Region(3, 1, 1, 1)
 
 
+def test_a_look_for_a_change_begins_with_the_wait() -> None:
+    """The screen before may be an old one: QEMU is loading the machine."""
+    vm = FakeVm(SEEN)
+    act(vm, Step(wait=WaitSpec(change=True)))
+    assert vm.waits == [(WaitSpec(change=True), None)]
+
+
 @pytest.mark.parametrize("spec", [WaitSpec(window="Run"), WaitSpec(highlighted="Open")])
 def test_an_input_waits_for_a_window_or_a_line_at_once(spec: WaitSpec) -> None:
     vm = FakeVm(SEEN)

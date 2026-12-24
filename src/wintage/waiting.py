@@ -29,7 +29,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol
 
 from wintage.fontfiles import FontsMissingError
-from wintage.health import Probe, timer_stopped, verdict
+from wintage.health import PASSING, Probe, timer_stopped, verdict
 from wintage.highlight import highlighted, is_highlighted
 from wintage.image import Region, crop, diff_box, find
 from wintage.matching import spans
@@ -257,6 +257,8 @@ class _Run:
     small_since: float | None = None  # when a cursor-sized change against the reference began
     _first: Probe | None = None
     _last_probe: float = float("-inf")
+    passing: str | None = None  # the state of QEMU that is sat through now
+    resumed: float = float("-inf")  # when the last one had passed
 
     @property
     def deadline(self) -> float:
@@ -271,7 +273,7 @@ class _Run:
 
     def look(self, *, need_frame: bool) -> None:
         """Take the screen (text, and the picture if needed) and watch the machine."""
-        self._watch()
+        self.watch()
         spec = self.spec
         windows = spec.window is not None or spec.highlighted is not None
         with_picture = windows and not (spec.text is None and spec.highlighted is None)
@@ -335,10 +337,18 @@ class _Run:
             if drawn and isinstance(now, type(self.screen)) and text in now.text():
                 self.frame = later
 
-    def _watch(self) -> None:
+    def watch(self) -> None:
+        """Fail if the machine has stopped or hangs; sit through a state of QEMU that passes.
+
+        Meanwhile the screen is an old one, or none, so nobody looks at it.
+        """
         if self.now() - self._last_probe < PROBE_EVERY_S:
             return
-        probe = self.source.probe()
+        while (probe := self.source.probe()).status in PASSING:
+            self._first, self.small_since, self.passing = None, None, probe.status
+            self.pause_or_fail()
+        if self.passing is not None:
+            self.passing, self.resumed = None, self.now()
         self._last_probe = self.now()
         if probe.status != "running":
             raise MachineStateError(f"the machine is {verdict(probe, probe)}")
@@ -353,6 +363,8 @@ class _Run:
         """Describe the last screen: its text, or its size if nobody read it."""
         if self.screen is not None:
             return f"screen:\n{self.screen.text()}"
+        if self.unread is None and self.frame is None:
+            return "nobody has looked at the screen yet"
         if self.unread is not None or self.frame is None:
             return f"the screen is in {self.unread}"
         return f"the screen is {self.frame.width}x{self.frame.height} pixels"
@@ -388,7 +400,7 @@ class _Run:
         left = self.deadline - self.now()
         if left <= 0:
             reason = f"{self.spec.describe()}: not seen in {self.spec.timeout:g} s"
-            reason += self._instead()
+            reason += f"; QEMU is in the state {self.passing}" if self.passing else self._instead()
             raise WaitTimeoutError(reason, self.seen(), self.frame)
         self.sleep(min(self.spec.interval, left))
 
@@ -446,6 +458,7 @@ def _until_stable(run: _Run) -> None:
             since = run.frame_at
             blink = box if box.cursor_sized else None
             looks = (crop(before, box), crop(held, box)) if blink else ()
+        since = max(since, run.resumed)
         if run.frame_at - since >= run.spec.stable:
             return
 
@@ -466,6 +479,7 @@ def wait(
     # Only a text can do without a picture; a failure is shown as it was.
     need_frame = spec.patterns != [spec.text]
     if spec.change and reference is None:
+        run.watch()
         reference = source.frame()
     found: tuple[int, int] | None = None
     if spec.has_condition:
