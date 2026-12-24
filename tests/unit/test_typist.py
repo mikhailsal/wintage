@@ -12,7 +12,14 @@ import pytest
 from wintage.front import Front, Window
 from wintage.layouts import RUSSIAN, US, check_text, is_code, layout_of
 from wintage.machine import parse_machine
-from wintage.typist import HalfTypedError, NotTypedError, choose_layout, press_letter, strokes
+from wintage.typist import (
+    STALL_S,
+    HalfTypedError,
+    NotTypedError,
+    choose_layout,
+    press_letter,
+    strokes,
+)
 from wintage.win9x import TextModeError, WindowsUnreadError
 
 if TYPE_CHECKING:
@@ -45,10 +52,14 @@ class Guest:
         self.unread = 0  # so many looks fail
         self.unfocused = 0  # so many looks find no window
         self.thread = 1
+        self.handle = 1
         self.memory = KEYB
         self.looks = 0
         self.typed = ""
         self.pressed: list[str] = []
+        self.deaf = False  # reads no keys any more
+        self.slow = 0  # so many combinations are read only after the machine has given up
+        self.stalls: list[tuple[float, Callable[[], None]]] = []  # before each letter
 
     def sleep(self, seconds: float) -> None:
         self.now += seconds
@@ -72,14 +83,27 @@ class Guest:
             return Front(None, None)
         code = None if self.kind == "tty" else self.codes[0]
         active = Window(self.kind, "a.txt", None)
-        return Front(active, None, layout=code, menu=self.menu, thread=self.thread)
+        return Front(
+            active, None, layout=code, menu=self.menu, thread=self.thread, handle=self.handle
+        )
 
     def read_memory(self, address: int, size: int) -> bytes:
         assert (address, size) == (0, 1 << 20)
         return self.memory.ljust(size, b"\0")
 
+    def wait_read(self, _sleep: Sleep) -> float:
+        if self.deaf:
+            raise NotTypedError("busy or hung")
+        seconds, happens = self.stalls.pop(0) if self.stalls else (0.0, lambda: None)
+        happens()
+        if self.deaf:
+            raise NotTypedError("busy or hung")
+        return seconds
+
     def press(self, combo: str, sleep: Sleep | None = None) -> None:
         assert sleep is not None
+        if self.deaf:
+            raise NotTypedError("busy or hung")
         self.pressed.append(combo)
         self.menu = self.menu or self.opens
         self.error = self.error or self.breaks
@@ -92,6 +116,9 @@ class Guest:
         elif combo == self.switch:
             turned = [*self.codes[1:], self.codes[0]]
             self.pending.append((self.now + self.late, lambda: setattr(self, "codes", turned)))
+        if self.slow:
+            self.slow -= 1
+            raise HalfTypedError(f"busy or hung ({combo} went down)")
         sleep(0.6)
 
     def type(self, text: str) -> str:
@@ -129,10 +156,10 @@ def test_the_layout_that_is_on_is_kept_as_long_as_it_will_do() -> None:
     assert guest.pressed == []
 
 
-def test_digits_need_no_look_at_the_guest() -> None:
+def test_digits_need_no_other_layout() -> None:
     guest = Guest(RUSSIAN.code, US.code)
     assert guest.type("10 20\n") == "10 20\n"
-    assert guest.looks == 0
+    assert guest.pressed == []
 
 
 def test_after_enter_the_layout_is_looked_at_again() -> None:
@@ -358,6 +385,233 @@ def test_dos_is_left_in_latin(letters: int | None) -> None:
         assert guest.codes == [RUSSIAN.code]
         typed.close()
     assert guest.codes == [US.code]
+
+
+# Value: protects=typed text is never told as not typed, and an error keeps its own words
+# Value: fails_when=the way back to Latin fails in DOS with the error of a text refused whole
+# Value: why_new=no way back failed in the other tests; seam=none; no_claim=a real DOS
+def test_dos_that_reads_no_keys_at_the_end_is_told_after_the_text() -> None:
+    guest = in_dos()
+    typed = strokes(guest, "д", guest.sleep)
+    next(typed)
+    guest.deaf = True
+    with pytest.raises(HalfTypedError, match="the Russian layout may stay on: busy or hung"):
+        next(typed)
+
+
+# Value: protects=the user is told when Russian stays on in DOS, and only then
+# Value: fails_when=a letter refused after the change of the layout counts as nothing done at all
+# Value: why_new=in the other tests a letter went out first; seam=none; no_claim=a real DOS
+@pytest.mark.parametrize("changed", [False, True])
+def test_a_layout_that_stays_on_in_dos_is_told(*, changed: bool) -> None:
+    guest = in_dos()
+    guest.deaf = not changed
+
+    def press() -> None:
+        guest.deaf = True
+        raise NotTypedError("busy or hung")
+
+    with pytest.raises(NotTypedError, match="busy or hung") as told:
+        press_letter(guest, "alt-ф", guest.sleep, press)
+    assert guest.codes == [RUSSIAN.code if changed else US.code]
+    assert isinstance(told.value, HalfTypedError) == changed
+    assert ("the Russian layout may stay on" in str(told.value)) == changed
+
+
+@pytest.mark.parametrize("typed", [0, 2])
+def test_a_guest_that_reads_no_keys_is_told_with_what_was_typed(typed: int) -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+    typing = strokes(guest, "abc", guest.sleep)
+    for _ in range(typed):
+        next(typing)
+    guest.deaf = True
+    with pytest.raises(NotTypedError, match="busy or hung") as told:
+        next(typing)
+    assert isinstance(told.value, HalfTypedError) == bool(typed)
+    assert ("typed before it: 2 characters" in str(told.value)) == bool(typed)
+
+
+# Value: protects=letters meant for one window do not go to another that came up meanwhile
+# Value: fails_when=the window and its layout are looked at only before a long wait
+# Value: why_new=no guest stood still between two letters; seam=none; no_claim=a real Windows
+def test_the_window_is_looked_at_again_after_the_guest_has_stood_still() -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+    guest.stalls = [(0.0, lambda: None), (STALL_S, lambda: setattr(guest, "thread", 2))]
+    typing = strokes(guest, "abc", guest.sleep)
+    next(typing)
+    with pytest.raises(HalfTypedError, match=r"'b': 'a.txt' came to the front .*: 1 characters"):
+        next(typing)
+    assert guest.pressed == []
+
+
+@pytest.mark.parametrize("unread", [0, 1, 10_000])
+def test_a_layout_changed_while_the_guest_stood_still_is_changed_back(unread: int) -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+
+    def happens() -> None:
+        guest.unread = unread  # one look that fails is no reason to stop
+        guest.codes.reverse()
+
+    guest.stalls = [(0.0, lambda: None), (STALL_S, happens)]
+    if unread > 1:
+        with pytest.raises(HalfTypedError, match=r"no telling .*typed before it: 1 char"):
+            guest.type("ab")
+        assert guest.typed == "a"
+    else:
+        assert guest.type("ab") == "ab"
+        assert guest.pressed == ["alt-shift"]
+
+
+# Value: protects=digits, and text on a machine without Russian, stay in their window too
+# Value: fails_when=only letters with a layout of their own are watched
+# Value: why_new=the other stalls come between letters of a Russian machine; seam=none; no_claim=DOS
+@pytest.mark.parametrize("codepage", ["cp866", "cp437"])
+@pytest.mark.parametrize("comes", [None, "thread", "handle"])
+def test_every_character_is_watched_while_the_guest_stands_still(
+    codepage: str, comes: str | None
+) -> None:
+    guest = Guest(US.code, RUSSIAN.code, codepage=codepage)
+    guest.stalls = [
+        (0.0, lambda: None),
+        (STALL_S, lambda: vars(guest).update({comes: 2} if comes else {})),
+    ]
+    if comes:
+        with pytest.raises(HalfTypedError, match="came to the front meanwhile"):
+            guest.type("123")
+    else:
+        assert guest.type("123") == "123"
+    assert guest.pressed == []
+
+
+# Value: protects=the letter after a change of the layout does not go to a guest that reads nothing
+# Value: fails_when=the keyboard is looked at only before the change
+# Value: why_new=the guest read all combinations before; seam=none; no_claim=a real guest
+@pytest.mark.parametrize("dos", [False, True])
+def test_a_guest_that_reads_no_keys_after_the_change_gets_no_letter(*, dos: bool) -> None:
+    guest = in_dos() if dos else Guest(US.code, RUSSIAN.code)
+    guest.stalls = [(0.0, lambda: None), (0.0, lambda: setattr(guest, "deaf", True))]
+    left = "; the Russian layout may stay on" if dos else ""
+    with pytest.raises(HalfTypedError, match=rf"^'д': busy or hung{left}$"):
+        guest.type("да")
+    assert guest.typed == ""
+
+
+def test_dos_is_left_in_latin_when_the_way_back_is_interrupted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    guest = in_dos()
+    press = guest.press
+
+    def interrupted(combo: str, sleep: Sleep | None = None) -> None:
+        if combo == US.dos and US.dos not in guest.pressed:
+            guest.pressed.append(combo)
+            raise KeyboardInterrupt
+        press(combo, sleep)
+
+    monkeypatch.setattr(guest, "press", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        guest.type("да")
+    assert guest.codes == [US.code]
+
+
+def test_a_window_that_comes_with_the_next_line_is_watched_without_russian_too() -> None:
+    guest = Guest(US.code, codepage="cp437")
+    guest.error = TextModeError("a text mode")
+
+    def comes() -> None:
+        guest.error = None
+
+    nothing = (0.0, lambda: None)
+    guest.stalls = [nothing, nothing, (0.0, comes), (STALL_S, lambda: setattr(guest, "thread", 2))]
+    with pytest.raises(HalfTypedError, match="came to the front meanwhile"):
+        guest.type("a\n12")
+    assert guest.typed == "a\n1"
+
+
+# Value: protects=the first letter of a line, when Enter brought a window with another layout
+# Value: fails_when=the window is looked at before the guest has read the Enter
+# Value: why_new=the other stalls are 0.5 s or longer; seam=none; no_claim=a real guest
+def test_a_line_begins_in_the_layout_of_the_window_that_came() -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+
+    def comes() -> None:
+        guest.thread = 2
+        guest.codes.reverse()
+
+    guest.stalls = [(0.0, lambda: None), (0.0, lambda: None), (0.1, comes)]
+    assert guest.type("a\na") == "a\na"
+
+
+@pytest.mark.parametrize("change", [{"thread": 2}, {"handle": 2}])
+def test_a_window_that_comes_after_a_change_of_the_layout_gets_no_letter(
+    change: dict[str, int],
+) -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+    guest.stalls = [(0.0, lambda: None), (STALL_S, lambda: vars(guest).update(change))]
+    with pytest.raises(HalfTypedError, match=r"^'д': .* came to the front meanwhile$"):
+        guest.type("д")
+    assert guest.typed == ""
+
+
+def test_a_line_of_digits_does_not_ask_for_a_layout() -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+    guest.stalls = [(0.0, lambda: None), (0.0, guest.codes.reverse)]
+    assert guest.type("1\n") == "1\n"
+
+
+def test_no_layout_is_chosen_before_on_a_machine_without_russian() -> None:
+    guest = Guest(US.code, RUSSIAN.code, codepage="cp437")
+    assert not choose_layout(guest, "д", (), guest.sleep)
+    assert (guest.looks, guest.pressed) == (0, [])
+
+
+def test_a_half_pressed_change_of_the_layout_is_no_untouched_guest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+
+    def press(_combo: str, _sleep: Sleep | None = None) -> None:
+        raise HalfTypedError("alt went down")
+
+    monkeypatch.setattr(guest, "press", press)
+    with pytest.raises(HalfTypedError, match="alt went down"):
+        guest.type("д")
+
+
+# Value: protects=DOS is not left in Russian without a word when it reads the change late
+# Value: fails_when=a combination that went down counts as one that did not
+# Value: why_new=a deaf guest refused the combination whole before; seam=none; no_claim=a real DOS
+@pytest.mark.parametrize("slow", [1, 2])
+@pytest.mark.parametrize("combo", [False, True])
+def test_dos_that_reads_the_change_late_is_brought_back(slow: int, *, combo: bool) -> None:
+    guest = in_dos()
+    guest.slow = slow
+    with pytest.raises(HalfTypedError, match="shift_r went down") as told:
+        press_letter(guest, "alt-ф", guest.sleep, lambda: None) if combo else guest.type("да")
+    assert (guest.pressed, guest.typed) == ([RUSSIAN.dos, US.dos], "")
+    assert ("the Russian layout may stay on" in str(told.value)) == (slow > 1)
+
+
+def test_a_second_change_that_is_refused_tells_of_the_first() -> None:
+    guest = Guest(US.code, RUSSIAN.code)
+
+    def happens() -> None:
+        guest.codes.reverse()
+        guest.menu = True
+
+    guest.stalls = [(0.0, lambda: None), (STALL_S, happens)]
+    with pytest.raises(HalfTypedError, match="would close the open menu"):
+        guest.type("д")
+    assert guest.pressed == ["alt-shift"]
+
+
+def test_dos_that_reads_no_keys_does_not_hide_why_the_typing_ended() -> None:
+    guest = in_dos()
+    typed = strokes(guest, "да", guest.sleep)
+    next(typed)
+    guest.deaf = True
+    with pytest.raises(InterruptedError):
+        typed.throw(InterruptedError())
 
 
 def test_dos_is_left_in_latin_when_the_change_is_given_up() -> None:

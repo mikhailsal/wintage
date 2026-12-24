@@ -6,9 +6,6 @@
 about = "Start Internet Explorer for the first time: connect by LAN, no proxy, no mail; ends at about:blank, full screen wide"
 params = []
 
-[[step]]  # a key pressed right after a ready point can get lost
-stable = 2
-
 [[step]]
 keys = ["ctrl-esc"]
 until_text = "Выполнить"

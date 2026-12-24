@@ -16,14 +16,7 @@ from wintage.fontfiles import FontsMissingError
 from wintage.fonts import load_fonts
 from wintage.health import BIOS_TICKS, Probe, parse_registers
 from wintage.image import Region, crop
-from wintage.keys import (
-    BIOS_SHIFT_FLAGS,
-    button_events,
-    key_events,
-    move_events,
-    parse_combo,
-    seen_down,
-)
+from wintage.keys import button_events, key_events, move_events, parse_combo
 from wintage.layouts import check_text
 from wintage.playing import RecipeFailedError, play, words_on_screen
 from wintage.png import RgbImage, encode_png, parse_ppm
@@ -38,7 +31,8 @@ from wintage.textscreen import (
     decode_text_buffer,
     parse_bios_data_area,
 )
-from wintage.typist import press_letter, strokes
+from wintage.typist import HalfTypedError, NotTypedError, press_letter, strokes
+from wintage.uptake import Uptake, wait_read, wait_seen
 from wintage.waiting import WaitSpec, telling_loss, wait
 from wintage.win9x import TextModeError, read_front
 from wintage.workspace import Workspace, default_root
@@ -57,11 +51,7 @@ if TYPE_CHECKING:
 
 PRESS_HOLD_S = 0.1
 PRESS_PAUSE_S = 0.04
-# Windows 98 looks whether ctrl is still down when it gets round to esc, and on a busy host that
-# is late: right after a ready point, 7 of 8 ctrl-esc were lost when released as soon as the guest
-# had seen ctrl, 1 of 8 when 0.25 s later, 0 of 17 when 0.5 s later. A single key is not lost.
-COMBO_HOLD_S = 0.6
-COMBO_SEEN_S = 2.0  # wait no longer than this for the guest to see the keys
+COMBO_HOLD_S = 0.6  # where the guest does not tell when it has taken a combination
 TYPE_HOLD_S = 0.04
 BUTTON_HOLD_S = 0.1
 DOUBLE_PAUSE_S = 0.08  # Windows takes two clicks within 0.5 s as a double one
@@ -169,6 +159,10 @@ class Vm:
         """Return the CPU registers as QEMU prints them."""
         return self.qmp.hmp("info registers")
 
+    def monitor(self, command: str) -> str:
+        """Return the answer to a command of QEMU's monitor."""
+        return self.qmp.hmp(command)
+
     def probe(self) -> Probe:
         """Look at the run state, the BIOS timer and the CPU registers."""
         status = self.status()
@@ -201,11 +195,41 @@ class Vm:
 
     def _press(self, keys: tuple[str, ...], sleep: Sleep) -> None:
         sleep(0)
-        with self._held(keys):
-            if len(keys) > 1:
-                self._wait_seen(keys, sleep)
-            sleep(PRESS_HOLD_S if len(keys) == 1 else COMBO_HOLD_S)
+        self.wait_read(sleep)
+        if len(keys) == 1:
+            with self._held(keys):
+                sleep(PRESS_HOLD_S)
+        else:
+            self._press_together(keys, sleep)
         sleep(PRESS_PAUSE_S)
+
+    def _press_together(self, keys: tuple[str, ...], sleep: Sleep) -> None:
+        uptake = Uptake(self, keys, sleep)  # may take seconds
+        sleep(0)
+        with contextlib.ExitStack() as down:
+            parts = [keys[at : at + 1] for at in range(len(keys))] if uptake.tells else [keys]
+            for at, part in enumerate(parts):
+                if at:
+                    self._see_read(keys[:at], sleep)
+                    uptake.aim()
+                down.enter_context(self._held(part))
+                uptake.wait()
+            self._see_read(keys, sleep)
+            if uptake.tells:
+                uptake.settle()
+            else:
+                wait_seen(self, keys, sleep)
+                sleep(COMBO_HOLD_S)
+
+    def _see_read(self, keys: tuple[str, ...], sleep: Sleep) -> None:
+        try:
+            self.wait_read(sleep)
+        except NotTypedError as error:
+            raise HalfTypedError(f"{error} ({'-'.join(keys)} went down)") from error
+
+    def wait_read(self, sleep: Sleep) -> float:
+        """Wait until the guest has read all keys; return the seconds, or raise NotTypedError."""
+        return wait_read(self, sleep)
 
     def type_text(self, text: str, sleep: Sleep | None = None) -> None:
         """Type Latin and Russian text, one character at a time.
@@ -221,7 +245,7 @@ class Vm:
                 sleep(0)
                 with self._held(keys):
                     sleep(TYPE_HOLD_S)
-                # The keyboard's buffer holds 16 bytes: a shifted character gets twice the time.
+                # Programs have a buffer too, DOS one of 16 keys: do not hurry.
                 sleep(TYPE_HOLD_S * (2 * len(keys) - 1))
 
     def move_mouse(self, dx: int, dy: int) -> None:
@@ -283,14 +307,6 @@ class Vm:
             self.qmp.close()
             self.qmp.connect()
             self.qmp.execute("input-send-event", up)
-
-    def _wait_seen(self, keys: tuple[str, ...], sleep: Sleep) -> None:
-        """Wait until the guest knows that shift, ctrl and alt are down, if it ever tells."""
-        deadline = time.monotonic() + COMBO_SEEN_S
-        while time.monotonic() < deadline:
-            if seen_down(keys, self.read_memory(BIOS_SHIFT_FLAGS, 1)[0]):
-                return
-            sleep(0.02)
 
     def wait_for_text(
         self, pattern: str, timeout: float = 60.0, interval: float = 0.5
