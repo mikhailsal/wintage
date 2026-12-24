@@ -112,6 +112,11 @@ def site(tmp_path: Path) -> Iterator[str]:
         (tmp_path / f"{name}.html").write_text(f"<title>{title}</title>{name}", encoding="ascii")
     broken = "<html><head><title>Broken</title></head>\n<body><script>\nnothere.foo();\n</script>"
     (tmp_path / "broken.html").write_text(broken, encoding="ascii")
+    rows = "".join(f"<p>Строка {at} <a href=/two.html>дальше {at}</a>" for at in range(99))
+    kind = "<meta http-equiv=Content-Type content='text/html; charset=windows-1251'>"
+    scroll = "<script>setTimeout('scrollTo(0,1500)',1500)</script>"
+    long = f"{kind}<title>Long</title>{rows}{scroll}"
+    (tmp_path / "long.html").write_text(long, encoding="cp1251")
     page = "<title>Ink</title><body bgcolor=#{:02x}{:02x}{:02x}>".format(*INK)
     (tmp_path / "ink.html").write_text(page, encoding="ascii")
     handler = functools.partial(_Quiet, directory=str(tmp_path))
@@ -149,6 +154,21 @@ def test_a_proxy_gives_a_site_its_name_and_tells_script_errors(
     assert (error.page, error.file, error.line) == (*["http://old.test/broken.html"] * 2, 3)
     assert "nothere" in error.message
     assert [each.status for each in wintage_proxy.requests("/broken.html")] == [200]
+
+
+def test_a_link_on_a_scrolled_page_is_found_by_its_text_and_clicked(
+    browser: Vm, wintage_proxy: WebProxy, site: str
+) -> None:
+    wintage_proxy.hosts["old.test"] = site.replace("http://10.0.2.2", "127.0.0.1")
+    browser.play("ie-proxy", port=str(wintage_proxy.port))
+    browser.play("ie-open", url="http://old.test/long.html", title="Long")
+    link = wintage_proxy.page.wait_for("дальше 4[0-9]")[0]
+    line = next(each for each in wintage_proxy.page.pieces() if each.text == link.text)
+    assert link.region.x > line.region.x, "the place is that of the whole line"
+    browser.click(at=link.region.center)
+    browser.wait(WaitSpec(window="^Second page", timeout=30))
+    wintage_proxy.page.wait_for("^two$")
+    assert [piece.text for piece in wintage_proxy.page.pieces()] == ["two"]
 
 
 def test_internet_explorer_opens_pages(browser: Vm, site: str) -> None:

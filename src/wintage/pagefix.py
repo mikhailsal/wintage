@@ -61,14 +61,15 @@ def plain_links(text: bytes) -> tuple[bytes, list[str]]:
     return _HTTPS.sub(plain, text), hosts
 
 
-def with_reporter(page: bytes, host: str) -> bytes:
-    """Put the reporting script before every other one.
+def with_reporter(page: bytes, host: str, more: str = "") -> bytes:
+    """Put the reporting script before every other one, and ``more`` after it.
 
     It is all on one line, so the lines of the page keep the numbers that errors are told with.
     """
     script = _SCRIPT.format(host=host, longest=LONGEST_WORDS).replace("\n", "")
     start = _START.match(page)
     at = start.end() if start else 0
+    script += more
     return page[:at] + script.encode("ascii") + page[at:]
 
 
@@ -80,14 +81,14 @@ def read_report(url: str) -> ScriptError | None:
     words = dict(pair.partition("=")[::2] for pair in parts.query.split("&"))
     line = words.get("l", "")
     return ScriptError(
-        page=_unescape(words.get("p", "")),
-        file=_unescape(words.get("u", "")),
+        page=unescape(words.get("p", "")),
+        file=unescape(words.get("u", "")),
         line=int(line) if line.isdecimal() else 0,
-        message=_unescape(words.get("m", "")),
+        message=unescape(words.get("m", "")),
     )
 
 
-def _unescape(text: str) -> str:
+def unescape(text: str) -> str:
     """Undo JavaScript's ``escape``: %uXXXX, and %XX for the letters of Latin-1."""
     whole = _UNICODE.sub(lambda found: chr(int(found[1], 16)), _CUT.sub("", text))
     whole = re.sub(
