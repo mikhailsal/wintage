@@ -11,10 +11,11 @@ do not know a word's place (Netscape, Internet Explorer 4) say nothing.
 
 from __future__ import annotations
 
+import json
 import re
 import threading
 import time
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from urllib.parse import parse_qs, urlsplit
 
 from wintage.image import Region
@@ -24,6 +25,7 @@ from wintage.pagefix import unescape
 SCRIPT_PATH = "/page.js"
 TOLD_PATH = "/page"
 ASK = "/page?"  # with no host: what `wintage page` asks
+WHOLE = ASK + "whole=1"  # all that is known, for a program
 MOST_PARTS = 400  # about half a megabyte
 _FIELDS = (6, 7)  # of a line that tells one piece: its kind, its place, its text and its words
 _HEAD_FIELDS = 6
@@ -243,10 +245,14 @@ class PageText:
         self._pages = [page, *kept]
         return True
 
+    def pages(self) -> list[Page]:
+        """Return the page in front and its frames."""
+        with self._news:
+            return list(self._pages)
+
     def pieces(self) -> list[Piece]:
         """Return all that is to be seen, from top to bottom."""
-        with self._news:
-            every = [piece for page in self._pages for piece in page.pieces]
+        every = [piece for page in self.pages() for piece in page.pieces]
         return sorted(every, key=lambda piece: (piece.region.y, piece.region.x))
 
     def find(self, pattern: str) -> list[Piece]:
@@ -273,6 +279,8 @@ class PageText:
 def answer_question(page: PageText, url: str) -> tuple[int, str]:
     """Answer `wintage page`: a status and lines, or what went wrong."""
     words = parse_qs(urlsplit(url).query, keep_blank_values=True)
+    if "whole" in words:
+        return 200, json.dumps([asdict(each) for each in page.pages()])
     try:
         if "find" not in words:
             return 200, "\n".join(map(str, page.pieces()))
@@ -282,6 +290,32 @@ def answer_question(page: PageText, url: str) -> tuple[int, str]:
     except (KeyError, ValueError, re.error) as error:
         return 400, str(error)
     return 200, "\n".join("{},{}\t{}".format(*each.region.center, each.text) for each in found)
+
+
+def read_pages(told: str) -> list[Page]:
+    """Read what a proxy answers to ``WHOLE``; ValueError if it is something else."""
+    try:
+        return [
+            Page(
+                each["url"],
+                each["title"],
+                each["is_top"],
+                each["mark"],
+                (each["corner"][0], each["corner"][1]),
+                tuple(
+                    Piece(
+                        piece["kind"],
+                        Region(**piece["region"]),
+                        piece["text"],
+                        tuple((at, x) for at, x in piece["words"]),
+                    )
+                    for piece in each["pieces"]
+                ),
+            )
+            for each in json.loads(told)
+        ]
+    except (KeyError, IndexError, TypeError) as error:
+        raise ValueError(f"not the pages of a proxy: {error!r}") from error
 
 
 def _part(piece: Piece, start: int, end: int) -> Piece:

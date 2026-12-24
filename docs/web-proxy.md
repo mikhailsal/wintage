@@ -40,9 +40,36 @@ takes for a failure.
 
 ## The text of a page
 
-Web pages are drawn with TrueType fonts, which `wintage text` and `find` cannot read. But Internet Explorer
-itself knows its words and their places, and a second script in each page tells them to the proxy. Ask the
-running proxy from another terminal:
+Web pages are drawn with TrueType fonts, which cannot be read off the screen. But Internet Explorer
+itself knows its words and their places, and a second script in each page tells them to the proxy.
+
+### As a part of the screen
+
+The recipe `ie-proxy` also writes down for the run which proxy its browser goes through (`page_port` in a recipe
+of your own, docs/recipes.md). From then on the lines of the page stand among those of the screen, for every
+command, for recipes, tests and MCP:
+
+```sh
+uv run wintage play win98se@try1 ie-proxy port=8118
+uv run wintage play win98se@try1 ie-open url=http://site.ru/ title=Home
+uv run wintage click win98se@try1 "^Log in$" --text "Your name"    # a link; then a text of the next page
+uv run wintage click win98se@try1 "\[____\]"                       # the only empty field
+```
+
+- A field shows what is in it, an empty one `[____]`; a checkbox is `[x]` or `[ ]`, a radio button `(*)` or `( )`,
+  a password stars, a picture its `alt` or, if it is a link, the name of its file.
+- A line counts only where the window on top has the title of the page: a message, a menu or an open list
+  hides what is under it, and a page of the browser's own ("cannot be displayed") hides the page before.
+- A page tells of a change up to 1-3 s after it. A click asks twice, 0.7 s apart, that the place is still the same. But a wait
+  for a text that the page before had too is done at once: take one that only the new page has. Two pages with the
+  same title cannot be told apart in that time.
+- The letters are the real ones: a Latin "C" does not match a Cyrillic one, as it does in text read off the screen.
+- With the proxy stopped, the screen is read as before, without the page. A ready point keeps the port.
+- `wintage draft` does not know these texts yet: it suggests only what it can read off the pictures.
+
+### From the proxy itself
+
+Ask the running proxy from another terminal; it does not matter then what lies over the browser:
 
 ```sh
 uv run wintage page                        # all that is to be seen: x,y,w,h <tab> kind <tab> text
@@ -56,15 +83,14 @@ uv run wintage click win98se@try1 --at 151,186
 - Only what is to be seen is told: scroll, and the answer changes. After a change of the page it takes about
   1-3 s to come, so do not take the first answer after a click for the new page: give `wintage page` a text that
   only the new one has. It waits `--timeout` seconds (30) and then exits with 3.
-- The proxy knows one browser window: the page that began to load last, with its frames. Another window over
-  it is not seen, and two guests at one proxy take turns: start a proxy for each (`--port`).
+- The proxy knows one browser window: the page that began to load last, with its frames. Two guests at one proxy take turns: start a proxy for each (`--port`).
 - A page looks at itself twice a second for new text, and at least every 5 s for text that has only moved. While it scrolls
   it tells nothing.
 - Out of sight, the script skips 20 words at a time: a few words put on the screen by `position` in the middle of a long
   text that is out of sight may be missing. Text cut off by the edge of a frame or hidden under another element is
   told as if it could be seen. A line is told up to 1000 letters.
 - A page that has no script of the proxy's in it (compressed, UTF-16, plain text, a picture, a page of the browser's
-  own) tells nothing: the text of the page before stays. Internet Explorer 5 and 5.5 only: older ones and
+  own) tells nothing: `wintage page` goes on with the text of the page before. Internet Explorer 5 and 5.5 only: older ones and
   Netscape do not know the place of a word.
 
 ## In a test
@@ -77,7 +103,8 @@ def test_home_page(wintage_run, wintage_proxy):
     vm.play("ie-open", url="http://site.ru/", title="Home")
     assert wintage_proxy.wait_for_request("/last-picture.gif").status == 200
     assert not wintage_proxy.errors
-    vm.click(at=wintage_proxy.page.wait_for("Log in")[0].region.center)
+    vm.wait_for_text("Log in")
+    vm.click("Log in")
 ```
 
 `ie-open` ends when the title shows; the pictures, the scripts and their errors come after that. So

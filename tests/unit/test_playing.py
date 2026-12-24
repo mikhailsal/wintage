@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 
@@ -57,6 +58,21 @@ def test_a_failure_ends_the_recipe(done: list[str]) -> None:
     assert len(done) == 1
     assert not played.ok
     assert played.end == "RECIPE FAILED: r, step 1 of 3 (type 'bad'): TIMEOUT: x"
+
+
+@pytest.mark.parametrize(("typed", "told"), [("hi", "8118"), ("bad", None)])
+def test_a_machine_remembers_the_proxy_its_browser_was_given(
+    done: list[str], tmp_path: Path, typed: str, told: str | None
+) -> None:
+    machine = cast("Vm", SimpleNamespace(paths=MachinePaths(tmp_path)))
+    recipe = replace(RECIPE, params=("x", "port"), page_port="{port}")
+    for port in ("x", "0", "65536", "-1", ""):
+        with pytest.raises(ParameterError, match="no such port"):
+            play(machine, recipe, {"x": typed, "port": port})
+    assert done == []
+    play(machine, recipe, {"x": typed, "port": "8118"})
+    file = tmp_path / "proxy.json"
+    assert (file.read_text(encoding="ascii") if file.exists() else None) == told
 
 
 def test_wrong_parameters_touch_nothing(done: list[str]) -> None:

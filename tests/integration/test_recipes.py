@@ -89,6 +89,12 @@ def test_steps_done_by_hand_become_a_recipe_that_plays(
     assert not list((tmp_path / "var" / "bios-only" / "runs").iterdir())  # the journal too
 
 
+FORM = """<title>Form</title><input name=who><p><input type=checkbox name=sure>
+<p><input type=button value=Send onclick="out.innerText=who.value+' '+sure.checked">
+<input type=button value=Warn onclick="alert('Look out')">
+<p id=out>nothing yet<p style="position:absolute;left:370;top:150">under it"""
+
+
 class _Quiet(http.server.SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == "/slow.html":
@@ -117,6 +123,7 @@ def site(tmp_path: Path) -> Iterator[str]:
     scroll = "<script>setTimeout('scrollTo(0,1500)',1500)</script>"
     long = f"{kind}<title>Long</title>{rows}{scroll}"
     (tmp_path / "long.html").write_text(long, encoding="cp1251")
+    (tmp_path / "form.html").write_text(FORM, encoding="ascii")
     page = "<title>Ink</title><body bgcolor=#{:02x}{:02x}{:02x}>".format(*INK)
     (tmp_path / "ink.html").write_text(page, encoding="ascii")
     handler = functools.partial(_Quiet, directory=str(tmp_path))
@@ -166,9 +173,27 @@ def test_a_link_on_a_scrolled_page_is_found_by_its_text_and_clicked(
     line = next(each for each in wintage_proxy.page.pieces() if each.text == link.text)
     assert link.region.x > line.region.x, "the place is that of the whole line"
     browser.click(at=link.region.center)
-    browser.wait(WaitSpec(window="^Second page", timeout=30))
-    wintage_proxy.page.wait_for("^two$")
+    browser.wait(WaitSpec(window="^Second page", text="(?m)^two$", timeout=30))
     assert [piece.text for piece in wintage_proxy.page.pieces()] == ["two"]
+
+
+def test_a_form_on_a_web_page_is_filled_in_by_what_the_screen_says(
+    browser: Vm, wintage_proxy: WebProxy, site: str
+) -> None:
+    wintage_proxy.hosts["old.test"] = site.replace("http://10.0.2.2", "127.0.0.1")
+    browser.play("ie-proxy", port=str(wintage_proxy.port))
+    browser.play("ie-open", url="http://old.test/form.html", title="Form")
+    browser.wait_for_text("(?m)^nothing yet$", timeout=30)
+    browser.click(r"\[____\]")
+    browser.type_text("bob")
+    browser.click(r"^\[ \]$")
+    browser.click("^Send$")
+    browser.wait_for_text("(?m)^bob true$", timeout=30)
+    browser.click("^Warn$")
+    browser.wait(WaitSpec(text="Look out", stable=1, timeout=30))
+    assert not browser.read_screen().contains("under"), "the message lies over it"
+    browser.press("esc")
+    browser.wait_for_text("(?m)^under it$", timeout=30)
 
 
 def test_internet_explorer_opens_pages(browser: Vm, site: str) -> None:

@@ -45,6 +45,7 @@ class Layer:
     region: Region
     inside: Region | None  # where its lists and texts are: not its title, menu bar or frame
     active: bool  # the active window, or what its program has opened over it: a menu, a list
+    title: str = ""
 
 
 @dataclass(frozen=True)
@@ -59,13 +60,19 @@ class Front:
     thread: int = 0  # which one listens to the keyboard: its queue
     handle: int = 0  # of the active window
 
+    def layer_at(self, x: int, y: int) -> Layer | None:
+        """Return the topmost window at a place."""
+        spot = Region(x, y, 1, 1)
+        return next((layer for layer in self.layers if layer.region.contains(spot)), None)
+
     def holds(self, x: int, y: int, *, inside: bool = False) -> bool:
         """Tell whether the active window shows at a place; ``inside``: not its title or frame."""
-        spot = Region(x, y, 1, 1)
-        layer = next((layer for layer in self.layers if layer.region.contains(spot)), None)
+        layer = self.layer_at(x, y)
         if layer is None or not layer.active:
             return False
-        return not inside or (layer.inside is not None and layer.inside.contains(spot))
+        return not inside or (
+            layer.inside is not None and layer.inside.contains(Region(x, y, 1, 1))
+        )
 
     def part_of(self, screen: ScreenText, *, inside: bool = False) -> ScreenText:
         """Return only the text of the active window; ``inside``: not that of its title or frame."""

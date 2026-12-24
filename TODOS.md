@@ -348,16 +348,16 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 ## Web
 
-### The text of a page in MCP and in recipes
+### The text of a page in a draft
 
-**What:** Let `act` and `look` (MCP), `click` and a recipe's step find and wait for a text of the web page, as `wintage page` does.
+**What:** Let `wintage draft` suggest the texts of a web page to wait for.
 
-**Why:** An agent now needs two commands for one click on a link (`page`, then `click --at`), and a recipe cannot click on a page's text at all.
+**Why:** A click on a link is written down by its text, but the draft then says "No new text came" unless the title changed: the owner has to add the text by hand.
 
-**Context:** The text is in the process of `wintage proxy` or of a test's `WebProxy`, which other processes ask by `GET /page?find=...&timeout=...` at its port. A run would have to know its proxy: the recipe `ie-proxy` could write the port into the run's folder. Known gaps to look at then: another window over the browser is not noticed, and a page without the proxy's script leaves the text of the one before.
+**Context:** The journal keeps pictures (`_look` in `src/wintage/journal.py`) and the draft reads them later, when the page is gone. The lines of the page (`src/wintage/pagelink.py`) could be kept beside each picture; `Shown` has a place for a text.
 
-**Effort:** M
-**Priority:** P2
+**Effort:** S
+**Priority:** P3
 **Depends on:** None
 
 ## Backends
@@ -393,6 +393,10 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### The text of a page in MCP and in recipes
+
+**Completed:** 2026-12-24. The lines of the page stand among those of the screen (`pagelink.py`), so `act`, `look`, `click`, `wait` and recipes take them with no new option. The recipe `ie-proxy` tells the run its proxy (`page_port`); a window over the browser hides what is under it.
 
 ### Text of web pages
 

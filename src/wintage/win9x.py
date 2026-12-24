@@ -18,7 +18,6 @@ same signs each time they are used.
 
 from __future__ import annotations
 
-import codecs
 import contextlib
 import json
 import re
@@ -68,18 +67,6 @@ QUEUE_FOCUS = 0x1C  # there: the window with the focus, then the active one
 QUEUE_TAKEN = 0x3C  # there: when the last event that it took had come, in ms
 QUEUE_LAYOUT = 0x58  # in the segment: the keyboard layout of the thread
 ATOM_NAMED = 0xC000  # smaller atoms are numbers
-ANSI = {
-    "cp737": "cp1253",
-    "cp775": "cp1257",
-    "cp852": "cp1250",
-    "cp855": "cp1251",
-    "cp857": "cp1254",
-    "cp862": "cp1255",
-    "cp864": "cp1256",
-    "cp866": "cp1251",
-    "cp869": "cp1253",
-}
-"""The code page of the windows by that of DOS in the same Windows; cp1252 for the others."""
 NUMBERED = {0x8000: MENU, 0x8001: "desktop", 0x8002: "dialog"}
 
 _CONTROL = re.compile(r"\bCR([03])=([0-9a-fA-F]+)")
@@ -315,7 +302,7 @@ class _Lists:
 
 def _look(guest: Guest, places: Places, size: Size) -> Front:
     """Read the front, again if Windows has changed its lists meanwhile."""
-    codepage = ANSI.get(codecs.lookup(guest.machine.codepage).name, "cp1252")
+    codepage = guest.machine.windows_codepage
     for _ in range(ATTEMPTS - 1):
         with contextlib.suppress(WindowsUnreadError):
             return _front(_Lists(guest, places, codepage), size)
@@ -341,7 +328,7 @@ def _front(lists: _Lists, size: Size) -> Front:
             inside = _on_screen(record.client, size)
             if lists.kind(record) == TASKBAR:
                 inside = None  # the letters of the keyboard's language look highlighted there
-            layers.append(Layer(region, inside, mine))
+            layers.append(Layer(region, inside, mine, lists.title(record)))
         above = above and offset != active
     listens = lists.record(focus or active) if focus or active else None
     in_dos = listens is None or lists.kind(listens) == DOS_BOX

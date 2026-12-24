@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import tomllib
+from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
 import pytest
 
 from wintage.acting import Step, give_input, perform
-from wintage.clicking import Click, aim
+from wintage.clicking import PAGE_LAG_S, Click, aim
 from wintage.draft import Words, write_draft
 from wintage.fontfiles import FontsMissingError
 from wintage.front import Front, Layer
@@ -213,6 +214,40 @@ def test_a_text_that_left_while_the_pointer_was_on_its_way_is_not_clicked(
     assert vm.did == did
     assert message in outcome.message
     assert outcome.message.startswith("NOT CLICKED") == bool(message)
+
+
+def on_page(text: str, y: int) -> ScreenText:
+    return ScreenText((replace(line(text, 10, y), on_page=True),))
+
+
+@pytest.mark.parametrize(
+    ("screens", "did"),
+    [
+        ((on_page("OK", 0),) * 3, ["to 16,12", "left False"]),
+        # scrolled before the first look, and told only after it
+        ((on_page("OK", 0), *[on_page("OK", 20)] * 2), ["to 16,12", "to 16,32", "left False"]),
+    ],
+)
+def test_a_text_of_a_page_is_clicked_once_it_was_told_twice(
+    screens: tuple[AnyScreen, ...], did: list[str]
+) -> None:
+    """The picture of the place says nothing: the page tells later than it draws."""
+
+    class Page(FakeVm):
+        reads = -1
+
+        def frame(self) -> RgbImage:
+            return BEFORE
+
+        def read_screen(self, _frame: RgbImage) -> AnyScreen:
+            self.reads += 1
+            return screens[self.reads]
+
+    vm, slept = Page(), list[float]()
+    step = Step(click=Click("OK"), wait=WaitSpec(change=True))
+    assert perform(cast("Vm", vm), step, slept.append).ok
+    assert vm.did == did
+    assert PAGE_LAG_S in slept
 
 
 def test_a_text_that_left_while_the_screen_was_read_is_not_clicked() -> None:

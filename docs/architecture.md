@@ -151,7 +151,7 @@
 - **The guest's own fonts, not OCR, for graphics modes.** General OCR guesses, and is weak at
   letters 7 pixels high. Exact comparison never takes one letter for another and needs no
   library. The price: it reads bitmap fonts only, so web pages in TrueType need another way
-  (`TODOS.md`: "Read TrueType text"). The fonts are Microsoft's: they stay in `var/`, and the tests
+  (the browser tells their text, see below). The fonts are Microsoft's: they stay in `var/`, and the tests
   draw letters of their own (`tests/unit/letters.py`).
 - **Standard library only in the core.** No Pillow, no VNC library, no MCP package: the core is small and runs
   wherever Python 3.11 runs. Dev tools are pinned in `pyproject.toml`, `uv.lock`.
@@ -170,6 +170,9 @@
   depend on the face, the size and the rasterizer. A script that the proxy adds (`pagetext.py`) asks the
   browser for its words and their places, in portions of 60 ms, and sends them as addresses of
   pictures, the one way out that every page has.
+- **The page is a part of the screen's text, not a second kind of text.** `Vm.read_screen` puts its lines among those
+  that were read (`pagelink.py`), so a click, a wait, a recipe and MCP need no word of their own for a page. The proxy
+  is not told when a page is covered or gone; the list of windows says what is on top, and its title which page it is.
 
 ## Planned pieces (details in TODOS.md)
 

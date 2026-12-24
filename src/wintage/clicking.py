@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 BUTTONS = ("left", "right")
 DRAWN_S = 0.15  # the pointer is drawn at its new place, and what it points at has lit up
+PAGE_LAG_S = 0.7  # a web page tells what has changed in it so much later, or sooner
 AIMS = 5  # looks at a text that lights up under the pointer, or moves away
 SHOWN = 8  # places to name when a text is there several times
 _PLACE = re.compile(r"\s*(\d{1,5})\s*,\s*(\d{1,5})\s*\Z")
@@ -82,17 +83,24 @@ def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> Rgb
 
     The way takes a second or more. So a text is looked for again if the picture of its line has
     changed: another one may have come to its place. So is one chosen for its window, if another
-    window has become active.
+    window has become active. A text of a web page must be found in the same place twice: the page
+    may have been scrolled just before the first look, and not have told it yet.
     """
     target = _target(vm, click, frame)
     pointer: Place | None = None
+    told: Place | None = None  # by a web page, on the look before
     for _ in range(AIMS):
         if target.place != pointer:
             vm.move_to(target.place, sleep)
             sleep(DRAWN_S)
             pointer = target.place
+        settled = not target.on_page or told == target.place
+        if not settled:
+            told = target.place
+            sleep(PAGE_LAG_S)
         now = vm.frame()  # reading takes a second too: the last thing before the click is a look
-        if target.line is None or (_same(frame, now, target.line) and _in_front(vm, now, target)):
+        same = target.line is None or _same(frame, now, target.line)
+        if settled and same and _in_front(vm, now, target):
             return now
         frame = now
         target = _target(vm, click, frame)
@@ -120,6 +128,7 @@ class _Target:
     place: Place
     line: Region | None = None  # the line of the text without the row the pointer is on
     chosen: bool = False  # of several places, because it is in the active window
+    on_page: bool = False  # it is a web page that has told the text
 
 
 def _target(vm: Vm, click: Click, frame: RgbImage) -> _Target:
@@ -140,7 +149,8 @@ def _target(vm: Vm, click: Click, frame: RgbImage) -> _Target:
         raise NotClickedError(str(error)) from error
     match, chosen = _meant(vm, frame, matches, pattern)
     region = match.line.region
-    return _Target(_spot(match), replace(region, height=max(1, region.height - 1)), chosen)
+    line = replace(region, height=max(1, region.height - 1))
+    return _Target(_spot(match), line, chosen, match.line.on_page)
 
 
 def _meant(vm: Vm, frame: RgbImage, matches: list[Match], pattern: str) -> tuple[Match, bool]:

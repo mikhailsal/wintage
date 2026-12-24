@@ -115,18 +115,19 @@ def test_only_the_owner_can_read_a_guest(machine: Machine, base: MachinePaths) -
     assert ready_point(base, "p").folder.stat().st_mode & 0o777 == 0o700
 
 
-def test_the_place_of_the_pointer_goes_from_run_to_point_to_run(
-    machine: Machine, base: MachinePaths
+@pytest.mark.parametrize("name", ["pointer.json", "proxy.json"])
+def test_what_is_known_of_the_memory_goes_from_run_to_point_to_run(
+    machine: Machine, base: MachinePaths, name: str
 ) -> None:
     clicked = run(machine, base, "clicked")
-    (clicked.paths.folder / "pointer.json").write_text("[[4096, 0]]", encoding="ascii")
+    (clicked.paths.folder / name).write_text("[[4096, 0]]", encoding="ascii")
     save(clicked, base, "p")
     later = start_run(machine, base, "later", RunOptions(ready="p"))
-    assert (later.folder / "pointer.json").read_text(encoding="ascii") == "[[4096, 0]]"
+    assert (later.folder / name).read_text(encoding="ascii") == "[[4096, 0]]"
     booted = run(machine, base, "booted")  # another memory: nothing is known of it
-    assert not (booted.paths.folder / "pointer.json").exists()
+    assert not (booted.paths.folder / name).exists()
     save(booted, base, "p", replace=True)
-    assert not (ready_point(base, "p").folder / "pointer.json").exists()
+    assert not (ready_point(base, "p").folder / name).exists()
 
 
 def test_the_base_machine_cannot_be_frozen(machine: Machine, base: MachinePaths) -> None:

@@ -161,6 +161,7 @@ def test_a_text_with_braces_can_be_written_down(text: str) -> None:
         (HEAD + "[[step]]\nuntil_text = '{ulr}'", "{ulr} is not in params"),
         (HEAD + "params = ['a']\n[[step]]\nstable = 1", "'a' is used nowhere"),
         (HEAD + "params = ['a', 'a']\n[[step]]\nuntil_text = '{a}'", "twice"),
+        (HEAD + "page_port = '{port}'\n[[step]]\nstable = 1", "{port} is not in params"),
         (HEAD + "params = ['A']\n[[step]]\nstable = 1", "bad parameter name"),
     ],
 )
