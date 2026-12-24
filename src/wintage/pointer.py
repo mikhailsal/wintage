@@ -95,10 +95,7 @@ class Pointer:
         """Bring the pointer to a place of the screen, exactly, or raise NotClickedError."""
         frame = self.guest.frame()
         size = frame.width, frame.height
-        if not _inside(place, size):
-            raise NotClickedError(
-                f"{place[0]},{place[1]} is outside the {size[0]}x{size[1]} screen"
-            )
+        check_inside(place, size)
         known = self._load()
         if known and self._steer(known, place, size):
             return
@@ -218,6 +215,12 @@ class Pointer:
         known = [(spot.address, FORMATS.index(spot.form)) for spot in spots]
         with contextlib.suppress(OSError):  # it only makes the next click quicker
             (self.guest.paths.folder / KNOWN).write_text(json.dumps(known), encoding="utf-8")
+
+
+def check_inside(place: Place, size: Place) -> None:
+    """Refuse a place that the screen does not have."""
+    if not _inside(place, size):
+        raise NotClickedError(f"{place[0]},{place[1]} is outside the {size[0]}x{size[1]} screen")
 
 
 def _inside(place: Place, size: Place) -> bool:

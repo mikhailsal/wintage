@@ -28,7 +28,6 @@ from wintage.image import Region
 from wintage.machine import Disk, load_machine
 from wintage.png import RgbImage
 from wintage.qemu import LaunchError, MachinePaths, machine_paths
-from wintage.targets import UsageError
 from wintage.textscreen import TextScreen, VideoState
 from wintage.throwaway import run_paths
 from wintage.vm import Vm, _reader_for
@@ -228,12 +227,12 @@ def test_fonts_are_kept_between_connections_until_they_change(paths: MachinePath
         places()
 
 
-def test_a_text_mode_needs_no_fonts_and_has_no_places(tmp_path: Path) -> None:
+def test_a_text_mode_needs_no_fonts(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     vm = DesktopVm(machine_paths(tmp_path, "m"))
     vm.dos = TextScreen(VideoState(3, 80, 25, 0, 0, 0), ("C:\\>",), ())
     assert vm.wait(WaitSpec(text="C:", timeout=5)).screen is vm.dos
-    with pytest.raises(UsageError, match="text mode"):
-        print_places(vm, "C:")
+    assert print_places(vm, "C:") == 0
+    assert capsys.readouterr().out == "9,8\tC:\\>\n"
 
 
 def test_an_old_text_screen_under_a_graphics_mode_is_not_read(paths: MachinePaths) -> None:

@@ -24,11 +24,10 @@ from wintage.keys import (
     parse_combo,
 )
 from wintage.layouts import check_text
-from wintage.mouse import BUTTON_HOLD_S, COMBO_HOLD_S, drag, holding, roll
+from wintage.mouse import BUTTON_HOLD_S, COMBO_HOLD_S, drag, holding, move_to, pointer_place, roll
 from wintage.pagelink import PageView, look_at_page
 from wintage.playing import RecipeFailedError, play, words_on_screen
 from wintage.png import RgbImage, encode_png, parse_ppm
-from wintage.pointer import Pointer
 from wintage.qmp import QmpClient, QmpClosedError, QmpError
 from wintage.reading import Reader
 from wintage.recipe import find_recipe
@@ -278,11 +277,11 @@ class Vm:
 
     def move_to(self, place: tuple[int, int], sleep: Sleep | None = None) -> None:
         """Bring the mouse pointer to a place of the screen, x and y in pixels."""
-        Pointer(self, sleep or time.sleep).move_to(place)
+        move_to(self, place, sleep or time.sleep)
 
     def pointer_place(self) -> tuple[int, int] | None:
-        """Return where the mouse pointer is; None before the first ``move_to`` of a machine."""
-        return Pointer(self, time.sleep).place()
+        """Return where the mouse pointer is; None if that is not known, as in a text mode."""
+        return pointer_place(self)
 
     def press_button(
         self, button: str = "left", *, double: bool = False, sleep: Sleep | None = None

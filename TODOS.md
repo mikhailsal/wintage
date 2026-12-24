@@ -70,16 +70,40 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
-### The mouse in DOS
+### Drags and other pointers in a text mode
 
-**What:** A mouse in DOS programs.
+**What:** Drag with the mouse in DOS programs, and find the pointer of programs that draw their own.
 
-**Why:** Clicks, drags and the wheel work in Windows 98. DOS programs with a mouse are still out of reach.
+**Why:** `click` works in a text mode, a drag is refused there. A program that draws an arrow out of changed letters, or shows the pointer in fixed colours, is told as one without a mouse.
 
-**Context:** A DOS mouse driver counts in its own units (640x200 in text modes), so `Pointer` finds no pixel place in the memory and says so.
+**Context:** `CellPointer` in `src/wintage/cells.py` believes the two cells whose colours changed in the same bits. With a button down a program marks cells the same way (EDIT marks text), so another way is needed to tell the pointer from the marks: counting the units (exact in EDIT, 8 a column and 16 a row, no acceleration in moves of up to 8 units) with a look at the end only. The highlighted line in a text mode may also be split by the cell of the pointer.
 
 **Effort:** M
-**Priority:** P3
+**Priority:** P4
+**Depends on:** None
+
+### The number of lines in a DOS window with 43 or 50 of them
+
+**What:** Tell the right number of lines of a text mode under Windows 98.
+
+**Why:** After `mode con lines=50` in a full-screen DOS window `text` shows the first 25 lines nearly always, and all 50 now and then. A click may land one line off or be refused, because the number changed between two looks.
+
+**Context:** Measured on 2026-12-24: 286 reads of the BIOS data area at 0x400 said 25 lines and 14 said 50. Windows gives each virtual machine its own copy of that page and exchanges them as it switches, so the read sees the copy of whichever machine runs just then. The columns may be told wrongly the same way. Ways out: the character height in the CRT controller (register 9, needs a write to port 0x3D4 while the machine is stopped), or the copy of the DOS machine found in the memory of Windows. In plain DOS the number is right.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
+### `alt-ф` opens no menu in EDIT
+
+**What:** Find out why `key alt-ф` does nothing in the Russian EDIT.COM in a full-screen DOS window.
+
+**Why:** Found on 2026-12-24 while the mouse was tried there. `key alt`, then arrows and Enter work, and so does the mouse.
+
+**Context:** Not looked into: the program may want the letter after `alt` has been released, or the layout may be back to Latin too early.
+
+**Effort:** S
+**Priority:** P4
 **Depends on:** None
 
 ### Put the pointer in its place by writing to memory
@@ -267,6 +291,10 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### The mouse in DOS
+
+**Completed:** 2026-12-24. `click` and `find` work in a text mode (`src/wintage/cells.py`): from the corner of the screen to the cell, with a look at the colours of the cells after each leg. Tried in EDIT.COM on the full screen of Windows 98: 39 menus opened of 39.
 
 ### One helper process for all fonts of a screen
 

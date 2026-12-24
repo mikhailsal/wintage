@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import contextlib
+import time
 from typing import TYPE_CHECKING
 
+from wintage.cells import CellPointer, text_mode
 from wintage.holding import held_down
 from wintage.keys import button_events, call_off_events, key_events, wheel_events
-from wintage.pointer import NotClickedError, Pointer
+from wintage.pointer import NotClickedError, Pointer, check_inside
 from wintage.uptake import wait_seen
 
 if TYPE_CHECKING:
@@ -20,6 +22,24 @@ COMBO_HOLD_S = 0.6  # where the guest does not tell when it has taken a combinat
 BUTTON_HOLD_S = 0.1
 DROP_S = 0.3  # what lies under the thing dragged has lit up
 NOTCH_S = 0.05  # between two notches of the wheel
+
+
+def move_to(vm: Vm, place: Place, sleep: Sleep) -> None:
+    """Bring the pointer to a place in pixels; in a text mode, to the cell that is there."""
+    frame = vm.frame()
+    screen = text_mode(vm, frame)
+    if screen is None:
+        Pointer(vm, sleep).move_to(place)
+        return
+    check_inside(place, (frame.width, frame.height))
+    columns, rows = screen.state.columns, screen.state.rows
+    cell = place[0] * columns // frame.width, place[1] * rows // frame.height
+    CellPointer(vm, sleep).move_to(cell)
+
+
+def pointer_place(vm: Vm) -> Place | None:
+    """Return where the pointer is, in pixels; None if it is not known, as in a text mode."""
+    return None if text_mode(vm, vm.frame()) else Pointer(vm, time.sleep).place()
 
 
 def roll(vm: Vm, notches: int, sleep: Sleep) -> None:

@@ -16,7 +16,7 @@ interface.
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
   `waiting.py` (waits on the screen and on the active window), `image.py` (picture templates),
   `health.py` (hang check),
-  `pointer.py` (the mouse to a pixel), `clicking.py` (what to click),
+  `pointer.py` (the mouse to a pixel), `cells.py` (to a cell of a text mode), `clicking.py` (what to click),
   `win9x.py` (the active window and the focus, out of Windows' memory), `front.py` (what it
   tells), `uptake.py` (whether the guest has taken the keys), `holding.py` (keys and buttons kept down), `mouse.py` (drag, wheel, keys held meanwhile), `pagetables.py`,
   `dosmemory.py` (programs that DOS keeps in memory),
@@ -81,7 +81,7 @@ Commands:
 ```sh
 uv run wintage up win98se [--boot-once d]   # d = boot from the CD once
 uv run wintage text win98se                 # any mode; a graphics one as x,y,w,h <tab> line
-uv run wintage find win98se "OK|Отмена"     # graphics modes: x,y to click <tab> line; 1 = none
+uv run wintage find win98se "OK|Отмена"     # x,y to click <tab> line; 1 = none
 uv run wintage front win98se                # active window, focus, layout, highlighted line: what, x,y,w,h, kind, title
 uv run wintage text win98se --active        # only the active window and its menus; `find` has it too
 uv run wintage fonts win98se                # once, machine off: fonts to read graphics modes with
@@ -141,7 +141,11 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `drop`, `drop_at`, 
 - `--hold ctrl` (or `shift`, `ctrl-shift`) holds keys meanwhile: ctrl adds a file to the chosen ones, a drag with it copies.
 - `wheel win98se@try1 3` turns the wheel down, `-3` up. It scrolls what has the focus; Internet Explorer only with the
   pointer over the page, and not within 0.5 s after a click (a step with both waits by itself).
-- Needs a guest with a mouse driver that is up: Windows, not DOS.
+- In a text mode (a DOS program on the full screen) `click`, `--at`, `--right`, `--double` and `find` work too: the pointer
+  goes from the corner to the cell, 1-2 s each time. The program must show a mouse pointer of the usual kind (a cell with its colours
+  exchanged), else `NOT CLICKED` after 5-8 s, as at the prompt of DOS. No drags there. With 50 lines under Windows
+  (`mode con lines=50`) the number of lines is told wrongly: do not click there.
+- Otherwise it needs a guest with a mouse driver that is up, as Windows has.
 Typing (`type`; `key` for combinations):
 - The keyboard layout is changed where a letter needs it. In Windows programs it stays so, as a
   person would leave it. In DOS, in a DOS window too, it goes back to Latin before each Enter, at the
