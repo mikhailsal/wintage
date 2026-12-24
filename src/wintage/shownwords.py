@@ -77,10 +77,11 @@ def _of_screen(screen: ScreenText, shown: Shown, frame: RgbImage) -> Words:
     whole = merged(screen, lines, lambda _x, _y: True)  # only what was to be seen was kept
     texts = tuple(text for _place, text in shown.page)
     front = shown.front()
+    drawn = ScreenText(tuple(line for line in whole.lines if not line.on_page))
     return Words(
         tuple(whole.text().splitlines()),
         whole.contains,
         texts,
-        tuple(line.text for line in in_windows(screen, front, frame)) if front else (),
-        lambda pattern: is_highlighted(pattern, screen, front, frame),
+        tuple(line.text for line in in_windows(drawn, front, frame)) if front else (),
+        lambda pattern: is_highlighted(pattern, drawn, front, frame),
     )

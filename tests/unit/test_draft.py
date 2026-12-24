@@ -335,6 +335,31 @@ def test_a_line_that_proves_nothing_is_not_suggested(chosen: str, did: dict[str,
     assert step["until_text"] == "Some text"
 
 
+def test_the_key_that_walks_may_have_another_name() -> None:
+    for key in ("Down", "pagedown"):
+        step = walked(menu("Open", "Open"), menu("Exit", "Open"), keys=[key])
+        assert step == {"keys": [key], "until_highlighted": "^Exit$"}
+
+
+def test_a_change_elsewhere_is_still_waited_for_after_an_arrow_key() -> None:
+    preview: dict[str, object] = {"until_change": True, "region": "9,9,5,5"}
+    step = walked(menu("Open", "Open", "Exit"), menu("Exit", "Open", "Exit"), **preview)
+    assert step == {"keys": ["down"], **preview}
+
+
+def test_a_new_text_of_a_web_page_is_better_than_a_highlighted_line() -> None:
+    new = Shown("Exit", highlighted=("Exit",), page=(("1,2,3,4", "Hello"),))
+    text, (step,) = draft(went({"keys": ["down"]}, menu("Open", "Open"), new))
+    assert step == {"keys": ["down"], "until_text": "Hello"}
+    assert "Others: | Exit" in text
+
+
+def test_other_new_texts_are_told_beside_a_highlighted_line() -> None:
+    old, new = menu("Open", "Open"), menu("Exit", "Open", "Exit", "Leaves the program")
+    text, _ = draft(went({"keys": ["down"]}, old, new))
+    assert "highlighted. New texts: | Leaves the program\n" in text
+
+
 def test_a_highlighted_line_is_doubted_if_it_was_there() -> None:
     old = menu("Open", "Open", "Exit")
     for line, text, doubts in (("Open", None, 1), ("Open", "Exit", 2), ("Exit", "Open", 0)):
@@ -495,8 +520,21 @@ def test_the_page_of_a_picture_is_read_with_it(
     assert tomllib.loads(text)["step"] == [{"keys": ["ret"], "until_text": r"Welcome \(1\)"}]
 
 
+@pytest.mark.parametrize(
+    ("known_before", "page", "suggested"),
+    [
+        (True, [], {"until_highlighted": "^Exit$"}),
+        (False, [], {"stable": 1}),  # it may have been chosen before the key
+        (True, [["0,2,4,2", "Open"]], {"stable": 1}),  # a page lies there: no choice of Windows
+    ],
+)
 def test_the_highlighted_line_of_a_picture_is_found_where_the_windows_were(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    page: list[list[str]],
+    suggested: dict[str, object],
+    *,
+    known_before: bool,
 ) -> None:
     lines = [
         TextLine(word, Region(0, y, 4, 2), (0, 1, 2, 3)) for word, y in (("Open", 0), ("Exit", 2))
@@ -510,12 +548,14 @@ def test_the_highlighted_line_of_a_picture_is_found_where_the_windows_were(
     for name, pixels in (("0.png", blue + white), ("1.png", white + blue)):
         (tmp_path / "journal" / name).write_bytes(encode_png(RgbImage(4, 4, pixels)))
     known = {"text": None, "window": "", "layers": [["0,0,4,4", "0,0,4,4", True]]}
-    before, after = ({**known, "picture": name} for name in ("0.png", "1.png"))
+    before, after = ({**known, "picture": name, "page": page} for name in ("0.png", "1.png"))
+    if not known_before:
+        before = {**before, "layers": []}
     line = {"did": {"keys": ["down"]}, "ok": True, "message": "", "before": before, "after": after}
     file = tmp_path / "journal" / "steps.jsonl"
     file.write_text(json.dumps(line) + "\n", encoding="utf-8")
     text = draft_of_run("m@r", cast("Machine", None), MachinePaths(tmp_path))
-    assert tomllib.loads(text)["step"] == [{"keys": ["down"], "until_highlighted": "^Exit$"}]
+    assert tomllib.loads(text)["step"] == [{"keys": ["down"], **suggested}]
 
 
 def test_a_played_recipe_is_a_remark() -> None:

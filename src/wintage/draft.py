@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from wintage.clicking import FIELDS
 from wintage.fontfiles import FontsMissingError
 from wintage.journal import DEFAULT_TIMEOUT, read_journal
+from wintage.keys import parse_combo
 from wintage.matching import SlowPatternError, spans
 from wintage.png import read_png
 from wintage.pointer import NOT_CLICKED
@@ -234,10 +235,6 @@ def _doubt(step: _Drafted, words: Callable[[Shown | None], Words], notes: list[s
 
 def _suggest(step: _Drafted, words: Callable[[Shown | None], Words], notes: list[str]) -> None:
     title = _new_window(step)
-    if title is None and (line := _new_highlight(step, words)):
-        notes.append("Suggested: the line that became highlighted.")
-        step.fields = {**_without_wait(step), "until_highlighted": line}
-        return
     try:
         page, texts = _came(step, words)
     except (FontsMissingError, UnreadScreenError):
@@ -245,29 +242,38 @@ def _suggest(step: _Drafted, words: Callable[[Shown | None], Words], notes: list
             raise
         page, texts = [], []
     new = list(dict.fromkeys([*page, *texts]))
-    if page:  # it comes after the title of its window
+    if page:  # it comes after the title of its window, and after a line chosen on the way to it
         title = None
-    if title is None and not new:
+    line = None if title or page else _new_highlight(step, words)
+    if title is not None:
+        notes.append(f"Suggested: the window that came.{_others(' New texts:', new)}")
+        step.fields = _with_window(_without_wait(step), title)
+    elif line is not None:
+        others = [text for text in new if not _matches(line, text)]
+        notes.append(
+            f"Suggested: the line that became highlighted.{_others(' New texts:', others)}"
+        )
+        step.fields = {**_without_wait(step), "until_highlighted": line}
+    elif new:
+        notes.append(f"Suggested: a text that was new on the screen.{_others(' Others:', new[1:])}")
+        step.fields = {**_without_wait(step), "until_text": as_pattern(new[0])}
+    else:
         notes.append("No new text came. Is there something better to wait for?")
         step.fields = _with_some_wait(step)
-        return
-    more = new[1 : 1 + MORE] if title is None else new[:MORE]
-    others = "".join(f" | {text}" for text in more)
-    if title is None:
-        notes.append(
-            f"Suggested: a text that was new on the screen.{others and ' Others:'}{others}"
-        )
-    else:
-        notes.append(f"Suggested: the window that came.{others and ' New texts:'}{others}")
-    kept = _without_wait(step)
-    if title is None:
-        step.fields = {**kept, "until_text": as_pattern(new[0])}
-        return
-    if "stable" not in kept:  # it is active before it is drawn
+
+
+def _others(what: str, texts: Sequence[str]) -> str:
+    """Mention other texts that came, if there are any."""
+    return what + "".join(f" | {text}" for text in texts[:MORE]) if texts else ""
+
+
+def _with_window(kept: dict[str, object], title: str) -> dict[str, object]:
+    """Wait for a window, and until it has been drawn: it is active before that."""
+    if "stable" not in kept:
         kept["stable"] = 1.0
         if isinstance(limit := kept.get("timeout"), int | float):
             kept["timeout"] = limit + 1.0
-    step.fields = {**kept, "until_window": f"^{as_pattern(title)}$"}
+    return {**kept, "until_window": f"^{as_pattern(title)}$"}
 
 
 def _without_wait(step: _Drafted) -> dict[str, object]:
@@ -295,8 +301,9 @@ def _new_window(step: _Drafted) -> str | None:
 
 def _new_highlight(step: _Drafted, words: Callable[[Shown | None], Words]) -> str | None:
     """Return a pattern for the line that arrow keys have highlighted, if there is just one."""
-    keys = step.fields.get("keys")
-    if not isinstance(keys, list) or not keys or keys[-1] not in WALKING:
+    if not _walks(step.fields) or not _tells_lines(step.before):
+        return None
+    if {"until_change", "region"} <= step.fields.keys():  # what is waited for is somewhere else
         return None
     # The later one first: a menu may have been drawn, or walked on, only after the step's end.
     lines: tuple[str, ...] = ()
@@ -310,6 +317,22 @@ def _new_highlight(step: _Drafted, words: Callable[[Shown | None], Words]) -> st
     failure = step.fields.get("fail_text")
     failed = isinstance(failure, str) and _matches(failure, lines[0])
     return None if failed or words(step.before).chosen(pattern) else pattern
+
+
+def _walks(fields: Mapping[str, object]) -> bool:
+    """Tell whether the last key of a step moves along a menu or a list."""
+    keys = fields.get("keys")
+    if not isinstance(keys, list) or not keys:
+        return False
+    with suppress(ValueError):  # no key of ours
+        combo = parse_combo(str(keys[-1]))
+        return len(combo) == 1 and combo[0] in WALKING
+    return False
+
+
+def _tells_lines(shown: Shown | None) -> bool:
+    """Tell whether it is known which lines were highlighted, or that none was."""
+    return shown is not None and (shown.text is not None or bool(shown.layers))
 
 
 def _title(shown: Shown | None) -> str | None:
