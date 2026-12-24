@@ -117,7 +117,7 @@ def key_shaped(text: str) -> int:
     for shape in KEY_SHAPES:
         match = shape.search(upper)
         while match:
-            real = len(set(normalize(match.group().replace("OEM", "")))) > 1
+            real = len(set(normalize(match.group().replace("-OEM-", "")))) > 1
             count += real
             # A key can begin inside a placeholder.
             match = shape.search(upper, match.end() if real else match.start() + 1)
@@ -320,6 +320,9 @@ def commits_and_tags(root: Path, push: Push) -> Iterator[tuple[str, str]]:
         text = answer[header.end() : end].decode("utf-8", "replace")
         yield f"{header[2].decode()} {oid.decode()[:12]}", text
         start = end + 1
+    if start != len(answer):  # the last object is longer than its header says
+        message = "git printed more than it was asked for, so not all of it was looked at"
+        raise CannotCheckError(message)
 
 
 def check_history(root: Path, tracked: set[Entry], secrets: Secrets, push: Push) -> list[str]:
@@ -348,11 +351,12 @@ def read_push(lines: Iterable[str]) -> Push:
     push = Push()
     for line in lines:
         fields = PUSH_LINE.fullmatch(line)
-        if not fields:
+        source, oid, target, _ = fields.groups() if fields else ("", "", "", "")
+        deletion = source == "(delete)"
+        if not fields or deletion == bool(oid.strip("0")):
             message = "git described the push in an unknown way"
             raise CannotCheckError(message)
-        source, oid, target, _ = fields.groups()
-        if oid.strip("0"):  # a deletion sends nothing
+        if not deletion:  # that sends nothing
             push = Push((*push.oids, oid), (*push.names, source, target))
     return push
 

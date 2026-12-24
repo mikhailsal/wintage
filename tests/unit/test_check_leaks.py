@@ -93,11 +93,15 @@ def test_key_shaped_strings() -> None:
         "_{}_",
         "ABCDE-{}",
         "A{}B",
-        "a" + "XXXXX-" * 4 + "XXXX{}",
+        "a" + "QQQQQ-" * 4 + "QQQQ{}",  # with the first letter of the key: a placeholder
     ],
 )
 def test_key_is_found_whatever_is_around_it(around: str) -> None:
     assert check_leaks.key_shaped(around.format(FAKE_KEY)) == 1
+
+
+def test_oem_is_no_placeholder_inside_a_group() -> None:
+    assert check_leaks.key_shaped("-".join(["XXOEM", *["XXXXX"] * 4])) == 1
 
 
 @pytest.mark.parametrize(
@@ -424,7 +428,14 @@ def test_an_object_that_goes_away_is_not_a_clean_result(
 
 
 @pytest.mark.parametrize(
-    "ending", ["{oid} commit 9\ntoo short", "{oid} commit 520", "{oid} commit invalid\n\n", ""]
+    "ending",
+    [
+        "{oid} commit 9\ntoo short",
+        "{oid} commit 520",
+        "{oid} commit invalid\n\n",
+        "",
+        "{oid} commit 4\nmore\nthan that\n",
+    ],
 )
 def test_a_malformed_answer_is_not_a_clean_result(
     repo: Path, monkeypatch: pytest.MonkeyPatch, ending: str
@@ -440,7 +451,7 @@ def test_a_malformed_answer_is_not_a_clean_result(
         return output[: output.rindex(last.encode())] + ending.format(oid=last).encode()
 
     monkeypatch.setattr(check_leaks, "git", broken)
-    with pytest.raises(check_leaks.CannotCheckError, match="git could not read object"):
+    with pytest.raises(check_leaks.CannotCheckError, match=r"could not read object|more than it"):
         list(check_leaks.commits_and_tags(repo, check_leaks.Push()))
 
 
@@ -493,8 +504,8 @@ def test_the_name_on_the_remote_is_checked(
         assert check_leaks.normalize(FAKE_KEY) not in check_leaks.normalize(out)
     # Deleting such a branch is how one repairs it.
     assert push(repo, monkeypatch, f"(delete) {ZERO} refs/heads/{FAKE_KEY} {head}") == 0
-    unknown = (f"HEAD {oid} refs/heads/x {ZERO}" for oid in ("0", "HEAD", head[:12]))
-    for line in ("something else", "", *unknown):
+    unknown = (f"HEAD {oid} refs/heads/x {ZERO}" for oid in ("0", "HEAD", head[:12], ZERO))
+    for line in ("something else", "", f"(delete) {head} refs/heads/x {ZERO}", *unknown):
         assert push(repo, monkeypatch, line) == 1
 
 
