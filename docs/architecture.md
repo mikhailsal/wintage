@@ -166,6 +166,10 @@
 - **A proxy, not a certificate of our own, for today's sites.** The old browser asks for plain
   `http://` and the proxy (`webproxy.py`) speaks HTTPS to the site. A certificate would have to be
   installed in each guest, and this computer's OpenSSL may refuse the protocols of 1999.
+- **The browser tells the text of a page, nobody reads it off the screen.** Letters of TrueType fonts
+  depend on the face, the size and the rasterizer. A script that the proxy adds (`pagetext.py`) asks the
+  browser for its words and their places, in portions of 60 ms, and sends them as addresses of
+  pictures, the one way out that every page has.
 
 ## Planned pieces (details in TODOS.md)
 

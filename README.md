@@ -78,8 +78,8 @@ their own tests.
   with a throwaway run. Four for Windows 98 are here: the first start of Internet Explorer,
   its proxy, opening a page in it, and 24 bits of colour a pixel. See [docs/recipes.md](docs/recipes.md).
 - A web proxy for old browsers, `wintage proxy`: a site under test keeps its own name, today's HTTPS
-  sites open in a browser that cannot speak to them, script errors come back as text, and all
-  requests are written down. See [docs/web-proxy.md](docs/web-proxy.md).
+  sites open in a browser that cannot speak to them, script errors come back as text, all
+  requests are written down, and `wintage page` tells the text of the page and where to click it. See [docs/web-proxy.md](docs/web-proxy.md).
 - A QMP client, a text-screen decoder, PPM-to-PNG and PNG reading, standard library only.
 - An MCP server for AI agents, `wintage mcp`: copy `.mcp.example.json` to `.mcp.json`
   (gitignored) and set the paths. Its tool `act` clicks, types, presses keys, waits for a text, a

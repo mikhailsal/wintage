@@ -9,6 +9,7 @@ browser asks it for ``http://`` pages; for each it
   ``https://`` in what comes back, and redirects, are turned into ``http://``;
 - puts a small script first into every HTML page (see :mod:`wintage.pagefix`). The page's script
   errors, which an old browser only calls "Error on page", come back as requests to ``REPORTS``;
+- adds a script that tells the text of the page and its places (see :mod:`wintage.pagetext`);
 - writes down each request and each script error (:class:`Exchange`, :class:`ScriptError`).
 
 An encrypted connection of the browser's own (``CONNECT``) is refused, and written down as that.
@@ -27,6 +28,16 @@ from typing import TYPE_CHECKING, Self
 from urllib.parse import urlsplit
 
 from wintage.pagefix import ScriptError, plain_links, read_report, with_reporter
+from wintage.pagetext import (
+    ANSWERS,
+    ASK,
+    SCRIPT_PATH,
+    TOLD_PATH,
+    PageText,
+    answer_question,
+    script,
+    script_tag,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -114,6 +125,7 @@ class WebProxy:
     tell: Callable[[Exchange | ScriptError], None] | None = None  # called for each, as it comes
     log: list[Exchange] = field(default_factory=list)
     errors: list[ScriptError] = field(default_factory=list)
+    page: PageText = field(default_factory=PageText)  # what the browser shows
 
     def __post_init__(self) -> None:
         """Check the names and addresses."""
@@ -216,7 +228,7 @@ class WebProxy:
         if kind.startswith(TEXTS) and not packed and not body.startswith(UTF_16):
             body = self._plain(body)
             if self.report_errors and body and kind.startswith("text/html"):
-                body = with_reporter(body, REPORTS)
+                body = with_reporter(body, REPORTS, script_tag(REPORTS))
         return _Answer(answer.status, answer.reason, headers, body, answer.note)
 
     def _plain(self, text: bytes) -> bytes:
@@ -287,6 +299,10 @@ class _Handler(BaseHTTPRequestHandler):
         host = (urlsplit(url).hostname or "").lower() if url.lower().startswith("http://") else ""
         if host == REPORTS:
             self._take_report(url)
+            return
+        if url.startswith(ASK):  # `wintage page` asks this proxy itself, not through it
+            status, told = answer_question(self.owner.page, url)
+            self._send(_Answer(status, "", [(ANSWERS, "page")], told.encode()))
             return
         try:
             answer = self._fetch(url, host)
@@ -368,8 +384,14 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(_Answer(501, "No tunnels, use http", [], b""))
 
     def _take_report(self, url: str) -> None:
+        path = urlsplit(url).path
+        if path == SCRIPT_PATH:
+            self._send(_Answer(200, "OK", [("Content-Type", "text/javascript")], script(REPORTS)))
+            return
+        if path == TOLD_PATH:
+            self.owner.page.take(url)
         error = read_report(url)
-        if error is not None:
+        if error is not None and error.file != f"http://{REPORTS}{SCRIPT_PATH}":  # not our own
             self.owner.note(error)
         self._send(_Answer(204, "No Content", [("Cache-Control", "no-cache")], b""))
 

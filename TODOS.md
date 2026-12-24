@@ -142,16 +142,16 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
-### Text in TrueType fonts
+### Text in TrueType fonts outside web pages
 
-**What:** Read text that Windows 9x draws with TrueType fonts: web pages in Internet Explorer, WordPad, Word.
+**What:** Read text that Windows 9x draws with TrueType fonts in WordPad, Word and other programs. Web pages are done: `wintage page`.
 
-**Why:** `text`, `find` and `wait` read bitmap fonts only (menus, dialogs, Notepad), so an agent still needs a screenshot to read a page.
+**Why:** `text`, `find` and `wait` read bitmap fonts only (menus, dialogs, Notepad), so an agent still needs a screenshot there.
 
-**Context:** At a fixed size without smoothing the letters are fixed pictures too, but the rasterizer with its hinting makes them. Ways: draw each needed face and size once in the guest and cut the glyphs from the screen (kept in `var/`, like the fonts), or take the page's text from the planned retro proxy. `Reader` takes any `Font`, so only the glyphs are missing.
+**Context:** At a fixed size without smoothing the letters are fixed pictures too, but the rasterizer with its hinting makes them. A way: draw each needed face and size once in the guest and cut the glyphs from the screen (kept in `var/`, like the fonts). `Reader` takes any `Font`, so only the glyphs are missing.
 
 **Effort:** M
-**Priority:** P3
+**Priority:** P4
 **Depends on:** None
 
 ### Rare misses when reading text off a graphics screen
@@ -348,6 +348,18 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 ## Web
 
+### The text of a page in MCP and in recipes
+
+**What:** Let `act` and `look` (MCP), `click` and a recipe's step find and wait for a text of the web page, as `wintage page` does.
+
+**Why:** An agent now needs two commands for one click on a link (`page`, then `click --at`), and a recipe cannot click on a page's text at all.
+
+**Context:** The text is in the process of `wintage proxy` or of a test's `WebProxy`, which other processes ask by `GET /page?find=...&timeout=...` at its port. A run would have to know its proxy: the recipe `ie-proxy` could write the port into the run's folder. Known gaps to look at then: another window over the browser is not noticed, and a page without the proxy's script leaves the text of the one before.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** None
+
 ## Backends
 
 ### VMware backend
@@ -381,6 +393,10 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### Text of web pages
+
+**Completed:** 2026-12-24. `wintage page` and `WebProxy.page`: a script that the proxy puts into each page tells its words and their places on the screen (Internet Explorer 5 and later).
 
 ### `wintage find` with a pattern that never ends
 
