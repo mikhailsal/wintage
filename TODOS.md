@@ -178,13 +178,13 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P3
 **Depends on:** None
 
-### The draft knows nothing of windows
+### The draft knows nothing of highlighted lines
 
-**What:** `draft` could suggest `until_window` when an input brought another active window, and say so if the window or the highlighted line it waited for was there before the input, as it does for a text.
+**What:** `draft` could say so if the highlighted line it waited for was there before the input, and suggest one after a step with arrow keys.
 
-**Why:** A window's title is a surer sign than a text that was new on the screen, which is what is suggested now.
+**Why:** It does so for a text and for the title of a window. A step that walks a menu gets no wait of its own.
 
-**Context:** The journal keeps the screen before and after a step as a picture or a text, not the active window (`Shown` in `journal.py`); reading it costs some 0.1 s a step, and 2-5 s while Windows is starting.
+**Context:** The line is found on the picture, but only inside the active window and its menus, and the journal keeps only the title of that window (`Shown` in `journal.py`), not its place.
 
 **Effort:** S
 **Priority:** P4
@@ -381,6 +381,12 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### The draft knows nothing of windows
+
+**What:** `draft` suggests `until_window` when an input brought another active window, and says so if the window it waited for was active before the input.
+
+**Completed:** 2026-12-24. The journal keeps the title of the active window beside each picture.
 
 ### Keys sent after QEMU went silent
 

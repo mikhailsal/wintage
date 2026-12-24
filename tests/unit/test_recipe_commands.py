@@ -54,7 +54,8 @@ class FakeVm:
     def read_screen(self, _frame: RgbImage | None = None) -> object:
         raise FontsMissingError("a graphics mode")
 
-    def front(self, _frame: RgbImage) -> Front:
+    def front(self, _frame: RgbImage, *, search: bool = True) -> Front:
+        del search
         raise WindowsUnreadError("not Windows")
 
     def type_text(self, text: str, _sleep: object) -> None:

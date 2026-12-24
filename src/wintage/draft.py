@@ -1,7 +1,8 @@
 """A recipe drafted from the journal of a run: the steps done by hand, ready to be edited.
 
 A person or an agent often waits for stillness, or for nothing, and looks. A recipe needs to know
-what it waits for, so the draft suggests a text that was not on the screen before the step.
+what it waits for, so the draft suggests a window that was not active before the step, or a text
+that was not on the screen.
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ _BREAKS = re.compile(r"[\u2500-\u259f|]+|\s{3,}")  # frames and columns of text 
 _LETTERS = re.compile(r"[^\W\d_]")
 _ENOUGH = 3  # letters: fewer may be a drive or a clock
 _CLOCK = re.compile(r"\d\d?:\d\d")
+NO_LETTER = "\N{REPLACEMENT CHARACTER}"
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 # In a pattern: a character by its name, another escaped one, half of a character.
 _UNWRITABLE = re.compile(r"\\N\{[a-z][a-z0-9_]*\}|\\[\s\S]|[\ud800-\udfff]")
@@ -239,38 +241,85 @@ def _drop_lost_picture(step: _Drafted, notes: list[str]) -> None:
 
 
 def _doubt(step: _Drafted, words: Callable[[Shown | None], Words], notes: list[str]) -> None:
-    """Say so if what the step waited for was there before its input."""
-    pattern = step.fields.get("until_text")
-    if not isinstance(pattern, str) or not any(name in step.fields for name in INPUT):
+    """Say so if all that the step waited for was there before its input."""
+    if "until_highlighted" in step.fields or not any(name in step.fields for name in INPUT):
         return
-    try:
-        old = words(step.before).contains(pattern)
-    except (SlowPatternError, FontsMissingError):
-        return  # no doubt about it, then: the step keeps what it waited for
-    if old:
-        notes.append("This text was on the screen before the input too: it proves nothing.")
+    text, window = step.fields.get("until_text"), step.fields.get("until_window")
+    old = []
+    if isinstance(window, str):
+        title = step.before.window if step.before else None
+        if not title or not _matches(window, title):  # none was active, or nobody knows
+            return
+        old.append("This window was active before the input too: it proves nothing.")
+    if isinstance(text, str):
+        try:
+            if not words(step.before).contains(text):
+                return
+        except (SlowPatternError, FontsMissingError):
+            return  # no doubt about it, then: the step keeps what it waited for
+        old.append("This text was on the screen before the input too: it proves nothing.")
+    notes += old
 
 
 def _suggest(step: _Drafted, words: Callable[[Shown | None], Words], notes: list[str]) -> None:
-    new = _came(step, words)
-    if not new:
+    title = _new_window(step)
+    try:
+        page, texts = _came(step, words)
+    except FontsMissingError:
+        if title is None:
+            raise
+        page, texts = [], []
+    new = list(dict.fromkeys([*page, *texts]))
+    if page:  # it comes after the title of its window
+        title = None
+    if title is None and not new:
         notes.append("No new text came. Is there something better to wait for?")
         step.fields = _with_some_wait(step)
         return
-    others = "".join(f" | {text}" for text in new[1 : 1 + MORE])
-    notes.append("Suggested: a text that was new on the screen." + (others and f" Others:{others}"))
-    kept = {name: value for name, value in step.fields.items() if name != "until_change"}
-    if "stable" not in kept:
-        kept.pop("region", None)  # a text is looked for on the whole screen
-    if not step.ok:
-        kept.pop("timeout", None)
-        for name in SURE:
-            kept.pop(name, None)
-    step.fields = {**kept, "until_text": as_pattern(new[0])}
+    more = new[1 : 1 + MORE] if title is None else new[:MORE]
+    others = "".join(f" | {text}" for text in more)
+    if title is None:
+        notes.append(
+            f"Suggested: a text that was new on the screen.{others and ' Others:'}{others}"
+        )
+    else:
+        notes.append(f"Suggested: the window that came.{others and ' New texts:'}{others}")
+    kept = _without_wait(step)
+    if title is None:
+        step.fields = {**kept, "until_text": as_pattern(new[0])}
+        return
+    if "stable" not in kept:  # it is active before it is drawn
+        kept["stable"] = 1.0
+        if isinstance(limit := kept.get("timeout"), int | float):
+            kept["timeout"] = limit + 1.0
+    step.fields = {**kept, "until_window": f"^{as_pattern(title)}$"}
 
 
-def _came(step: _Drafted, words: Callable[[Shown | None], Words]) -> list[str]:
-    """Return the new texts, those of a web page first: they come after the title of its window.
+def _without_wait(step: _Drafted) -> dict[str, object]:
+    """Return the fields that stay beside another wait."""
+    out = {"until_change"} if step.ok else {"until_change", "timeout", *SURE}
+    if "stable" not in step.fields:
+        out.add("region")  # a text is looked for on the whole screen
+    return {name: value for name, value in step.fields.items() if name not in out}
+
+
+def _new_window(step: _Drafted) -> str | None:
+    """Return the title of the window that the step has made active, if it is known to be new."""
+    if step.before is None:
+        return None
+    old = "" if step.before.text is not None else step.before.window
+    if old is None:
+        return None
+    # The later one, if it is known: another may have been active for a moment on the way to it.
+    shown = [each.window for each in (step.then, step.after) if each and each.window]
+    if not shown or shown[0] == old or NO_LETTER in shown[0] or _CLOCK.search(shown[0]):
+        return None
+    failure = step.fields.get("fail_text")
+    return None if isinstance(failure, str) and _matches(failure, shown[0]) else shown[0]
+
+
+def _came(step: _Drafted, words: Callable[[Shown | None], Words]) -> tuple[list[str], list[str]]:
+    """Return the new texts of a web page, and the others.
 
     The page may have told them only after the step had ended.
     """
@@ -293,7 +342,7 @@ def _came(step: _Drafted, words: Callable[[Shown | None], Words]) -> list[str]:
             then = Words()
         page = page or _page_first(new(then.page), then)
         others = others or new(then.lines)
-    return list(dict.fromkeys([*page, *others]))
+    return page, others
 
 
 def _page_first(texts: list[str], screen: Words) -> list[str]:
@@ -327,7 +376,7 @@ def new_texts(before: Sequence[str], after: Sequence[str]) -> list[str]:
         letters = _LETTERS.findall(text)
         if len(letters) < _ENOUGH or len(set(letters)) == 1:  # the latter: a dotted pattern
             continue
-        if "\N{REPLACEMENT CHARACTER}" in text or _CLOCK.search(text):
+        if NO_LETTER in text or _CLOCK.search(text):
             continue
         if text not in old and text not in found:
             found.append(text)

@@ -112,11 +112,16 @@ class Guest(Memory, Protocol):
         ...
 
 
-def read_front(guest: Guest, size: Size) -> Front:
-    """Read the active window and the focus; ``size`` is that of the screen."""
+def read_front(guest: Guest, size: Size, *, search: bool = True) -> Front:
+    """Read the active window and the focus; ``size`` is that of the screen.
+
+    Without ``search`` only where the lists were last seen: to look for them takes seconds.
+    """
     for known in _load(guest):
         with contextlib.suppress(WindowsUnreadError):
             return _look(guest, known, size)
+    if not search:
+        raise WindowsUnreadError("the windows are not where they were last seen")
     found = _locate(guest, size)  # the first time, or the guest has other places now
     front = _look(guest, found, size)
     _save(guest, found)

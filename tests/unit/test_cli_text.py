@@ -59,7 +59,8 @@ class DesktopVm(Vm):
     def text_screen(self) -> TextScreen | None:
         return self.dos
 
-    def front(self, _frame: RgbImage | None = None) -> Front:
+    def front(self, _frame: RgbImage | None = None, *, search: bool = True) -> Front:
+        assert search
         if self.windows is None:
             raise WindowsUnreadError("this is not Windows 95 or 98")
         return self.windows

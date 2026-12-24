@@ -6,7 +6,8 @@ machine has no journal, and what a Python program does with a Vm is not written 
 
 One line of ``steps.jsonl`` is one step, its fields named as in a recipe. A screen is kept as its
 text in a text mode, else as a picture: reading one takes a second, so that is left to the draft.
-The text of a web page is kept beside its picture: nobody could tell it later.
+The text of a web page and the title of the active window are kept beside its picture: nobody
+could tell them later.
 """
 
 from __future__ import annotations
@@ -52,6 +53,7 @@ class Shown:
     text: str | None = None
     picture: str | None = None
     page: PageLines = ()  # the lines of a web page on the picture: the place, the text
+    window: str | None = None  # the title of the active one, "" if there is none; None: not known
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,7 @@ class _Seen:
 
     screen: str | RgbImage
     page: PageLines = ()
+    window: str | None = None
 
 
 @dataclass
@@ -195,7 +198,16 @@ def _look(vm: Vm, frame: RgbImage | None = None, screen: AnyScreen | None = None
             screen = look_at_page(vm, frame).on(screen)
     lines = (line for line in screen.lines if line.on_page)
     page = ((str(line.region), line.text) for line in lines if line.region.width > 0)
-    return _Seen(frame, tuple(page))
+    return _Seen(frame, tuple(page), _title(vm, frame))
+
+
+def _title(vm: Vm, frame: RgbImage) -> str | None:
+    """Return the title of the active window; None if it cannot be told at once."""
+    try:
+        active = vm.front(frame, search=False).active
+    except (QmpError, OSError, ValueError):  # the last: no Windows 95 or 98
+        return None
+    return active.caption if active else ""
 
 
 def _write(
@@ -218,7 +230,7 @@ def _write(
                 name = f"{number:05}.png"
                 number += 1
                 (folder / name).write_bytes(encode_png(seen.screen))
-                shown.append(Shown(picture=name, page=seen.page))
+                shown.append(Shown(picture=name, page=seen.page, window=seen.window))
             else:
                 shown.append(Shown(text=seen.screen))
         entry = Entry(did, result.ok, result.message, *shown)
@@ -258,7 +270,7 @@ def _shown(data: dict[str, Any] | None) -> Shown | None:
     if not data:
         return None
     page = tuple((place, text) for place, text in data.get("page", ()))
-    return Shown(data.get("text"), data.get("picture"), page)
+    return Shown(data.get("text"), data.get("picture"), page, data.get("window"))
 
 
 def picture(paths: MachinePaths, name: str) -> RgbImage:
