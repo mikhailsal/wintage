@@ -9,12 +9,15 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import shutil
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
+from wintage import cli
 from wintage.machine import Disk, Machine, load_machine
 from wintage.qemu import LaunchError, MachinePaths, create_disk, machine_paths, running_pid
 from wintage.qmp import QmpError
@@ -23,6 +26,7 @@ from wintage.throwaway import (
     discard,
     ready_names,
     run_names,
+    run_paths,
     save_ready,
     start_run,
     throwaway,
@@ -212,3 +216,44 @@ def test_the_fixture_gives_running_machines(
     assert len(run_names(base)) == 2
     save_ready(first, base, "point")
     assert wintage_run("bios-only", ready="point").status() == "running"
+
+
+SESSION = """
+import sys, time
+from pathlib import Path
+from wintage.throwaway import throwaway
+from wintage.workspace import Workspace
+workspace = Workspace(Path(sys.argv[1]))
+machine = workspace.machine("bios-only")
+with throwaway(machine, workspace.paths(machine)):
+    print("up", flush=True)
+    time.sleep(60)
+"""
+
+
+def test_the_run_of_a_killed_session_is_pruned(
+    machine: Machine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def wintage(*words: str) -> str:
+        assert cli.main(["--root", str(tmp_path), *words]) == 0
+        return capsys.readouterr().out
+
+    shutil.copytree(REPO_MACHINES, tmp_path / "machines")
+    base = Workspace(tmp_path).paths(machine)
+    command = [sys.executable, "-c", SESSION, str(tmp_path)]
+    try:
+        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as session:
+            assert session.stdout is not None
+            assert session.stdout.readline() == "up\n"
+            assert "nothing was left" in wintage("prune")
+            session.kill()
+        (run,) = run_names(base)
+        assert "CR0=" in wintage("monitor", f"bios-only@{run}", "info", "registers")
+        pid = running_pid(run_paths(base, run))
+        assert pid is not None
+        assert "its test session is gone" in wintage("prune")
+        assert run_names(base) == []
+        assert not Path(f"/proc/{pid}/cmdline").exists()
+    finally:
+        for left in run_names(base):
+            discard(base, left)

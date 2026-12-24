@@ -92,6 +92,8 @@
   old memory over a changed disk would corrupt the guest's file system without a word. A lock
   (`var/<name>/throwaway.lock`) keeps starts, `ready` and `down` of one machine from getting into
   each other's way. If `ready` fails before the machine is switched off, the run goes on.
+  A program that will delete its run itself, such as a test, holds a lock on `owner.lock` in the
+  run's folder (`pruning.py`). It is free once the program is dead: then `wintage prune` deletes the run.
 - **Recipes** ([recipes.md](recipes.md)):
   - `recipe.py` reads the TOML into the same `Step` that `acting.py` performs, checks every field
     (`tables.py`, shared with the machine definitions) and fills in parameters: as they are in what

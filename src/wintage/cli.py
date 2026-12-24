@@ -15,6 +15,7 @@ wintage wait win98se --image ok-button.png                 # any screen
 wintage wait win98se --stable 3                            # nothing moves for 3 s
 wintage health win98se               # running? hung? (BIOS timer, CPU mode, screen)
 wintage boot win98se d               # the next reboots start from the CD; "c": from the disk
+wintage monitor win98se "info registers"                   # a command of QEMU's own monitor
 wintage save win98se installed       # whole machine state, inside its disk
 wintage load win98se installed
 wintage down win98se
@@ -23,6 +24,7 @@ wintage up win98se@try1              # a throwaway run: a layer over the disk, w
 wintage ready win98se@try1 desktop   # freeze the run: a point to start other runs from
 wintage up win98se@try2 --ready desktop                    # goes on from there, no boot
 wintage down win98se@try2            # stop the run and delete what it wrote
+wintage prune                        # the same for the runs that killed test sessions left
 
 wintage play win98se@try2 open-page.toml url=http://10.0.2.2:8000/ title=Home
 wintage draft win98se@try2           # a recipe made of what was done with the run by hand
@@ -68,6 +70,7 @@ from wintage.targets import (
     bring_up,
     freeze,
     overview,
+    prune,
     running,
     take_down,
 )
@@ -104,6 +107,23 @@ def cmd_down(workspace: Workspace, args: argparse.Namespace) -> int:
     """Power a machine off; a throwaway run is deleted as well."""
     print(take_down(workspace, args.machine))
     return 0
+
+
+def cmd_prune(workspace: Workspace, _args: argparse.Namespace) -> int:
+    """Delete what killed programs left behind."""
+    told, worked = prune(workspace)
+    print(told)
+    return 0 if worked else 1
+
+
+def cmd_monitor(workspace: Workspace, args: argparse.Namespace) -> int:
+    """Run a command of QEMU's own monitor and print the answer."""
+
+    def ask(vm: Vm) -> int:
+        print(vm.qmp.hmp(" ".join(args.words)).rstrip())
+        return 0
+
+    return _with_vm(workspace, args.machine, ask)
 
 
 def cmd_ready(workspace: Workspace, args: argparse.Namespace) -> int:
@@ -291,13 +311,23 @@ def build_parser() -> argparse.ArgumentParser:
     _add_input_commands(sub)
     add_recipe_commands(sub)
     add_proxy_command(sub)
+    _add_upkeep_commands(sub)
+    sub.add_parser("mcp", help="serve AI agents (MCP over stdio)").set_defaults(handler=cmd_mcp)
+    return parser
+
+
+def _add_upkeep_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     ready = sub.add_parser("ready", help="freeze a throwaway run: others start from it")
     ready.add_argument("machine", metavar="name@run")
     ready.add_argument("tag")
     ready.add_argument("--replace", action="store_true", help="replace the point of this name")
     ready.set_defaults(handler=cmd_ready)
-    sub.add_parser("mcp", help="serve AI agents (MCP over stdio)").set_defaults(handler=cmd_mcp)
-    return parser
+    prune_help = "delete the runs of killed test sessions, and disk copies of a killed `fonts`"
+    sub.add_parser("prune", help=prune_help).set_defaults(handler=cmd_prune)
+    monitor = sub.add_parser("monitor", help="run a command of QEMU's monitor (HMP)")
+    monitor.add_argument("machine")
+    monitor.add_argument("words", nargs="+", help='such as "info registers"')
+    monitor.set_defaults(handler=cmd_monitor)
 
 
 def _add_input_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:

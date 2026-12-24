@@ -19,6 +19,7 @@ import fcntl
 import json
 import secrets
 import shutil
+import socket
 import subprocess
 import time
 from contextlib import contextmanager
@@ -28,11 +29,12 @@ from typing import TYPE_CHECKING
 
 from wintage.machine import NAME_PATTERN
 from wintage.pointer import KNOWN as POINTER_SPOTS
+from wintage.pruning import is_left, owned
 from wintage.qemu import LaunchError, MachinePaths, machine_paths, running_pid, start, stop
 from wintage.vm import connect
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from wintage.machine import Machine
     from wintage.vm import Vm
@@ -153,7 +155,8 @@ def _locked(base: MachinePaths, how: int) -> Iterator[None]:
         yield
 
 
-def _names(folder: Path) -> list[str]:
+def subfolders(folder: Path) -> list[str]:
+    """List the folders in a folder whose names could be of a machine, a run or a ready point."""
     if not folder.is_dir():
         return []
     return sorted(p.name for p in folder.iterdir() if p.is_dir() and NAME_PATTERN.match(p.name))
@@ -161,12 +164,12 @@ def _names(folder: Path) -> list[str]:
 
 def run_names(base: MachinePaths) -> list[str]:
     """List the runs that exist, also those whose QEMU is gone."""
-    return _names(base.folder / RUNS)
+    return subfolders(base.folder / RUNS)
 
 
 def ready_names(base: MachinePaths) -> list[str]:
     """List the ready points of a machine."""
-    return _names(base.folder / READY)
+    return subfolders(base.folder / READY)
 
 
 def _qemu_img(*args: str) -> str:
@@ -223,9 +226,17 @@ def _load_ready(machine: Machine, base: MachinePaths, tag: str) -> tuple[ReadyPo
 
 
 def start_run(
-    machine: Machine, base: MachinePaths, run: str, options: RunOptions | None = None
+    machine: Machine,
+    base: MachinePaths,
+    run: str,
+    options: RunOptions | None = None,
+    *,
+    claim: Callable[[Path], object] | None = None,
 ) -> MachinePaths:
-    """Start a throwaway run and return its state folder. Nothing is left if it fails."""
+    """Start a throwaway run and return its state folder. Nothing is left if it fails.
+
+    ``claim`` is called with the run's folder before anything runs in it.
+    """
     options = options or RunOptions()
     if running_pid(base) is not None:
         raise LaunchError(f"{machine.name} itself runs and may write to its disk: stop it first")
@@ -246,6 +257,8 @@ def start_run(
             raise LaunchError(f"run {run!r} of {machine.name} exists already") from error
         machine = dataclasses.replace(machine, vnc_display=options.vnc_display)
         try:
+            if claim:
+                claim(paths.folder)
             _prepare(machine, paths, under, cdrom)
             if point:
                 _hand_on(point.folder, paths.folder)
@@ -286,6 +299,32 @@ def discard(base: MachinePaths, run: str) -> bool:
         if not paths.folder.is_dir():  # another command deleted it meanwhile
             return False
         _delete(paths)
+    return True
+
+
+def discard_left(base: MachinePaths, run: str) -> bool:
+    """Delete a run whose program is gone. False if it is not such a run, or not any more."""
+    paths = run_paths(base, run)
+    if not is_left(paths.folder):
+        return False
+    with _locked(base, fcntl.LOCK_EX):
+        if not is_left(paths.folder):  # another one of this name may have come meanwhile
+            return False
+        if running_pid(paths) is None and _answers(paths):
+            raise LaunchError(f"its QEMU runs, but {paths.pidfile} does not tell the pid")
+        _delete(paths)
+    return True
+
+
+def _answers(paths: MachinePaths) -> bool:
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(1)
+        try:
+            client.connect(str(paths.qmp_socket))
+        except (FileNotFoundError, ConnectionRefusedError):
+            return False
+        except OSError:  # too busy to tell
+            return True
     return True
 
 
@@ -375,10 +414,14 @@ def throwaway(
     """Run a machine on a throwaway layer for the length of a ``with`` block."""
     options = options or RunOptions()
     run = f"t{secrets.token_hex(4)}"
-    paths = start_run(machine, base, run, options)
-    try:
-        # The base's VNC display is not this run's.
-        with connect(dataclasses.replace(machine, vnc_display=options.vnc_display), paths) as vm:
-            yield vm
-    finally:
-        discard(base, run)
+    with contextlib.ExitStack() as held:
+        paths = start_run(
+            machine, base, run, options, claim=lambda folder: held.enter_context(owned(folder))
+        )
+        try:
+            # The base's VNC display is not this run's.
+            own = dataclasses.replace(machine, vnc_display=options.vnc_display)
+            with connect(own, paths) as vm:
+                yield vm
+        finally:
+            discard(base, run)

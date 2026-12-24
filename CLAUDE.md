@@ -9,7 +9,7 @@ interface.
 ## Layout
 - `src/wintage/`: the library and the `wintage` command (Python 3.11+, standard library only).
   `qmp.py` (QMP client), `qemu.py` (command line, start/stop), `vm.py` (screen, keys, states),
-  `throwaway.py` (runs, ready points), `pytest_plugin.py`, `textscreen.py`,
+  `throwaway.py` (runs, ready points), `pruning.py` (what killed programs left), `pytest_plugin.py`, `textscreen.py`,
   `reading.py` (text off a graphics screen), `screentext.py` (its lines, search), `matching.py`
   (regular expressions with a time limit), `fonts.py`, `keys.py`, `png.py`,
   `layouts.py` (US and Russian), `typist.py` (the guest's layout: read, changed),
@@ -95,6 +95,7 @@ uv run wintage key win98se down --highlighted "^Открыть"     # the chosen
 uv run wintage wait win98se --image ok.png  # or --change, or --stable 2: any screen
 uv run wintage key win98se ret --change --stable 1 --shot /tmp/s.png   # act, wait, look
 uv run wintage health win98se               # running, hung or stopped?
+uv run wintage monitor win98se "info registers"               # a command of QEMU's own monitor
 uv run wintage boot win98se@prep d          # boot from the CD from the next reset on; c = the disk
 uv run wintage save win98se tag; uv run wintage load win98se tag
 uv run wintage down win98se
@@ -108,6 +109,7 @@ uv run wintage machines                     # also lists runs, ready points and 
 uv run wintage play win98se@try1 ie-open url=http://10.0.2.2:8000/ title=Home   # or own.toml
 uv run wintage draft win98se@try1 > my.toml # a recipe out of what was done with the run
 uv run wintage down win98se@try1            # stop and delete
+uv run wintage prune                        # delete runs whose test session was killed; never those of `up`
 ```
 - A run can be frozen only while its definition, its CD and the disks under it are as they were at
   its start: after an edit of `machines/<name>.toml`, or `ready --replace` of the point it came

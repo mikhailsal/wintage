@@ -30,8 +30,7 @@ Setup asks for the product key late, after the first reboot. Keep the key in `lo
 win98se-ru-key = "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
 ```
 
-Below, `hmp` means an HMP command sent through QMP (`Vm.qmp.hmp(...)`); TODOS.md has
-`wintage monitor` to replace it.
+Below, `hmp` means a command of QEMU's own monitor: `uv run wintage monitor win98se "..."`.
 
 ## Steps
 1. `uv run wintage up win98se --boot-once d`, then at once

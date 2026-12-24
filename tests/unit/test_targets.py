@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -99,3 +101,13 @@ def test_wrong_options_are_told_before_the_media_are_looked_for(
     for display in (0, -1, 100):  # 0 is the base machine's own
         with pytest.raises(UsageError, match="must be 1 to 99"):
             targets.bring_up(workspace, "m@r", StartOptions(vnc=display))
+
+
+def test_a_connected_machine_plays_the_recipes_of_its_own_workspace(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vm = SimpleNamespace(recipes=None)
+    monkeypatch.setattr(targets, "running_pid", lambda _paths: 1)
+    monkeypatch.setattr(targets, "connect", lambda _machine, _paths: nullcontext(vm))
+    with targets.running(workspace, "m"):
+        assert vm.recipes == workspace.recipes_dir

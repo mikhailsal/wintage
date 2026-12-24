@@ -70,7 +70,8 @@ their own tests.
   and `down` deletes it. `wintage ready` freezes a run (disk layer and memory) into a ready point,
   and `up name@run --ready TAG` goes on from there: a Windows 98 desktop in about 1-3 s instead
   of a boot of about a minute. Several runs work side by side. For pytest there is a
-  `wintage_run` fixture (`wintage.pytest_plugin`).
+  `wintage_run` fixture (`wintage.pytest_plugin`); `wintage prune` deletes what a killed test
+  session left.
 - Recipes: steps with a machine in a TOML file, each with what it waits for. `wintage play`, a
   test (`vm.play`) and an AI agent play the same file, and a failure tells the step, the text on
   the screen and leaves a picture. `wintage draft` makes a recipe out of what was done by hand
