@@ -109,7 +109,8 @@
     be moved by so much, and Windows makes of that what it likes. So the pointer is moved, looked
     for and corrected until it is there. The guest itself tells where it is: Windows keeps the
     place in its memory. The address is found by going to three corners of the screen (about 5 s,
-    once for each start) and kept in `pointer.json` of the run. An address is believed only after
+    once for each start) and kept in `pointer.json` of the run; a ready point hands it on to its
+    runs, whose memory is the same. An address is believed only after
     it has followed a move, so one of an earlier start does no harm. No driver, no guest agent;
   - `clicking.py` finds the text to click on (of several places the only whole line; failing that,
     the only place, or the only whole line, in the active window),

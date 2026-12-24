@@ -1,0 +1,69 @@
+# Windows as installed here shows 65536 colours: white is f8f8f8 in a picture of the screen, and a
+# page's colours do not equal those in its CSS. With "True Color (24 бита)" they are exact.
+# The computer restarts for it, which takes about two minutes. While Windows comes up, the screen may
+# show pink rubbish for some seconds; that goes away by itself.
+# Play it on an idle desktop with no windows open. If True Color is on already, it fails.
+about = "Set the display from 16 to 24 bits a pixel and restart Windows; ends at the desktop"
+params = []
+
+[[step]]
+keys = ["ctrl-esc"]
+until_text = "Выполнить"
+
+[[step]]
+keys = ["up", "up", "up", "ret"]
+until_window = "^Запуск программы$"
+stable = 1
+
+[[step]]  # the fourth tab of the display settings; the list of colours has the focus
+type = "control desk.cpl,,3\n"
+until_window = "^Свойства: Экран$"
+until_highlighted = "^High Color"
+stable = 1
+
+[[step]]
+keys = ["down"]
+until_highlighted = "^True Color"
+
+[[step]]  # the title only: the mouse pointer may lie on a letter of the question
+keys = ["ret"]
+until_window = "^Предупреждение о совместимости$"
+stable = 1
+
+[[step]]  # the first choice: with a restart
+keys = ["ret"]
+until_window = "^Изменение параметров системы$"
+stable = 1
+
+[[step]]  # no: that would start Windows anew on the same DOS, and one of three such starts hung
+keys = ["tab", "ret"]
+until_window = "^Program Manager$"
+stable = 1
+
+[[step]]
+keys = ["ctrl-esc"]
+until_text = "Завершение работы"
+stable = 1
+
+[[step]]
+keys = ["up", "ret"]
+until_window = "^Завершение работы Windows$"
+stable = 1
+
+[[step]]
+click = "^перезагрузить компьютер$"
+stable = 1
+
+[[step]]  # the computer itself starts anew
+keys = ["ret"]
+until_text = "SeaBIOS|keyb ru"
+
+[[step]]
+until_text = '(?m)^Пуск$'
+stable = 10
+timeout = 300
+
+[[step]]  # the pointer keeps its hourglass until the mouse moves; here it hides no dialog's text
+click_at = "700,500"
+until_text = '(?m)^Пуск$'
+stable = 5

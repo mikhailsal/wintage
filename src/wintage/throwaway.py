@@ -8,10 +8,12 @@ idle desktop: its disk layer plus the machine's memory (a QEMU migration to a fi
 started from it goes on from that moment and skips the boot. Memory fits only the disks, the CD
 and the hardware it was made with: a run records them when it starts, a ready point keeps the
 record in ``ready.json``, and memory whose files or definition have changed since is refused.
+If the run was clicked in, its ``pointer.json`` goes along, and the next runs click at once.
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import fcntl
 import json
@@ -25,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.machine import NAME_PATTERN
+from wintage.pointer import KNOWN as POINTER_SPOTS
 from wintage.qemu import LaunchError, MachinePaths, machine_paths, running_pid, start, stop
 from wintage.vm import connect
 
@@ -244,6 +247,8 @@ def start_run(
         machine = dataclasses.replace(machine, vnc_display=options.vnc_display)
         try:
             _prepare(machine, paths, under, cdrom)
+            if point:
+                _hand_on(point.folder, paths.folder)
             memory = point.memory if point else None
             start(machine, paths, cdrom=cdrom, boot_once=options.boot_once, incoming=memory)
         except BaseException:
@@ -264,6 +269,12 @@ def _prepare(machine: Machine, paths: MachinePaths, under: Path | None, cdrom: P
         disks=[_fingerprint(disk) for disk in disks],
         cdrom=_fingerprint(cdrom) if cdrom else None,
     ).write(paths.folder / RUN_RECORD)
+
+
+def _hand_on(old: Path, new: Path) -> None:
+    """Copy where the pointer's place is in the memory: the memory goes on, so it stays there."""
+    with contextlib.suppress(OSError):  # nobody has clicked yet; the first click looks for it
+        shutil.copyfile(old / POINTER_SPOTS, new / POINTER_SPOTS)
 
 
 def discard(base: MachinePaths, run: str) -> bool:
@@ -340,6 +351,7 @@ def _freeze(vm: Vm, record: Record, point: ReadyPoint, new: ReadyPoint) -> Path 
     new.folder.mkdir(mode=PRIVATE)
     try:
         vm.save_memory(new.memory)
+        _hand_on(vm.paths.folder, new.folder)
         # From here on QEMU does not write to the layer, so its size and time are final.
         top = [{**_fingerprint(layer), "file": str(point.disk)}] if layer else []
         # The run's own record of its CD: the file may have been replaced since the check.
