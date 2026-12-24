@@ -272,7 +272,7 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Completed:** 2026-12-24. Windows 98 turns the APIC off while it starts, and QEMU does not put it back into CPUID at a reset, so SeaBIOS leaves the line of the timer masked. Seen in a trace of a scratch copy with an APIC, which then hung at 8505:9DFB as before, and with a boot sector of our own. `-apic` stays; `docs/win98se-install.md` tells why. Not reported to QEMU: the owner decides.
 
 ### A label that grows while the pointer is on its way
-**Completed:** 2026-12-24. Before the button goes down, the pixels right after the text are compared too, as far as the line is high; a caret blinking there is no change. Left as it is: when QEMU answers on neither connection, a button may stay down, and the message says only that the drag was called off (`_release` in `holding.py`); the next command then tells that the machine is hung.
+**Completed:** 2026-12-24. Before the button goes down, the pixels right after the text are compared too, and if they have changed, the line is read again: it must still say the same. Left as it is: when QEMU answers on neither connection, a button may stay down, and the message says only that the drag was called off (`_release` in `holding.py`); the next command then tells that the machine is hung.
 
 ### The mouse in DOS
 
