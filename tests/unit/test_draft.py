@@ -257,6 +257,16 @@ def test_a_new_active_window_is_the_first_thing_to_wait_for() -> None:
         went({"keys": ["a"]}, old, seen("Loading")), went({"keys": []}, new, new)
     )
     assert step["until_window"] == r"^Save \(1\)$"  # after another one had gone by
+    dos = Shown("Ready to play")
+    _, (step, _) = drafted(
+        went({"keys": ["a"]}, old, seen("Starting", "Please wait")), went({"keys": []}, dos, dos)
+    )
+    assert step == {"keys": ["a"], "until_text": "Ready to play"}  # before a full-screen program
+    dos = Shown("C:\\>")  # nothing in it is worth a wait, but that window is gone all the same
+    _, (step, _) = drafted(
+        went({"keys": ["a"]}, old, seen("Starting", "Please wait")), went({"keys": []}, dos, dos)
+    )
+    assert step == {"keys": ["a"], "stable": 1}
     _, (step,) = drafted(went({"keys": ["ret"]}, Shown("C:\\>win"), new))
     assert "until_window" in step  # DOS has no windows
 

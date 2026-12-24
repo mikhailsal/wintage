@@ -307,23 +307,34 @@ def _new_window(step: _Drafted) -> str | None:
     """Return the title of the window that the step has made active, if it is known to be new."""
     if step.before is None:
         return None
-    old = "" if step.before.text is not None else step.before.window
+    old = _title(step.before)
     if old is None:
         return None
     # The later one, if it is known: another may have been active for a moment on the way to it.
-    shown = [each.window for each in (step.then, step.after) if each and each.window]
-    if not shown or shown[0] == old or NO_LETTER in shown[0] or _CLOCK.search(shown[0]):
+    shown = [title for each in (step.then, step.after) if (title := _title(each)) is not None]
+    if not shown or shown[0] in ("", old) or NO_LETTER in shown[0] or _CLOCK.search(shown[0]):
         return None
     failure = step.fields.get("fail_text")
     return None if isinstance(failure, str) and _matches(failure, shown[0]) else shown[0]
 
 
+def _title(shown: Shown | None) -> str | None:
+    """Return the title of the active window: "" if there was none, None if it is not known."""
+    if shown is None:
+        return None
+    return "" if shown.text is not None else shown.window
+
+
 def _came(step: _Drafted, words: Callable[[Shown | None], Words]) -> tuple[list[str], list[str]]:
     """Return the new texts of a web page, and the others.
 
-    The page may have told them only after the step had ended.
+    The page may have told them only after the step had ended, and a window that was active for
+    a moment took its own away.
     """
-    before, after = words(step.before), words(step.after)
+    first, second = step.after, step.then
+    if _title(first) and _title(second) not in (None, _title(first)):
+        first, second = second, None  # that window has gone by, and its texts with it
+    before, after = words(step.before), words(first)
     failure = step.fields.get("fail_text")
 
     def worth(text: str) -> bool:
@@ -337,7 +348,7 @@ def _came(step: _Drafted, words: Callable[[Shown | None], Words]) -> tuple[list[
     page, others = _page_first(new(after.page), after), new(after.lines)
     if not page or not others:
         try:
-            then = words(step.then)
+            then = words(second)
         except FontsMissingError:  # what is known already is enough
             then = Words()
         page = page or _page_first(new(then.page), then)
