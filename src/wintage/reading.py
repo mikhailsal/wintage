@@ -157,7 +157,7 @@ class Reader:
         for columns in map(without_dotted_lines, _colour_columns(image)):
             for (font, y), chains in self._chains(columns, image.height).items():
                 found += _lines(columns, (font, self.fonts[font]), self._last[font], y, chains)
-        clear = [self._begun(image, each) for each in _without_scraps(_without_shadows(found))]
+        clear = _without_scraps([self._begun(image, one) for one in _without_shadows(found)])
         lines = [
             TextLine(resolve(item.options), item.region, item.starts, self._twins_in(item.fonts))
             for item in clear
@@ -167,6 +167,8 @@ class Reader:
 
     def _begun(self, image: RgbImage, text: _Found) -> _Found:
         """Add a first word of one stroke, which the text was read without."""
+        if text.letters <= 1:  # it may be a part of a picture itself
+            return text
         stroke = stroke_before(image, text.region, self.fonts[text.fonts[0]])
         if stroke is None:
             return text
@@ -176,6 +178,7 @@ class Reader:
             options=(chars, " ", *text.options),
             starts=(x, first - self.fonts[text.fonts[0]].space, *text.starts),
             region=Region(x, region.y, region.width + first - x, region.height),
+            clear=(True, text.clear[1]),
         )
 
     def _twins_in(self, fonts: tuple[int, ...]) -> dict[str, str]:
@@ -335,7 +338,7 @@ class _Found(NamedTuple):
     options: tuple[str, ...]  # per character: what it may be
     starts: tuple[int, ...]  # per character: its x
     region: Region
-    alone: bool  # blank columns on both sides
+    clear: tuple[bool, bool]  # are there blank columns to the left, to the right
 
     @property
     def letters(self) -> int:
@@ -410,11 +413,11 @@ def _found(
     index, font = face
     left, right = line[0].x, line[-1].x + line[-1].glyph.width
     mask = (1 << font.height) - 1
-    sides = columns[max(0, left - MARGIN) : left] + columns[right : right + MARGIN]
-    alone = not any(column >> y & mask for column in sides)
+    before, after = columns[max(0, left - MARGIN) : left], columns[right : right + MARGIN]
+    clear = not any(c >> y & mask for c in before), not any(c >> y & mask for c in after)
     region = Region(left, y, right - left, font.height)
     starts, options = zip(*cells, strict=True)
-    return _Found((index,), sum(hit.glyph.ink for hit in line), options, starts, region, alone)
+    return _Found((index,), sum(hit.glyph.ink for hit in line), options, starts, region, clear)
 
 
 def _is_hole(columns: list[int], start: int, end: int, y: int, height: int) -> bool:
@@ -468,8 +471,8 @@ def _without_scraps(found: list[_Found]) -> list[_Found]:
 
     def is_text(item: _Found) -> bool:
         if fonts.intersection(item.fonts):
-            return item.letters > 1 or (item.letters == 1 and item.alone)
-        return item.letters > 1 and item.alone and UNKNOWN not in item.options
+            return item.letters > 1 or (item.letters == 1 and all(item.clear))
+        return item.letters > 1 and all(item.clear) and UNKNOWN not in item.options
 
     return [item for item in found if is_text(item)]
 

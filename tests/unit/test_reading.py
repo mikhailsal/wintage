@@ -170,7 +170,7 @@ def test_a_first_word_of_one_stroke_belongs_to_the_text(reader: Reader, x: int, 
     "spoil",
     [
         (30, 4, 1, 9),  # a longer line
-        (27, 4, 1, 1),  # something to the left of it, or right after it
+        (29, 4, 1, 1),  # something to the left of it, or right after it
         (32, 4, 1, 1),
         (29, 0, 1, 30),  # a frame that touches it
         (30, 7, 1, 1),  # its middle in another colour
@@ -204,6 +204,40 @@ def test_a_chosen_text_may_begin_with_a_stroke_right_at_the_edge() -> None:
     canvas.box((30, 3, 60, HEIGHT), BLACK)
     canvas.write((30, 3), "I HOCKPD", font, WHITE)
     assert read(Reader([font]), canvas) == ["I HOCKPD"]
+
+
+def test_a_first_word_of_one_stroke_in_a_focused_control(reader: Reader) -> None:
+    for left, top in ((29, 2), (28, 3), (26, 3)):  # around the text, or in its cells
+        canvas = Canvas()
+        for x in range(left, 90, 2):
+            canvas.dot(x, top, BLACK)
+        for y in range(top, 20, 2):
+            canvas.dot(left, y, BLACK)
+        canvas.write((30, 3), "I HOCKPD", FONT)
+        assert read(reader, canvas) == ["I HOCKPD"]
+
+
+def test_a_first_word_of_one_stroke_beside_a_radio_button(reader: Reader) -> None:
+    canvas = Canvas()
+    for y, x in enumerate((20, 23, 25, 26, 26, 26, 26, 26, 25, 23, 20)):
+        canvas.dot(x, 3 + y, BLACK)
+    canvas.write((30, 3), "I HOCKPD", FONT)
+    assert read(reader, canvas)[-1] == "I HOCKPD"
+
+
+def test_a_first_word_of_one_stroke_in_a_disabled_text(reader: Reader) -> None:
+    canvas = Canvas()
+    canvas.write((31, 4), "I HOCKPD", FONT, WHITE)
+    canvas.write((30, 3), "I HOCKPD", FONT, GREY)
+    assert read(reader, canvas) == ["I HOCKPD"]
+    canvas.dot(33, 9, WHITE)
+    assert read(reader, canvas) == ["HOCKPD"]
+
+
+def test_a_short_text_is_whole_with_its_first_word(reader: Reader) -> None:
+    canvas = Canvas()
+    canvas.write((30, 3), "I DO", FONT, hot=0)
+    assert read(reader, canvas) == ["I DO"]
 
 
 def test_a_stroke_of_another_colour_is_no_word(reader: Reader) -> None:

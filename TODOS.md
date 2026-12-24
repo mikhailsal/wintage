@@ -280,7 +280,7 @@ The other side of it, also found with a mock only: after `_look_again` has added
 ## Completed
 
 ### A first word of one stroke
-**Completed:** 2026-12-24. "I" in "I accept", or a leading "- ", was left out of the line. It is read now if it stands exactly a space before the text, in its colour, with nothing but the background or the edge of a field around (`strokes.py`). 62 screens of Windows 98 kept from earlier work read as before.
+**Completed:** 2026-12-24. "I" in "I accept", or a leading "- ", was left out of the line. It is read now if it stands exactly a space before the text, in its colour, with nothing right before it but the background or a frame (`strokes.py`). 62 screens of Windows 98 kept from earlier work read as before.
 
 ### Local APIC LINT0 after a Windows 98 reboot
 **Completed:** 2026-12-24. Windows 98 turns the APIC off while it starts, and QEMU does not put it back into CPUID at a reset, so SeaBIOS leaves the line of the timer masked. Seen in a trace of a scratch copy with an APIC, which then hung at 8505:9DFB as before, and with a boot sector of our own. `-apic` stays; `docs/win98se-install.md` tells why. QEMU was not told: by its rules (`docs/devel/llm-usage.rst`) a person writes and files the report, says that AI helped, and reproduces it on the latest release. LEMU, a fork for old machines, has code for it in `apic_reset_common`.
