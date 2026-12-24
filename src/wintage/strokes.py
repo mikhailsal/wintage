@@ -49,9 +49,15 @@ def _is_drawn(image: RgbImage, cell: Region, glyph: Glyph, font: Font) -> bool:
         sum(1 << y for y, dot in enumerate(seen[x :: area.width]) if dot != ground)
         for x in range(area.width)
     ]
-    columns = without_dotted_lines(whole)  # the frame of the focused control may run through it
-    before = [*zip(whole, columns, strict=True)][:margin]
-    if not _is_clear(before, cell.height, touched=glyph.columns[0] != 0):
+    columns = without_dotted_lines(whole)
+    lead = next(x for x, column in enumerate(glyph.columns) if column)
+    for x in range(margin + lead):  # the side of the focus frame may run right before the stroke
+        if _is_dotted(columns[x]):
+            columns[x] = 0
+    full = (1 << cell.height) - 1  # the side of a field goes all the way down
+    if any(column not in (0, full) for column in columns[:margin]):
+        return False
+    if not lead and margin and columns[margin - 1]:  # it touches the stroke
         return False
     drawn = {
         (x, y): seen[y * area.width + margin + x]
@@ -67,18 +73,11 @@ def _is_drawn(image: RgbImage, cell: Region, glyph: Glyph, font: Font) -> bool:
     return any(_is_stroke(drawn, ink, glyph, font) for ink in letter - {ground})
 
 
-def _is_clear(columns: list[tuple[int, int]], height: int, *, touched: bool) -> bool:
-    """Tell whether these columns before a cell hold only background, or the side of a frame.
-
-    Each comes with and without its dotted lines. A frame goes all the way down, a dotted one with
-    every other pixel. A stroke in the first column of its cell is ``touched`` by the last of them.
-    """
-    full = (1 << height) - 1
-    odd = sum(1 << y for y in range(0, height, 2))
-    frames = {0, full, odd, full & ~odd}
-    if touched and columns and columns[-1][0] == full:
-        return False
-    return all(frames.intersection(forms) for forms in columns)
+def _is_dotted(column: int) -> bool:
+    """Tell whether a column holds a dotted line and no more: four dots or more, two rows apart."""
+    dots = column.bit_count()
+    low = column & -column
+    return dots >= DOTS // 2 and column == sum(low << 2 * each for each in range(dots))
 
 
 def _is_stroke(drawn: Dots, ink: bytes, glyph: Glyph, font: Font) -> bool:

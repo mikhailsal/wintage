@@ -24,6 +24,13 @@ def read(reader: Reader, canvas: Canvas) -> list[str]:
     return [line.text for line in reader.read(canvas.image()).lines]
 
 
+def with_a_blank_before(char: str) -> Font:
+    """Return the font with this letter one column further in its cell, as Windows has its "I"."""
+    old = next(glyph for glyph in FONT.glyphs if char in glyph.chars)
+    new = replace(old, columns=(0, *old.columns[:-1]))
+    return replace(FONT, glyphs=tuple(new if glyph is old else glyph for glyph in FONT.glyphs))
+
+
 def test_lines_come_with_their_places_and_the_alphabet_of_the_word(reader: Reader) -> None:
     canvas = Canvas()
     end = canvas.write((7, 3), "ДОСКА PYO.", FONT)
@@ -197,9 +204,7 @@ def test_a_first_word_of_one_stroke_may_stand_at_the_edge_of_a_field(
 
 
 def test_a_chosen_text_may_begin_with_a_stroke_right_at_the_edge() -> None:
-    stroke = next(glyph for glyph in FONT.glyphs if glyph.chars == "I")
-    inner = replace(stroke, columns=(0, *stroke.columns[:2]))  # its cell begins with a blank
-    font = replace(FONT, glyphs=tuple(inner if g is stroke else g for g in FONT.glyphs))
+    font = with_a_blank_before("I")
     canvas = Canvas(paper=WHITE)
     canvas.box((30, 3, 60, HEIGHT), BLACK)
     canvas.write((30, 3), "I HOCKPD", font, WHITE)
@@ -215,6 +220,18 @@ def test_a_first_word_of_one_stroke_in_a_focused_control(reader: Reader) -> None
             canvas.dot(left, y, BLACK)
         canvas.write((30, 3), "I HOCKPD", FONT)
         assert read(reader, canvas) == ["I HOCKPD"]
+
+
+@pytest.mark.parametrize(("left", "top"), [(30, 3), (29, 3), (29, 4)])
+def test_the_frame_of_the_focus_may_run_through_the_cell_of_the_stroke(left: int, top: int) -> None:
+    font = with_a_blank_before("I")
+    canvas = Canvas()
+    for x in range(left + 1, 90, 2):
+        canvas.dot(x, top, GREY)
+    for y in range(top + 1, 20, 2):
+        canvas.dot(left, y, GREY)
+    canvas.write((30, 3), "I HOCKPD", font)
+    assert read(Reader([font]), canvas) == ["I HOCKPD"]
 
 
 def test_a_first_word_of_one_stroke_beside_a_radio_button(reader: Reader) -> None:
