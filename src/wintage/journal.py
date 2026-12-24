@@ -93,6 +93,8 @@ def step_fields(step: Step) -> Fields:
     fields: Fields = {}
     if step.click:
         fields = _click_fields(step.click)
+    if step.wheel:
+        fields["wheel"] = step.wheel
     if step.text:
         fields["type"] = step.text
     if step.keys:
@@ -124,6 +126,8 @@ def _click_fields(click: Click) -> Fields:
         fields["drop_at"] = click.drop.written
     if click.button != "left":
         fields["button"] = click.button
+    if click.hold:
+        fields["hold"] = "-".join(click.hold)
     return {**fields, "double": True} if click.double else fields
 
 

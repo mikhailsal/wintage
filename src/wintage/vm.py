@@ -17,12 +17,18 @@ from wintage.fonts import load_fonts
 from wintage.health import BIOS_TICKS, Probe, parse_registers
 from wintage.holding import held_down
 from wintage.image import Region, crop
-from wintage.keys import button_events, call_off_events, key_events, move_events, parse_combo
+from wintage.keys import (
+    button_events,
+    key_events,
+    move_events,
+    parse_combo,
+)
 from wintage.layouts import check_text
+from wintage.mouse import BUTTON_HOLD_S, COMBO_HOLD_S, drag, holding, roll
 from wintage.pagelink import PageView, look_at_page
 from wintage.playing import RecipeFailedError, play, words_on_screen
 from wintage.png import RgbImage, encode_png, parse_ppm
-from wintage.pointer import NotClickedError, Pointer
+from wintage.pointer import Pointer
 from wintage.qmp import QmpClient, QmpClosedError, QmpError
 from wintage.reading import Reader
 from wintage.recipe import find_recipe
@@ -41,6 +47,7 @@ from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+    from contextlib import AbstractContextManager
 
     from wintage.acting import Outcome
     from wintage.front import Front
@@ -53,11 +60,8 @@ if TYPE_CHECKING:
 
 PRESS_HOLD_S = 0.1
 PRESS_PAUSE_S = 0.04
-COMBO_HOLD_S = 0.6  # where the guest does not tell when it has taken a combination
 TYPE_HOLD_S = 0.04
-BUTTON_HOLD_S = 0.1
 MEMORY_PART = 16 << 20
-DROP_S = 0.3  # what lies under the thing dragged has lit up
 DOUBLE_PAUSE_S = 0.08  # Windows takes two clicks within 0.5 s as a double one
 SAVE_MEMORY_TIMEOUT = 120.0
 WRITER_TIMEOUT = 10.0  # s for the last piece of the memory to reach the disk
@@ -287,26 +291,23 @@ class Vm:
             ):
                 sleep(BUTTON_HOLD_S)
 
-    def drag_to(self, place: tuple[int, int], button: str, sleep: Sleep) -> None:
-        """Press a mouse button where the pointer is, and release it at another place.
+    def roll(self, notches: int, sleep: Sleep | None = None) -> None:
+        """Turn the mouse wheel: down with a number above 0, up with one below."""
+        roll(self, notches, sleep or time.sleep)
 
-        Given up on the way, it is called off with ``esc``: nothing is dropped where it came to.
-        """
-        pointer = Pointer(self, sleep, search=False)
-        if pointer.place() is None:
-            raise NotClickedError("nothing tells where the pointer is")
-        sleep(0)
-        down, up = button_events(button, down=True), button_events(button, down=False)
-        with held_down(self.qmp, down, up, call_off_events(button)):
-            sleep(BUTTON_HOLD_S)
-            try:
-                pointer.hold_at(place, DROP_S)
-            except NotClickedError as error:
-                raise NotClickedError(f"the drag was called off: {error}") from error
+    def holding(self, keys: tuple[str, ...], sleep: Sleep) -> AbstractContextManager[None]:
+        """Keep ctrl or shift down while the mouse does something."""
+        return holding(self, keys, sleep)
+
+    def drag_to(
+        self, place: tuple[int, int], button: str, sleep: Sleep, held: tuple[str, ...] = ()
+    ) -> None:
+        """Press a mouse button where the pointer is, and release it at another place."""
+        drag(self, place, button, sleep, held)
 
     def click(
         self,
-        text: str | None = None,
+        text: str | Click | None = None,
         *,
         at: tuple[int, int] | None = None,
         button: str = "left",
@@ -315,12 +316,13 @@ class Vm:
     ) -> None:
         """Click on a text (a regular expression) or at a place; NotClickedError if it cannot.
 
-        With ``drop`` hold the button until there: ``Drop("Bin")``, ``Drop(by=(50, 0))``.
+        With ``drop`` hold the button until there: ``Drop("Bin")``, ``Drop(by=(50, 0))``. Or give
+        it whole, as with keys held meanwhile: ``Click("a.txt", hold=("ctrl",))``.
         """
-        click = Click(text, at, button, double, drop)
+        click = text if isinstance(text, Click) else Click(text, at, button, double, drop)
         press(self, click, aim(self, click, self.frame()), time.sleep)
 
-    def _held(self, keys: tuple[str, ...]) -> contextlib.AbstractContextManager[None]:
+    def _held(self, keys: tuple[str, ...]) -> AbstractContextManager[None]:
         """Keep keys down together.
 
         Not QMP's ``send-key``: it waits after every key of a combination, going down and up.

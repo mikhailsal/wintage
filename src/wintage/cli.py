@@ -59,7 +59,7 @@ from wintage.cli_wait import (
     spec_from_args,
     watch_time,
 )
-from wintage.clicking import Click, Drop
+from wintage.clicking import Click
 from wintage.journal import recording, step_fields
 from wintage.mcp_tools import serve_stdio
 from wintage.qemu import LaunchError
@@ -206,20 +206,31 @@ def cmd_type(workspace: Workspace, args: argparse.Namespace) -> int:
 
 def cmd_click(workspace: Workspace, args: argparse.Namespace) -> int:
     """Click on a text or at a place; then wait if asked."""
-    button = "right" if args.right else None
+    said = {
+        "click": args.what,
+        "click_at": args.at,
+        "button": "right" if args.right else None,
+        "double": args.double,
+        "drop": args.drop,
+        "drop_at": args.drop_at,
+        "hold": args.hold,
+    }
     try:
-        click = Click.of(
-            args.what,
-            args.at,
-            button,
-            double=args.double,
-            drop=Drop.of(args.drop, args.drop_at),
-        )
+        click = Click.of(said)
     except ValueError as error:
         raise UsageError(str(error)) from error
     if click is None:
         raise UsageError("click on what? Give a text, or --at X,Y")
     return _do(workspace, args, Step(wait=spec_from_args(args), click=click))
+
+
+def cmd_wheel(workspace: Workspace, args: argparse.Namespace) -> int:
+    """Turn the mouse wheel; then wait if asked."""
+    try:
+        step = Step(wait=spec_from_args(args), wheel=args.notches)
+    except ValueError as error:
+        raise UsageError(str(error)) from error
+    return _do(workspace, args, step)
 
 
 def cmd_wait(workspace: Workspace, args: argparse.Namespace) -> int:
@@ -361,8 +372,14 @@ def _add_input_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]
     click.add_argument(
         "--drop-at", metavar="X,Y", help="drag it here, or so far: --drop-at=+100,-20"
     )
+    click.add_argument("--hold", metavar="KEYS", help="with ctrl, shift or ctrl-shift held")
     add_wait_options(click, after_action=True)
     click.set_defaults(handler=cmd_click)
+    wheel = sub.add_parser("wheel", help="turn the mouse wheel: scrolls what has the focus")
+    wheel.add_argument("machine")
+    wheel.add_argument("notches", type=int, help="3 is down, -3 is up")
+    add_wait_options(wheel, after_action=True)
+    wheel.set_defaults(handler=cmd_wheel)
     wait = sub.add_parser("wait", help="wait for text, a window, a picture, a change, ...")
     wait.add_argument("machine")
     add_wait_options(wait, after_action=False)

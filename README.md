@@ -67,6 +67,7 @@ their own tests.
   `--at x,y`, `--right`, `--double`. It needs no driver in the guest. The first click takes
   some 5 s more, unless the run comes from a ready point that was clicked in before.
   `--drop "Корзина"` drags to a text, `--drop-at 400,300` to a place, `--drop-at=+100,-20` so far.
+  `--hold ctrl` keeps a key down meanwhile, `wintage wheel win98se@try1 3` turns the wheel.
 - Throwaway runs: `wintage up win98se@try1` runs the machine on a temporary layer over its disk,
   and `down` deletes it. `wintage ready` freezes a run (disk layer and memory) into a ready point,
   and `up name@run --ready TAG` goes on from there: a Windows 98 desktop in about 1-3 s instead

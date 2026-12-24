@@ -28,6 +28,7 @@ if TYPE_CHECKING:
         (["--at", "3,4", "--double"], Click(at=(3, 4), double=True)),
         (["a", "--drop", "b"], Click("a", drop=Drop("b"))),
         (["a", "--drop-at=-5,+6"], Click("a", drop=Drop(by=(-5, 6)))),
+        (["a", "--hold", "ctrl"], Click("a", hold=("ctrl",))),
         (["OK", "--right", "--text", "Done"], Click("OK", button="right")),
     ],
 )
@@ -56,6 +57,7 @@ def test_the_command_clicks(
         ["--double"],
         ["--drop", "b"],
         ["a", "--drop-at", "b"],
+        ["a", "--hold", "alt"],
     ],
 )
 def test_a_command_without_sense_is_a_usage_error(words: list[str]) -> None:
@@ -83,12 +85,25 @@ def test_the_tool_clicks_first(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     monkeypatch.setattr(mcp_tools, "running", running)
     monkeypatch.setattr(mcp_tools, "recording", recording)
     monkeypatch.setattr(mcp_tools, "perform", perform)
-    given = {"machine": "m@r", "click": "OK", "button": "right", "double": True, "keys": ["ret"]}
+    given = {"machine": "m@r", "click": "OK", "button": "right", "double": True, "wheel": -2}
     with pytest.raises(StoppedError):
         mcp_tools.Toolbox(Workspace(tmp_path)).act(given, Cancel())
-    assert steps == [Step(keys=("ret",), click=Click("OK", button="right", double=True))]
+    assert steps == [Step(wheel=-2, click=Click("OK", button="right", double=True))]
 
 
 def test_the_tool_drags() -> None:
     assert click_of({"click": "a", "drop": "b"}) == Click("a", drop=Drop("b"))
     assert click_of({"click_at": "1,2", "drop_at": "3,4"}) == Click(at=(1, 2), drop=Drop(at=(3, 4)))
+
+
+def test_the_command_turns_the_wheel(monkeypatch: pytest.MonkeyPatch) -> None:
+    steps: list[Step] = []
+
+    def do(_workspace: Workspace, _args: argparse.Namespace, step: Step) -> int:
+        steps.append(step)
+        return 0
+
+    monkeypatch.setattr(cli, "_do", do)
+    assert cli.main(["wheel", "m", "-3"]) == 0
+    assert steps == [Step(wheel=-3)]
+    assert cli.main(["wheel", "m", "101"]) == EXIT_USAGE

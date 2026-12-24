@@ -10,22 +10,28 @@ from typing import TYPE_CHECKING
 
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, crop
+from wintage.keys import parse_combo
 from wintage.matching import SlowPatternError
 from wintage.pointer import NotClickedError
 from wintage.textscreen import TextScreen
 from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from wintage.png import RgbImage
     from wintage.pointer import Place, Sleep
     from wintage.screentext import Match
     from wintage.vm import Vm
 
 BUTTONS = ("left", "right")
+HELD = ("ctrl", "shift")
 DRAWN_S = 0.15  # the pointer is drawn at its new place, and what it points at has lit up
 PAGE_LAG_S = 1.0  # by then a web page has told that it was scrolled: it looks each 0.5 s
 AIMS = 8  # looks at a text that lights up under the pointer, or moves away
 SHOWN = 8  # places to name when a text is there several times
+# The fields of a recipe that say what to click, beside `double`.
+FIELDS = ("click", "click_at", "button", "drop", "drop_at", "hold")
 _PLACE = re.compile(r"\s*(\d{1,5})\s*,\s*(\d{1,5})\s*\Z")
 _WAY = re.compile(r"\s*([+-]\d{1,5})\s*,\s*([+-]\d{1,5})\s*\Z")
 
@@ -83,6 +89,7 @@ class Click:
     button: str = "left"
     double: bool = False
     drop: Drop | None = None  # hold the button until there
+    hold: tuple[str, ...] = ()  # keys that are down meanwhile
 
     def __post_init__(self) -> None:
         """Refuse what cannot be clicked before anything is done."""
@@ -92,24 +99,24 @@ class Click:
             raise ValueError(f"no mouse button {self.button!r}: {' or '.join(BUTTONS)}")
         if self.drop is not None and self.double:
             raise ValueError("a double click drags nothing")
+        if set(self.hold) - set(HELD) or len(set(self.hold)) != len(self.hold):
+            held = "-".join(self.hold)
+            raise ValueError(f"hold ctrl, shift or ctrl-shift during a click, not {held!r}")
         if self.text is not None:
             _check_pattern(self.text, "click on")
 
     @classmethod
-    def of(
-        cls,
-        text: str | None,
-        at: str | None,
-        button: str | None,
-        *,
-        double: bool,
-        drop: Drop | None = None,
-    ) -> Click | None:
-        """Build a click from options as they are written; None if they ask for none."""
+    def of(cls, said: Mapping[str, object]) -> Click | None:
+        """Build a click from the fields of a recipe (see FIELDS); None if they ask for none."""
+        text, at, button, dropped, end, hold = (
+            None if said.get(name) is None else str(said[name]) for name in FIELDS
+        )
+        double, drop = said.get("double") is True, Drop.of(dropped, end)
         if text is None and at is None:
-            if button is not None or double or drop is not None:
+            if double or any(each is not None for each in (button, drop, hold)):
                 raise ValueError(
-                    "a button, a double click or a drop needs a text or a place to click"
+                    "a button, a double click, a drop or a held key needs a text or a place to "
+                    "click"
                 )
             return None
         place = None
@@ -118,12 +125,17 @@ class Click:
             if match is None:
                 raise ValueError(f"a place is x,y in pixels, not {at!r}")
             place = int(match[1]), int(match[2])
-        return cls(text, place, "left" if button is None else button, double, drop)
+        keys = () if hold is None else parse_combo(hold)
+        return cls(text, place, "left" if button is None else button, double, drop, keys)
 
     def describe(self) -> str:
         """Return the click in words, for messages."""
         how = " ".join(
-            [*(["double"] if self.double else []), *(["right"] if self.button == "right" else [])]
+            [
+                *self.hold,
+                *(["double"] if self.double else []),
+                *(["right"] if self.button == "right" else []),
+            ]
         )
         what = repr(self.text) if self.at is None else f"{self.at[0]},{self.at[1]}"
         if self.drop is not None:
@@ -180,10 +192,11 @@ def _stays(vm: Vm, frame: RgbImage, now: RgbImage, end: _Target) -> bool:
 
 def press(vm: Vm, click: Click, aimed: Aimed, sleep: Sleep) -> None:
     """Click where the pointer is, or drag from there."""
-    if aimed.drop is None:
-        vm.press_button(click.button, double=click.double, sleep=sleep)
-    else:
-        vm.drag_to(aimed.drop, click.button, sleep)
+    with vm.holding(click.hold, sleep):
+        if aimed.drop is None:
+            vm.press_button(click.button, double=click.double, sleep=sleep)
+        else:
+            vm.drag_to(aimed.drop, click.button, sleep, click.hold)
 
 
 def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage, Place]:

@@ -14,6 +14,7 @@ import pytest
 from wintage.acting import Step, perform
 from wintage.clicking import Click, Drop
 from wintage.pointer import KNOWN, NotClickedError
+from wintage.screentext import ScreenText
 from wintage.throwaway import ready_names
 from wintage.waiting import WaitSpec
 from wintage.workspace import Workspace, default_root
@@ -81,3 +82,37 @@ def test_the_mouse_drags(vm: Vm) -> None:
     asks = WaitSpec(window="^Подтверждение удаления", stable=1)
     dropped = perform(vm, Step(click=thrown, wait=asks))
     assert dropped.ok, dropped.message
+
+
+def _run(vm: Vm, command: str, wait: WaitSpec) -> None:
+    vm.press("ctrl-esc")
+    vm.wait_for_text("Выполнить")
+    vm.wait(WaitSpec(stable=1))
+    asked = Step(click=Click("Выполнить"), wait=WaitSpec(window="^Запуск", stable=1))
+    assert perform(vm, asked).ok
+    done = perform(vm, Step(f"{command}\n", wait=wait))
+    assert done.ok, done.message
+
+
+def test_a_drag_with_ctrl_copies_and_the_wheel_scrolls(vm: Vm) -> None:
+    file = "c:\\windows\\Рабочий стол\\list.txt"
+    _run(vm, f'command /c dir c:\\windows>"{file}"', WaitSpec(text="(?m)^list$", stable=1))
+    copied = Click("^list$", drop=Drop(at=(500, 300)), hold=("ctrl",))
+    done = perform(vm, Step(click=copied, wait=WaitSpec(text="Копия list", stable=1)))
+    assert done.ok, done.message
+    vm.click("^list$")  # still there: it was not moved
+    _run(vm, f'notepad "{file}"', WaitSpec(window="^list", stable=1))
+    window = _window(vm)
+    vm.move_to((window.x + window.width + 20, 590))  # not over it: the focus counts
+
+    def shown() -> list[str]:  # without the clock
+        screen = vm.read_screen()
+        assert isinstance(screen, ScreenText)
+        return [line.text for line in screen.lines if window.contains(line.region)]
+
+    top = shown()
+    assert len(top) > 10
+    for notches in (3, -3):
+        turned = perform(vm, Step(wheel=notches))
+        assert turned.message.startswith("the screen changed"), turned.message
+        assert (shown() == top) is (notches < 0)

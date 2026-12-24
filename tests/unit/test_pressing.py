@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage.machine import parse_machine
+from wintage.mouse import BUTTON_HOLD_S, COMBO_HOLD_S, DROP_S, NOTCH_S
 from wintage.png import RgbImage
 from wintage.pointer import NotClickedError
 from wintage.qemu import machine_paths
@@ -15,10 +16,7 @@ from wintage.qmp import QmpError
 from wintage.typist import HalfTypedError, NotTypedError
 from wintage.uptake import READ_S, SEEN_S
 from wintage.vm import (
-    BUTTON_HOLD_S,
-    COMBO_HOLD_S,
     DOUBLE_PAUSE_S,
-    DROP_S,
     PRESS_HOLD_S,
     TYPE_HOLD_S,
     Vm,
@@ -451,7 +449,7 @@ class Way:
 @pytest.fixture
 def way(keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch) -> Way:
     way = Way(keyboard)
-    monkeypatch.setattr("wintage.vm.Pointer", way)
+    monkeypatch.setattr("wintage.mouse.Pointer", way)
     return way
 
 
@@ -518,3 +516,45 @@ def test_a_drag_cancelled_before_it_began_presses_nothing(
     with pytest.raises(NotClickedError, match="where the pointer is"):
         vm.drag_to((3, 4), "left", keyboard.sleep)
     assert keyboard.log == []
+
+
+def test_the_wheel_turns_notch_by_notch(vm: Vm, keyboard: Keyboard) -> None:
+    vm.roll(2)
+    vm.roll(-1)
+    down, up = ["+wheel-down", "-wheel-down", NOTCH_S], ["+wheel-up", "-wheel-up", NOTCH_S]
+    assert keyboard.log == [*down, *down, *up]
+
+
+def test_the_wheel_stops_when_it_is_told_to(vm: Vm, keyboard: Keyboard) -> None:
+    def sleep(_seconds: float) -> None:
+        if keyboard.log:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        vm.roll(9, sleep)
+    assert keyboard.log == ["+wheel-down", "-wheel-down"]
+
+
+@pytest.mark.usefixtures("way")
+def test_a_key_is_held_until_the_thing_has_been_dropped(vm: Vm, keyboard: Keyboard) -> None:
+    """The guest knows of the key before the button goes down, and still after it went up."""
+    with vm.holding(("ctrl",), keyboard.sleep):
+        vm.drag_to((3, 4), "left", keyboard.sleep, ("ctrl",))
+    keys = [each for each in keyboard.log if isinstance(each, str)]
+    assert keys == ["+ctrl", "+left", "to 3,4", "-left", "-ctrl"]
+    assert keyboard.looks == 3
+    assert keyboard.log[-2:] == [COMBO_HOLD_S, "-ctrl"]
+
+
+def test_a_drag_with_ctrl_is_not_called_off_with_ctrl_esc(
+    vm: Vm, keyboard: Keyboard, way: Way
+) -> None:
+    """That would open the Start menu."""
+    way.error = NotClickedError("stuck")
+    with (
+        pytest.raises(NotClickedError, match="called off"),
+        vm.holding(("ctrl", "shift"), keyboard.sleep),
+    ):
+        vm.drag_to((3, 4), "left", keyboard.sleep, ("ctrl", "shift"))
+    ends = ["-shift", "-ctrl", "+esc", "-esc", "-left"]
+    assert keyboard.log[-7:] == [*ends, "-shift", "-ctrl"]

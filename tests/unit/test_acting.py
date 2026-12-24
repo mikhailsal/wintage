@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -288,6 +289,9 @@ def test_a_refused_key_after_other_input_does_not_say_that_nothing_was_done(step
 
         def press_button(self, button: str, **_how: object) -> None:
             self.did.append(button)
+
+        def holding(self, _keys: object, _sleep: object) -> AbstractContextManager[None]:
+            return nullcontext()
 
         def press(self, _combo: str, _sleep: Callable[[float], None]) -> None:
             raise NotTypedError("no layout")

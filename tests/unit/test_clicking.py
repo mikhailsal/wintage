@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tomllib
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -10,7 +11,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage import acting
-from wintage.acting import Step, give_input, perform
+from wintage.acting import CLICKED_S, Step, give_input, perform
 from wintage.clicking import PAGE_LAG_S, Click, Drop, aim
 from wintage.draft import Words, write_draft
 from wintage.fontfiles import FontsMissingError
@@ -28,7 +29,7 @@ from wintage.waiting import WaitResult, WaitSpec
 from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen
@@ -77,7 +78,18 @@ class FakeVm:
         sleep(0)
         self.did.append(f"{button} {double}")
 
-    def drag_to(self, place: tuple[int, int], button: str, _sleep: object) -> None:
+    def roll(self, notches: int, _sleep: object) -> None:
+        self.did.append(f"wheel {notches}")
+
+    @contextmanager
+    def holding(self, keys: tuple[str, ...], _sleep: object) -> Iterator[None]:
+        self.did += [f"+{key}" for key in keys]
+        yield
+        self.did += [f"-{key}" for key in keys]
+
+    def drag_to(
+        self, place: tuple[int, int], button: str, _sleep: object, _held: tuple[str, ...]
+    ) -> None:
         self.did.append(f"{button} down to {place[0]},{place[1]}")
 
     def type_text(self, text: str, _sleep: object) -> None:
@@ -392,7 +404,7 @@ def test_a_click_that_makes_no_sense_is_refused(
     text: str | None, at: str | None, button: str | None, *, double: bool, words: str
 ) -> None:
     with pytest.raises(ValueError, match=words):
-        Click.of(text, at, button, double=double)
+        Click.of({"click": text, "click_at": at, "button": button, "double": double})
 
 
 def test_the_way_of_the_pointer_is_no_change_of_the_screen() -> None:
@@ -598,7 +610,7 @@ def test_a_place_to_drop_on_in_a_web_page_is_asked_for_twice() -> None:
 
 def test_a_drag_wants_a_start_and_one_press() -> None:
     with pytest.raises(ValueError, match="needs a text or a place"):
-        Click.of(None, None, None, double=False, drop=Drop("Bin"))
+        Click.of({"drop": "Bin"})
     with pytest.raises(ValueError, match="drags nothing"):
         Click("File", double=True, drop=Drop("Bin"))
 
@@ -625,3 +637,28 @@ def test_a_recipe_drags_with_its_parameters() -> None:
     step = {"click": "{name}", "drop": "^{name} here$", "stable": 1}
     recipe = parse_recipe("r", {"about": "a", "params": ["name"], "step": [step]}, Path())
     assert recipe.fill({"name": "a.b"})[0].click == Click(r"a\.b", drop=Drop(r"^a\.b here$"))
+
+
+def test_keys_are_held_only_while_the_button_is_down() -> None:
+    vm = FakeVm()
+    click = Click.of({"click_at": "3,4", "hold": "ctrl-shift", "button": "right"})
+    assert click is not None
+    assert click.describe() == "ctrl shift right click 3,4"
+    slept: list[float] = []
+    perform(cast("Vm", vm), Step("x", click=click, wheel=-2), slept.append)
+    assert CLICKED_S in slept  # else a browser does not notice the wheel
+    pressed = ["+ctrl", "+shift", "right False", "-ctrl", "-shift"]
+    assert vm.did[1:] == [*pressed, "wheel -2", "x"]
+
+
+@pytest.mark.parametrize("hold", ["alt", "ctrl-ctrl", "a", ""])
+def test_only_ctrl_and_shift_are_held(hold: str) -> None:
+    with pytest.raises(ValueError, match=r"hold ctrl|key combination"):
+        Click.of({"click": "OK", "hold": hold})
+
+
+def test_the_wheel_turns_so_far_and_no_more() -> None:
+    assert Step(wheel=3).acts
+    assert Step(wheel=-3).describe() == "wheel -3"
+    with pytest.raises(ValueError, match="100 notches at most"):
+        Step(wheel=101)
