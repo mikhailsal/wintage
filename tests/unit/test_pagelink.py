@@ -156,6 +156,7 @@ class Endless(http.server.BaseHTTPRequestHandler):
 
 def test_a_program_that_never_ends_its_answer_is_left_alone(tmp_path: Path) -> None:
     guest = Guest(tmp_path, BROWSER)
+    Endless.over.clear()
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Endless) as server:
         server.daemon_threads = False  # they end with the server: none is left to other tests
         threading.Thread(target=server.serve_forever, daemon=True).start()

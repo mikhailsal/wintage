@@ -48,8 +48,10 @@ def roll(vm: Vm, notches: int, sleep: Sleep) -> None:
     Windows makes one notch of those that come before the program in front has taken the first.
     """
     uptake = Uptake(vm, (), sleep)
-    for _ in range(abs(notches)):
+    for notch in range(abs(notches)):
         sleep(0)
+        if notch:
+            uptake.aim()  # another window may have come to the front
         vm.qmp.execute("input-send-event", wheel_events(down=notches > 0))
         vm.wait_read(sleep)
         uptake.wait()

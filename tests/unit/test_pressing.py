@@ -540,6 +540,9 @@ def test_a_notch_waits_until_the_last_one_was_taken(
         def __init__(self, *_: object) -> None:
             keyboard.log.append("look")
 
+        def aim(self) -> None:
+            keyboard.log.append("aimed")
+
         def wait(self) -> None:
             keyboard.log.append("taken")
 
@@ -547,7 +550,7 @@ def test_a_notch_waits_until_the_last_one_was_taken(
     keyboard.unread = [1, 0]  # Windows itself is late for the first one
     vm.roll(2)
     notch = ["+wheel-down", "-wheel-down"]
-    assert keyboard.log == ["look", *notch, 0.02, "taken", *notch, "taken"]
+    assert keyboard.log == ["look", *notch, 0.02, "taken", "aimed", *notch, "taken"]
 
 
 def test_the_wheel_stops_when_it_is_told_to(vm: Vm, keyboard: Keyboard) -> None:
