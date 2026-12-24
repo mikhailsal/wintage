@@ -42,7 +42,7 @@ DOS_DRIVER = "KEYB"
 # One that is only late must not be pressed again: the second would change the layout back.
 CHANGE_S = 5.0
 NOTHING_DONE = "; nothing was typed or pressed"  # how the message ends if it is so
-TRIES = 2  # it loses some that come just after a window has opened
+TRIES = 2  # in case the first press did nothing
 FRONT_S = 1.0  # while a window opens, none has the focus for a moment
 LOOK_S = 0.05
 

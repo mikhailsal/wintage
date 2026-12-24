@@ -63,7 +63,9 @@ STYLE_VISIBLE, STYLE_DISABLED = 0x10000000, 0x08000000
 STYLE_CAPTION = 0x00C00000  # a title bar; a menu or an open list has none
 CLASS_ATOM = 6  # in the record of a class
 QUEUE_DATA = 0x10  # in the segment of a queue: where in the heap the rest is
+QUEUE_WAITING = 6  # there: how many keys and mouse events wait for the program to take them
 QUEUE_FOCUS = 0x1C  # there: the window with the focus, then the active one
+QUEUE_TAKEN = 0x3C  # there: when the last event that it took had come, in ms
 QUEUE_LAYOUT = 0x58  # in the segment: the keyboard layout of the thread
 ATOM_NAMED = 0xC000  # smaller atoms are numbers
 ANSI = {
@@ -132,6 +134,42 @@ def read_front(guest: Guest, size: Size) -> Front:
     front = _look(guest, found, size)
     _save(guest, found)
     return front
+
+
+@dataclass(frozen=True)
+class Inbox:
+    """The keys and mouse events that Windows keeps for a program until it takes them."""
+
+    at: int  # linear address
+
+    def look(self, memory: Memory) -> tuple[int, int]:
+        """Return how many wait, and the time of the last one taken."""
+        raw = _read(memory, self.at, QUEUE_TAKEN + 4)
+        (waiting,) = struct.unpack_from("<H", raw, QUEUE_WAITING)
+        (taken,) = struct.unpack_from("<I", raw, QUEUE_TAKEN)
+        return waiting, taken
+
+
+def find_inbox(guest: Guest) -> Inbox | None:
+    """Find the inbox of the program that listens to the keyboard.
+
+    None if it is a DOS program, or nobody, or if the lists are not where they were last seen: to
+    look for them takes seconds, too long before a key.
+    """
+    for places in _load(guest):
+        for _ in range(ATTEMPTS):
+            with contextlib.suppress(WindowsUnreadError):
+                return _inbox(_Lists(guest, places), places.heap)
+    return None
+
+
+def _inbox(lists: _Lists, heap: int) -> Inbox | None:
+    tops = list(lists.tops())
+    active, focus = lists.in_front(tops)
+    if not lists.is_windows(tops) or not (focus or active):
+        return None
+    record = lists.record(focus or active)
+    return None if lists.kind(record) == DOS_BOX else Inbox(heap + lists.data(record.queue))
 
 
 @dataclass(frozen=True)
@@ -239,12 +277,23 @@ class _Lists:
             return NUMBERED.get(atom, f"#{atom}")
         return _atom(self._atoms, atom).decode("latin-1")
 
-    def front(self, queue: int) -> tuple[int, int]:
-        """Return the active window and the focus of a queue; 0 for none."""
+    def data(self, queue: int) -> int:
+        """Return where in the heap the data of a queue are."""
         start, _size = self.segment(queue)
         (data,) = struct.unpack("<H", _read(self._memory, start + QUEUE_DATA, 2))
-        focus, active = struct.unpack("<2I", self.heap(data + QUEUE_FOCUS, 8))
+        return int(data)
+
+    def front(self, queue: int) -> tuple[int, int]:
+        """Return the active window and the focus of a queue; 0 for none."""
+        focus, active = struct.unpack("<2I", self.heap(self.data(queue) + QUEUE_FOCUS, 8))
         return active, focus
+
+    def in_front(self, tops: list[tuple[int, _Record]]) -> tuple[int, int]:
+        """Return the active window and the focus; 0 for none."""
+        shown = [record for _, record in tops if record.style & STYLE_VISIBLE]
+        rest = [record for _, record in tops]
+        queues = dict.fromkeys(record.queue for record in [*shown, *rest] if record.queue)
+        return next((front for queue in queues if any(front := self.front(queue))), (0, 0))
 
     def layout(self, queue: int) -> int | None:
         """Return the keyboard layout of a thread; None if there is something else."""
@@ -276,8 +325,7 @@ def _front(lists: _Lists, size: Size) -> Front:
     if not lists.is_windows(tops):
         raise WindowsUnreadError("the shell's window is not there")
     shown = [(offset, record) for offset, record in tops if record.style & STYLE_VISIBLE]
-    queues = dict.fromkeys(record.queue for _, record in [*shown, *tops] if record.queue)
-    active, focus = next((front for queue in queues if any(front := lists.front(queue))), (0, 0))
+    active, focus = lists.in_front(tops)
     if active and active not in dict(tops):  # it opened after the list was read
         raise WindowsUnreadError("the active window is not in the list")
     above = True  # only what lies over the active window can be its menu

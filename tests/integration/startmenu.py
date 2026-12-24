@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from wintage.waiting import WaitTimeoutError
-
 if TYPE_CHECKING:
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen
@@ -14,13 +12,9 @@ LAST = "Завершение работы"  # Windows draws a menu from the top 
 
 
 def open_start(vm: Vm) -> AnyScreen:
-    """Press Ctrl+Esc, once more if it was lost, and return the screen with the whole menu.
+    """Press Ctrl+Esc and return the screen with the whole menu.
 
-    A busy computer loses it at times (TODOS.md, "Keys that Windows loses").
+    Once only: the menu may be seconds late, and a second press would close it.
     """
     vm.press("ctrl-esc")
-    try:
-        return vm.wait_for_text(LAST, timeout=15)
-    except WaitTimeoutError:
-        vm.press("ctrl-esc")
-        return vm.wait_for_text(LAST, timeout=60)
+    return vm.wait_for_text(LAST, timeout=60)

@@ -33,7 +33,6 @@ def test_text_comes_out_as_given_in_windows_and_in_dos(wintage_run: StartRun) ->
     if "desktop" not in ready_names(base) or not base.fonts.is_dir():
         pytest.skip("needs win98se with a ready point `desktop` and its fonts")
     vm = wintage_run("win98se", ready="desktop")
-    vm.wait(WaitSpec(stable=2))  # Windows can lose a key pressed right after a ready point
     vm.press("meta_l-r")
     vm.wait(WaitSpec(window="^Запуск программы$", stable=1))
     vm.type_text("notepad\n")

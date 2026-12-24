@@ -18,7 +18,8 @@ interface.
   `health.py` (hang check),
   `pointer.py` (the mouse to a pixel), `clicking.py` (what to click),
   `win9x.py` (the active window and the focus, out of Windows' memory), `front.py` (what it
-  tells), `pagetables.py`, `dosmemory.py` (programs that DOS keeps in memory),
+  tells), `uptake.py` (whether the guest has taken the keys), `pagetables.py`,
+  `dosmemory.py` (programs that DOS keeps in memory),
   `highlight.py` (the chosen line of a menu or a list),
   `targets.py` (`name@run`, start, stop), `acting.py` (click, type, press, wait, look), `tables.py`
   (checked TOML tables), `recipe.py` (format), `playing.py`, `journal.py` (what was done with a
@@ -139,8 +140,10 @@ Typing (`type`; `key` for combinations):
 - Text goes to the window that has the focus: after an Enter or a click that brings another one, wait
   for it before you type (in `act`: a step of its own). If another one comes up while the layout is
   being changed, the rest is `NOT TYPED`, and the message says how much was typed before it.
-- Windows loses a combination now and then, just after a ready point or in a window that has just
-  opened: if nothing changed, press it again. (`type` does so itself with those of the layout.)
+- Keys are not lost on a busy computer, but late: the Start menu may come up 7 s after `ctrl-esc`.
+  Do not press again, wait longer: the second press closes the menu. A combination is held until the
+  program in front has taken it (0.3 s, on a busy computer some seconds), and a letter goes out when
+  the guest has read the last one. A guest that reads no keys for 10 s is told (`NOT TYPED`).
 - Not known: Caps Lock, and Russian left on in DOS by keys pressed by hand.
 - In Windows setup and while Windows boots the layout cannot be read: Latin only, as on a US keyboard.
   So it is in a text mode without `keyb ru` in the memory (a boot menu, a DOS from another disk),

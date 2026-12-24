@@ -10,11 +10,11 @@ import pytest
 from wintage.machine import parse_machine
 from wintage.png import RgbImage
 from wintage.qemu import machine_paths
-from wintage.typist import NotTypedError
+from wintage.typist import HalfTypedError, NotTypedError
+from wintage.uptake import READ_S, SEEN_S
 from wintage.vm import (
     BUTTON_HOLD_S,
     COMBO_HOLD_S,
-    COMBO_SEEN_S,
     DOUBLE_PAUSE_S,
     PRESS_HOLD_S,
     TYPE_HOLD_S,
@@ -38,6 +38,7 @@ class Keyboard:
         self.closed = 0
         self.looks = 0
         self.now = 0.0
+        self.unread: list[int] = []  # so many looks find a key unread, before each input
 
     def execute(self, command: str, arguments: dict[str, list[dict[str, object]]]) -> object:
         if command == "pmemsave":
@@ -52,6 +53,14 @@ class Keyboard:
             self.unanswered = True
             raise error
         return {}
+
+    def hmp(self, command: str) -> str:
+        assert command == "i /1bx 0x64"
+        if self.unread and self.unread[0]:
+            self.unread[0] -= 1
+            return "portb[0x0064] = 0x1d\r\n"
+        del self.unread[:1]
+        return "portb[0x0064] = 0x1c\r\n"
 
     def close(self) -> None:
         self.connections -= 1
@@ -103,7 +112,31 @@ def test_a_guest_that_keeps_no_flags_gets_the_keys_too(vm: Vm, keyboard: Keyboar
     keyboard.blind = True
     vm.press("ctrl-esc")
     assert keyboard.log[-4:-1] == [COMBO_HOLD_S, "-esc", "-ctrl"]
-    assert COMBO_SEEN_S <= keyboard.now < COMBO_SEEN_S + 1
+    assert SEEN_S <= keyboard.now < SEEN_S + 1
+
+
+@pytest.mark.parametrize("taken", [True, False])
+def test_the_keys_go_down_one_by_one_where_the_guest_tells_of_them(
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch, *, taken: bool
+) -> None:
+    class Told:
+        tells = True
+
+        def __init__(self, *_: object) -> None:
+            keyboard.log.append("look")
+
+        def wait(self) -> None:
+            keyboard.log.append("taken")
+            self.tells = taken
+
+        def settle(self) -> None:
+            keyboard.log.append("settled")
+
+    monkeypatch.setattr("wintage.vm.Uptake", Told)
+    vm.press("ctrl-esc")
+    held: list[object] = ["settled"] if taken else [0.02, 0.02, COMBO_HOLD_S]
+    down = ["look", "+ctrl", "taken", "+esc", "taken"]
+    assert keyboard.log[:-1] == [*down, *held, "-esc", "-ctrl"]
 
 
 def test_a_single_key_is_short(vm: Vm, keyboard: Keyboard) -> None:
@@ -116,6 +149,32 @@ def test_typing_gives_a_shifted_character_twice_the_time(vm: Vm, keyboard: Keybo
     hold = TYPE_HOLD_S
     plain = ["+a", hold, "-a", hold]
     assert keyboard.log == [*plain, "+shift", "+b", hold, "-b", "-shift", 3 * hold]
+
+
+def test_no_key_is_sent_before_the_last_one_was_read(vm: Vm, keyboard: Keyboard) -> None:
+    """QEMU keeps 16 bytes for the guest and drops what comes after them."""
+    keyboard.unread = [1, 2]
+    vm.type_text("ab")
+    hold = TYPE_HOLD_S
+    assert keyboard.log == [0.02, "+a", hold, "-a", hold, 0.02, 0.02, "+b", hold, "-b", hold]
+    keyboard.log.clear()
+    keyboard.unread = [1]
+    vm.press("ret")
+    assert keyboard.log[:-1] == [0.02, "+ret", PRESS_HOLD_S, "-ret"]
+
+
+def test_a_guest_that_reads_no_keys_is_told(vm: Vm, keyboard: Keyboard) -> None:
+    keyboard.unread = [0, 0, 10_000]
+    with pytest.raises(HalfTypedError, match=r"not read its keyboard .* \(2 characters were sent"):
+        vm.type_text("abc")
+    assert [event for event in keyboard.log if isinstance(event, str)] == ["+a", "-a", "+b", "-b"]
+    assert READ_S <= keyboard.now < READ_S + 1
+    keyboard.log.clear()
+    for do in (vm.press, vm.type_text):
+        with pytest.raises(NotTypedError, match="busy or hung") as told:
+            do("a")
+        assert not isinstance(told.value, HalfTypedError)
+    assert "+a" not in keyboard.log
 
 
 def test_nothing_is_typed_if_a_character_has_no_key(vm: Vm, keyboard: Keyboard) -> None:

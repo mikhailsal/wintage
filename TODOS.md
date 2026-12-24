@@ -80,18 +80,6 @@ P4 someday.
 **Priority:** P4
 **Depends on:** None
 
-### Keys typed on a loaded host
-
-**What:** Measure how often `type` loses or changes characters on a loaded host, and lengthen the hold if it does.
-
-**Why:** Windows 98 loses a combination released too soon on a loaded host, so `press` holds one until the guest has seen it. `type` holds every character for 40 ms, and a shifted one could suffer the same way.
-
-**Context:** `TYPE_HOLD_S` in `src/wintage/vm.py`. Type a long line with capitals into Notepad or a DOS box in several throwaway runs at once and compare the result.
-
-**Effort:** S
-**Priority:** P2
-**Depends on:** None
-
 ### The mouse beyond a click
 
 **What:** Drag, the wheel, and a mouse in DOS programs.
@@ -138,20 +126,6 @@ P4 someday.
 
 **Effort:** S
 **Priority:** P3
-**Depends on:** None
-
-### Keys that Windows loses
-
-**What:** Find out why Windows 98 now and then does nothing on Ctrl+Esc or Alt+Shift, and press so that it does.
-
-**Why:** A step or a recipe then waits in vain; the answer is only "nothing changed" or a timeout.
-
-**Context:** `Vm._press` in `src/wintage/vm.py` holds the keys until the BIOS flags at 0x417 show them, and 0.6 s more; that is not enough. Measured 2026-12-23 with eight machines at once: Ctrl+Esc 2 s after the ready point `desktop` lost 8 times of 16, on `main` and with the typing of Russian text alike. With three machines Alt+Shift in a Notepad that had just opened was lost 3 times of 20 (`typist.py` presses it again). In DOS none of about 70 was lost. The integration tests open the Start menu with `tests/integration/startmenu.py`, which presses once more: take that out when this is solved, or it hides the loss.
-
-The owner's guess (2026-12-23): mostly combinations are lost. Not only they: in one run of `ie-open` with eight machines at once two characters next to each other went missing, and `http://10.0.2.2:42875/` came out as `http://10.0.2.42875/` in the Open window of Internet Explorer, which completes addresses while one types. The numbers above are all of combinations. To find out, count under the same load, right after a ready point and in a window that has just opened: single keys (a letter, F10, the Windows key alone) against combinations; keys of a combination sent in one QMP command against one by one with a pause; and for each loss write down what the guest saw: the flags at 0x417 over time, the keyboard state that Windows keeps, the active window before and after.
-
-**Effort:** M
-**Priority:** P2
 **Depends on:** None
 
 ### Caps Lock and the layout left on in DOS
@@ -219,18 +193,6 @@ The owner's guess (2026-12-23): mostly combinations are lost. Not only they: in 
 **Why:** Each can make `find` or `wait` miss a text, or a `wait` see one that is not there.
 
 **Context:** Found by the reviews of PR #4; the owner decided on 2026-12-22 to ship with them. Lookalikes: `ScreenText.contains`, `Reader._twins_in` and `_without_shadows`; the real fix is to keep, for every letter read, what its own picture may be, and to match against that. The machine's real fonts have hardly any chains outside tiny sizes. The stroke: `_with_weak` in `reading.py` stops at a space, since a line of the picture beside a label would otherwise read as "I". 640x400 is also a true size of an 80x25 text mode with 8-dot letters (`VideoState.draws`), and QMP does not say which mode is on; comparing blank cells of the text buffer with the picture would. Also noted there: `_best` keeps a copy of the rest of the line at every letter (26 MB for 1200 letters in a row, more than fit on a screen), and `fonts.py` reads 16 of the 32 bits of the NE header's offset.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
-### A key combination can still be lost on a very busy host
-
-**What:** Make `press` certain that Windows 98 acted on a combination such as ctrl-esc, or say that it did not.
-
-**Why:** An agent or a test presses, and nothing happens: the wait after it runs into its timeout.
-
-**Context:** Windows looks whether ctrl is still down only when it gets round to the other key, which is late right after a ready point (cold emulator) or on a busy host. `press` therefore waits until the BIOS shift flags (0x417, Windows keeps them too) show the modifiers and holds the keys for 0.6 s more (`COMBO_HOLD_S` in `src/wintage/vm.py`). Measured on 2026-12-22, ctrl-esc at once after the start: with 0.5 s none of 17 lost at a load average of 25-30 on 8 cores; with the final code 1 of 4 showed no menu within 12 s while the host was so busy that other menus took 6-8 s. Next idea: hold the keys until the screen changes, with a limit; the price is a wait of that limit after every combination that shows nothing (ctrl-c). Single keys were never lost (0 of 14 held for 20 ms).
 
 **Effort:** S
 **Priority:** P3
@@ -511,6 +473,14 @@ The owner's guess (2026-12-23): mostly combinations are lost. Not only they: in 
 **Depends on:** None
 
 ## Completed
+
+### Keys that Windows loses
+
+**What:** Find out why Windows 98 now and then does nothing on Ctrl+Esc or Alt+Shift, or drops typed letters, and send the keys so that it does not.
+
+**Why:** A step or a recipe then waited in vain; the answer was only "nothing changed" or a timeout.
+
+**Completed:** 2026-12-23 (`uptake.py`). Three things looked alike. (1) Most were late, not lost: the Start menu came up to 7 s after the press, and a second press closed it. (2) Windows looks whether ctrl is down when the program takes the other key, so a combination released before that did nothing. The keys now go down one by one and stay until each was taken. On cold machines that got 5 ms of every 95, the old rule lost 6 Ctrl+Esc or Win+R of 32, the new one none of 40; Win+R right after a ready point on nine machines at once: none of 27 lost. (3) QEMU keeps 16 bytes of keys and drops the rest without a word, whole letters next to each other: with the guest's CPU starved a line in Notepad lost letters, and none once each letter waits for the last to be read.
 
 ### Typing Russian text
 
