@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage.acting import Outcome, Step, perform
-from wintage.front import Front, Window
+from wintage.front import Front, Layer, Window
 from wintage.image import Region
 from wintage.journal import Entry, Shown, picture, read_journal, recording, step_fields
 from wintage.png import RgbImage
@@ -39,6 +39,8 @@ class Screens:
     frames: list[RgbImage | Exception] = field(default_factory=lambda: [DOT, SPOT])
     words: str = ""
     titles: list[str | None] = field(default_factory=list)  # of the active window
+    layers: tuple[Layer, ...] = ()
+    menu: TextScreen | None = None
     qmp: QmpClient = field(default_factory=lambda: QmpClient(Path("none")))
 
     def frame(self) -> RgbImage:
@@ -48,14 +50,18 @@ class Screens:
         return frame
 
     def text_screen(self) -> TextScreen:
-        return TextScreen(VideoState(3, 80, 25, 0, 0, 0), (self.words,), ())
+        if self.menu:
+            return self.menu
+        colours = b"\x07" * len(self.words)
+        return TextScreen(VideoState(3, 80, 25, 0, 0, 0), (self.words,), (colours,))
 
     def front(self, _frame: RgbImage, *, search: bool) -> Front:
         assert not search  # it takes seconds
         if not self.titles:
             raise WindowsUnreadError("not where they were last seen")
         title = self.titles.pop(0)
-        return Front(None if title is None else Window("Notepad", title, None), None)
+        active = None if title is None else Window("Notepad", title, None)
+        return Front(active, None, self.layers)
 
 
 @pytest.fixture
@@ -130,6 +136,23 @@ def test_the_title_of_the_active_window_is_kept_beside_the_picture(paths: Machin
     assert entry.after == Shown(picture="00001.png", window="Блокнот")
     entry = record(Screens(paths))
     assert entry.after == Shown(picture="00003.png")  # nobody knows
+
+
+def test_what_tells_the_highlighted_line_is_kept(paths: MachinePaths) -> None:
+    layers = (
+        Layer(Region(1, 2, 3, 4), None, active=True),
+        Layer(Region(0, 0, 9, 9), Region(1, 1, 7, 7), active=False),
+    )
+    shown = record(Screens(paths, titles=["a", "b"], layers=layers)).after
+    assert shown is not None
+    front = shown.front()
+    assert front is not None
+    assert front.layers == layers
+    assert Shown(picture="0.png").front() is None  # nobody knows
+    colours = b"\x70" * 6 + b"\x07" * 2, b"\x07" * 8
+    menu = TextScreen(VideoState(3, 80, 25, 0, 0, 0), (" Open  |", " Save  |"), colours)
+    screens = Screens(paths, [TEXT_MODE, TEXT_MODE], menu=menu)
+    assert record(screens).after == Shown(text=menu.text(), highlighted=("Open",))
 
 
 def test_the_text_of_a_web_page_is_kept_beside_the_picture(
@@ -291,7 +314,7 @@ def test_a_run_deleted_meanwhile_does_not_come_back(paths: MachinePaths, deleted
 
 
 def test_the_text_on_which_a_failure_was_seen_is_kept(paths: MachinePaths) -> None:
-    box = TextScreen(VideoState(3, 80, 25, 0, 0, 0), ("Error 5",), ())
+    box = TextScreen(VideoState(3, 80, 25, 0, 0, 0), ("Error 5",), (b"\x07" * 7,))
     screens = Screens(paths, [TEXT_MODE], "all fine")  # it closes by itself
     with recording(cast("Vm", screens), {}) as result:
         result.take(Outcome(ok=False, message="FAILURE SEEN", frame=TEXT_MODE, screen=box))

@@ -6,8 +6,8 @@ machine has no journal, and what a Python program does with a Vm is not written 
 
 One line of ``steps.jsonl`` is one step, its fields named as in a recipe. A screen is kept as its
 text in a text mode, else as a picture: reading one takes a second, so that is left to the draft.
-The text of a web page and the title of the active window are kept beside its picture: nobody
-could tell them later.
+The text of a web page, the title of the active window and the places of the windows are kept beside
+its picture, and the highlighted lines beside a text: nobody could tell them later.
 """
 
 from __future__ import annotations
@@ -19,6 +19,9 @@ from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
+from wintage.front import Front, Layer
+from wintage.highlight import in_text
+from wintage.image import Region
 from wintage.pagelink import look_at_page
 from wintage.png import RgbImage, decode_png, encode_png
 from wintage.pointer import NOT_CLICKED, NotClickedError
@@ -40,6 +43,7 @@ if TYPE_CHECKING:
 
     Fields = dict[str, object]
     PageLines = tuple[tuple[str, str], ...]
+    Layers = tuple[tuple[str, str | None, bool], ...]
 
 FOLDER = "journal"
 STEPS = "steps.jsonl"
@@ -55,6 +59,16 @@ class Shown:
     picture: str | None = None
     page: PageLines = ()  # the lines of a web page on the picture: the place, the text
     window: str | None = None  # the title of the active one, "" if there is none; None: not known
+    layers: Layers = ()  # the windows, the topmost first: the place, its inside, is it active
+    highlighted: tuple[str, ...] = ()  # the chosen lines of a text mode
+
+    def front(self) -> Front | None:
+        """Return where the windows on the picture were, if that was known."""
+        layers = (
+            Layer(Region.parse(place), Region.parse(inside) if inside else None, active)
+            for place, inside, active in self.layers
+        )
+        return Front(None, None, tuple(layers)) if self.layers else None
 
 
 @dataclass(frozen=True)
@@ -74,7 +88,8 @@ class _Seen:
 
     screen: str | RgbImage
     page: PageLines = ()
-    window: str | None = None
+    front: Front | None = None
+    highlighted: tuple[str, ...] = ()
 
 
 @dataclass
@@ -192,23 +207,35 @@ def _look(vm: Vm, frame: RgbImage | None = None, screen: AnyScreen | None = None
     except (QmpError, OSError, ValueError):  # the last: a picture cut off by a full disk
         return None if frame is None else _Seen(frame)
     if isinstance(screen, TextScreen) and screen.state.draws(frame.width, frame.height):
-        return _Seen(screen.text())
+        return _Seen(screen.text(), highlighted=tuple(line.text for line in in_text(screen)))
     if not isinstance(screen, ScreenText):  # else it was read with the page in it
         screen = ScreenText(())
         with suppress(QmpError, OSError, ValueError):
             screen = look_at_page(vm, frame).on(screen)
     lines = (line for line in screen.lines if line.on_page)
     page = ((str(line.region), line.text) for line in lines if line.region.width > 0)
-    return _Seen(frame, tuple(page), _title(vm, frame))
+    return _Seen(frame, tuple(page), _front(vm, frame))
 
 
-def _title(vm: Vm, frame: RgbImage) -> str | None:
-    """Return the title of the active window; None if it cannot be told at once."""
+def _front(vm: Vm, frame: RgbImage) -> Front | None:
+    """Return the active window and the others; None if they cannot be told at once."""
     try:
-        active = vm.front(frame, search=False).active
+        return vm.front(frame, search=False)
     except (QmpError, OSError, ValueError):  # the last: no Windows 95 or 98
         return None
-    return active.caption if active else ""
+
+
+def _pictured(name: str, seen: _Seen) -> Shown:
+    """Return what is kept of a picture."""
+    if seen.front is None:
+        return Shown(picture=name, page=seen.page)
+    active = seen.front.active
+    layers = (
+        (str(layer.region), str(layer.inside) if layer.inside else None, layer.active)
+        for layer in seen.front.layers
+    )
+    title = active.caption if active else ""
+    return Shown(picture=name, page=seen.page, window=title, layers=tuple(layers))
 
 
 def _write(
@@ -230,9 +257,9 @@ def _write(
                 name = f"{number:05}.png"
                 number += 1
                 (folder / name).write_bytes(encode_png(seen.screen))
-                shown.append(Shown(picture=name, page=seen.page, window=seen.window))
+                shown.append(_pictured(name, seen))
             else:
-                shown.append(Shown(text=seen.screen))
+                shown.append(Shown(text=seen.screen, highlighted=seen.highlighted))
         entry = Entry(did, result.ok, result.message, *shown)
         # half of a character cannot be written as UTF-8; backslashed, it is JSON all the same
         line = json.dumps(asdict(entry), ensure_ascii=False).encode("utf-8", "backslashreplace")
@@ -289,7 +316,9 @@ def _shown(data: dict[str, Any] | None) -> Shown | None:
     if not data:
         return None
     page = tuple((place, text) for place, text in data.get("page", ()))
-    return Shown(data.get("text"), data.get("picture"), page, data.get("window"))
+    layers = tuple((place, inside, active) for place, inside, active in data.get("layers", ()))
+    chosen = tuple(data.get("highlighted", ()))
+    return Shown(data.get("text"), data.get("picture"), page, data.get("window"), layers, chosen)
 
 
 def picture(paths: MachinePaths, name: str) -> RgbImage:

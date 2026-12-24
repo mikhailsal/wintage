@@ -142,18 +142,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P3
 **Depends on:** None
 
-### The draft knows nothing of highlighted lines
-
-**What:** `draft` could say so if the highlighted line it waited for was there before the input, and suggest one after a step with arrow keys.
-
-**Why:** It does so for a text and for the title of a window. A step that walks a menu gets no wait of its own.
-
-**Context:** The line is found on the picture, but only inside the active window and its menus, and the journal keeps only the title of that window (`Shown` in `journal.py`), not its place.
-
-**Effort:** S
-**Priority:** P4
-**Depends on:** None
-
 ### The active window: known gaps
 
 **What:** Other colour schemes of Windows (the highlighted line is looked for in navy only); the highlighted line in lists whose window is not active; looks at a Windows that is still booting in a graphics mode search the whole memory each time (2-5 s); blinking text of a DOS program counts as highlighted (bit 7 of the colours is blinking or a bright background, the BIOS says which at 0x465); a window of a program in the background that has the focus in its own thread, if it lies higher than the active one, may be taken for it.
@@ -278,6 +266,9 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### The draft knows nothing of highlighted lines
+**Completed:** 2026-12-25. The journal keeps the places of the windows beside a picture and the highlighted lines beside a text. After an arrow key `draft` suggests the line that became highlighted, and says so if the one it waited for was highlighted before the input.
 
 ### A first word of one stroke
 **Completed:** 2026-12-24. "I" in "I accept", or a leading "- ", was left out of the line. It is read now if it stands exactly a space before the text, in its colour, with nothing right before it but the background or a frame (`strokes.py`). 62 screens of Windows 98 kept from earlier work read as before.

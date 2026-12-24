@@ -125,9 +125,9 @@ uv run wintage draft win98se@try1 > my-recipe.toml
 ```
 
 (the MCP tool is `draft`). Where a step waited for stillness or for nothing, the draft suggests the
-window that has become active, or a text that was new on the screen, and lists other texts. If the
-browser goes through the [proxy](web-proxy.md), a new text of the web page comes first. A look that
-followed a step becomes the step's wait, and the step keeps its own `fail_text` and `stable`; two
+window that has become active, the line that an arrow key has highlighted, or a text that was new on
+the screen, and lists other texts. If the browser goes through the [proxy](web-proxy.md), a new text
+of the web page comes first. A look that followed a step becomes the step's wait, and the step keeps its own `fail_text` and `stable`; two
 waits that do not fit into one step stay two steps. Check each step, put `{name}` in place of what
 changes, and play the recipe on a fresh run.
 

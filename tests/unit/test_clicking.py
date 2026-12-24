@@ -13,7 +13,7 @@ import pytest
 from wintage import acting
 from wintage.acting import CLICKED_S, Step, give_input, perform
 from wintage.clicking import PAGE_LAG_S, Click, Drop, aim
-from wintage.draft import Words, write_draft
+from wintage.draft import write_draft
 from wintage.fontfiles import FontsMissingError
 from wintage.front import Front, Layer
 from wintage.image import Region
@@ -24,6 +24,7 @@ from wintage.pointer import NotClickedError
 from wintage.qemu import MachinePaths
 from wintage.recipe import parse_recipe
 from wintage.screentext import ScreenText, TextLine
+from wintage.shownwords import Words
 from wintage.textscreen import TextScreen, VideoState
 from wintage.waiting import WaitResult, WaitSpec
 from wintage.win9x import WindowsUnreadError

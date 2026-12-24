@@ -1,42 +1,41 @@
 """A recipe drafted from the journal of a run: the steps done by hand, ready to be edited.
 
 A person or an agent often waits for stillness, or for nothing, and looks. A recipe needs to know
-what it waits for, so the draft suggests a window that was not active before the step, or a text
-that was not on the screen.
+what it waits for, so the draft suggests a window that was not active before the step, a line that
+an arrow key has highlighted, or a text that was not on the screen.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from contextlib import suppress
 from dataclasses import dataclass, field
-from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.clicking import FIELDS
 from wintage.fontfiles import FontsMissingError
-from wintage.image import Region
-from wintage.journal import DEFAULT_TIMEOUT, picture, read_journal
+from wintage.journal import DEFAULT_TIMEOUT, read_journal
+from wintage.keys import parse_combo
 from wintage.matching import SlowPatternError, spans
-from wintage.pagelink import NO_TWINS, merged
 from wintage.png import read_png
 from wintage.pointer import NOT_CLICKED
 from wintage.recipe import as_pattern, escape_places
-from wintage.screentext import ScreenText, TextLine
+from wintage.shownwords import UnreadScreenError, Words, reader
 from wintage.typist import NOTHING_DONE, OLD_NOTHING_DONE
-from wintage.vm import reader_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    from wintage.journal import Entry, PageLines, Shown
+    from wintage.journal import Entry, Shown
     from wintage.machine import Machine
     from wintage.qemu import MachinePaths
 
 INPUT = (*FIELDS, "double", "wheel", "type", "keys")
 SAID = ("until_text", "until_window", "until_highlighted")  # looked for on the whole screen
 PATTERNS = ("click", "drop", *SAID, "fail_text")
+WALKING = {"up", "down", "left", "right", "home", "end", "pgup", "pgdn"}  # through a menu
 SURE = (*SAID, "until_image")  # these name what should come
 MORE = 3  # other new texts to mention
 LONGEST = 60  # characters of a suggested text
@@ -50,21 +49,8 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _UNWRITABLE = re.compile(r"\\N\{[a-z][a-z0-9_]*\}|\\[\s\S]|[\ud800-\udfff]")
 
 
-class UnreadScreenError(ValueError):
-    """The picture of a screen cannot be read any more."""
-
-
 class NothingToDraftError(ValueError):
     """The journal has no step for a recipe."""
-
-
-@dataclass(frozen=True)
-class Words:
-    """The lines of a screen, and a search in it."""
-
-    lines: tuple[str, ...] = ()
-    contains: Callable[[str], bool] = lambda _pattern: False
-    page: tuple[str, ...] = ()  # those of them that a web page told
 
 
 @dataclass
@@ -119,37 +105,7 @@ def _number(fields: Mapping[str, object], name: str, default: float) -> float:
 
 def draft(target: str, machine: Machine, paths: MachinePaths) -> str:
     """Return a recipe made of what was done with a run."""
-    read: dict[bytes, ScreenText] = {}  # by a hash: the pictures would take a gigabyte
-
-    def words(shown: Shown | None) -> Words:
-        if shown is None:
-            return Words()
-        if shown.text is not None:
-            return _of_text(shown.text)
-        name = shown.picture or ""
-        try:
-            frame = picture(paths, name)  # one step often begins with the last screen of another
-        except (OSError, ValueError) as error:
-            raise UnreadScreenError(f"a picture of the journal cannot be read: {error}") from error
-        key = sha256(f"{frame.width}x{frame.height} ".encode() + frame.pixels).digest()
-        if key not in read:
-            read[key] = reader_of(machine, paths).read(frame)
-        return _of_screen(read[key], shown.page)
-
-    return write_draft(target, read_journal(paths), words)
-
-
-def _of_text(text: str) -> Words:
-    return Words(tuple(text.splitlines()), lambda pattern: any(True for _ in spans(pattern, text)))
-
-
-def _of_screen(screen: ScreenText, page: PageLines) -> Words:
-    lines = [
-        TextLine(text, Region.parse(place), (), NO_TWINS, on_page=True) for place, text in page
-    ]
-    whole = merged(screen, lines, lambda _x, _y: True)  # only what was to be seen was kept
-    texts = tuple(text for _place, text in page)
-    return Words(tuple(whole.text().splitlines()), whole.contains, texts)
+    return write_draft(target, read_journal(paths), reader(machine, paths))
 
 
 def write_draft(
@@ -254,22 +210,26 @@ def _drop_lost_picture(step: _Drafted, notes: list[str]) -> None:
 
 def _doubt(step: _Drafted, words: Callable[[Shown | None], Words], notes: list[str]) -> None:
     """Say so if all that the step waited for was there before its input."""
-    if "until_highlighted" in step.fields or not any(name in step.fields for name in INPUT):
+    if not any(name in step.fields for name in INPUT):
         return
-    text, window = step.fields.get("until_text"), step.fields.get("until_window")
+    text, window, line = (step.fields.get(name) for name in SAID)
     old = []
     if isinstance(window, str):
         title = step.before.window if step.before else None
         if not title or not _matches(window, title):  # none was active, or nobody knows
             return
         old.append("This window was active before the input too: it proves nothing.")
-    if isinstance(text, str):
-        try:
+    try:
+        if isinstance(line, str):
+            if not words(step.before).chosen(line):
+                return
+            old.append("This line was highlighted before the input too: it proves nothing.")
+        if isinstance(text, str):
             if not words(step.before).contains(text):
                 return
-        except (SlowPatternError, FontsMissingError, UnreadScreenError):
-            return  # no doubt about it, then: the step keeps what it waited for
-        old.append("This text was on the screen before the input too: it proves nothing.")
+            old.append("This text was on the screen before the input too: it proves nothing.")
+    except (SlowPatternError, FontsMissingError, UnreadScreenError):
+        return  # no doubt about it, then: the step keeps what it waited for
     notes += old
 
 
@@ -282,29 +242,38 @@ def _suggest(step: _Drafted, words: Callable[[Shown | None], Words], notes: list
             raise
         page, texts = [], []
     new = list(dict.fromkeys([*page, *texts]))
-    if page:  # it comes after the title of its window
+    if page:  # it comes after the title of its window, and after a line chosen on the way to it
         title = None
-    if title is None and not new:
+    line = None if title or page else _new_highlight(step, words)
+    if title is not None:
+        notes.append(f"Suggested: the window that came.{_others(' New texts:', new)}")
+        step.fields = _with_window(_without_wait(step), title)
+    elif line is not None:
+        others = [text for text in new if not _matches(line, text)]
+        notes.append(
+            f"Suggested: the line that became highlighted.{_others(' New texts:', others)}"
+        )
+        step.fields = {**_without_wait(step), "until_highlighted": line}
+    elif new:
+        notes.append(f"Suggested: a text that was new on the screen.{_others(' Others:', new[1:])}")
+        step.fields = {**_without_wait(step), "until_text": as_pattern(new[0])}
+    else:
         notes.append("No new text came. Is there something better to wait for?")
         step.fields = _with_some_wait(step)
-        return
-    more = new[1 : 1 + MORE] if title is None else new[:MORE]
-    others = "".join(f" | {text}" for text in more)
-    if title is None:
-        notes.append(
-            f"Suggested: a text that was new on the screen.{others and ' Others:'}{others}"
-        )
-    else:
-        notes.append(f"Suggested: the window that came.{others and ' New texts:'}{others}")
-    kept = _without_wait(step)
-    if title is None:
-        step.fields = {**kept, "until_text": as_pattern(new[0])}
-        return
-    if "stable" not in kept:  # it is active before it is drawn
+
+
+def _others(what: str, texts: Sequence[str]) -> str:
+    """Mention other texts that came, if there are any."""
+    return what + "".join(f" | {text}" for text in texts[:MORE]) if texts else ""
+
+
+def _with_window(kept: dict[str, object], title: str) -> dict[str, object]:
+    """Wait for a window, and until it has been drawn: it is active before that."""
+    if "stable" not in kept:
         kept["stable"] = 1.0
         if isinstance(limit := kept.get("timeout"), int | float):
             kept["timeout"] = limit + 1.0
-    step.fields = {**kept, "until_window": f"^{as_pattern(title)}$"}
+    return {**kept, "until_window": f"^{as_pattern(title)}$"}
 
 
 def _without_wait(step: _Drafted) -> dict[str, object]:
@@ -328,6 +297,42 @@ def _new_window(step: _Drafted) -> str | None:
         return None
     failure = step.fields.get("fail_text")
     return None if isinstance(failure, str) and _matches(failure, shown[0]) else shown[0]
+
+
+def _new_highlight(step: _Drafted, words: Callable[[Shown | None], Words]) -> str | None:
+    """Return a pattern for the line that arrow keys have highlighted, if there is just one."""
+    if not _walks(step.fields) or not _tells_lines(step.before):
+        return None
+    if {"until_change", "region"} <= step.fields.keys():  # what is waited for is somewhere else
+        return None
+    # The later one first: a menu may have been drawn, or walked on, only after the step's end.
+    lines: tuple[str, ...] = ()
+    for shown in (step.then, step.after):
+        with suppress(FontsMissingError):  # the other one may be a text mode
+            lines = lines or words(shown).highlighted
+    if len(lines) != 1 or NO_LETTER in lines[0] or not _LETTERS.search(lines[0]):
+        return None
+    text = _short(lines[0])
+    pattern = f"^{as_pattern(text)}{'$' if text == lines[0] else ''}"
+    failure = step.fields.get("fail_text")
+    failed = isinstance(failure, str) and _matches(failure, lines[0])
+    return None if failed or words(step.before).chosen(pattern) else pattern
+
+
+def _walks(fields: Mapping[str, object]) -> bool:
+    """Tell whether the last key of a step moves along a menu or a list."""
+    keys = fields.get("keys")
+    if not isinstance(keys, list) or not keys:
+        return False
+    with suppress(ValueError):  # no key of ours
+        combo = parse_combo(str(keys[-1]))
+        return len(combo) == 1 and combo[0] in WALKING
+    return False
+
+
+def _tells_lines(shown: Shown | None) -> bool:
+    """Tell whether it is known which lines were highlighted, or that none was."""
+    return shown is not None and (shown.text is not None or bool(shown.layers))
 
 
 def _title(shown: Shown | None) -> str | None:
