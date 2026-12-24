@@ -45,6 +45,7 @@ NOTHING_DONE = "; nothing was typed or pressed"  # how the message ends if it is
 TRIES = 2  # in case the first press did nothing
 FRONT_S = 1.0  # while a window opens, none has the focus for a moment
 LOOK_S = 0.05
+STALL_S = 0.5  # while the guest reads no keys for so long, much may change in it
 
 
 class NotTypedError(ValueError):
@@ -75,6 +76,10 @@ class Keyboard(Protocol):
         """Press a key combination."""
         ...
 
+    def wait_read(self, sleep: Sleep) -> float:
+        """Wait until the guest has read all keys; return the seconds, or raise NotTypedError."""
+        ...
+
 
 class _Board:
     """The layouts of a guest that says nothing about them: Latin, for all we know."""
@@ -89,11 +94,15 @@ class _Board:
         """Change to a layout and see that it is on."""
         raise NotTypedError(f"the {layout.name} layout cannot be chosen: {self._why}")
 
+    def look_again(self) -> None:
+        """See who listens now, after the guest has stood still."""
+
     def finish(self) -> None:
         """See that the text came out, and leave the keyboard as the next one to type expects it."""
 
-    def give_up(self) -> None:
-        """Leave the keyboard so after a failure too, as well as it can be done."""
+    def give_up(self) -> bool:
+        """Leave the keyboard so after a failure too; tell whether it could be done."""
+        return True
 
 
 class _DosBoard(_Board):
@@ -105,18 +114,25 @@ class _DosBoard(_Board):
         self._sleep = sleep
 
     def change(self, layout: Layout) -> None:
-        self.layout = layout  # first: if the press is given up, the keys may have done it already
-        self._guest.press(layout.dos, self._sleep)
+        before, self.layout = self.layout, layout  # a press given up may have done it already
+        try:
+            self._guest.press(layout.dos, self._sleep)
+        except NotTypedError:  # no key went down
+            self.layout = before
+            raise
 
     def finish(self) -> None:
         if self.layout != US:
-            # not with a sleep that may end it: nothing tells of the layout later
-            self._guest.press(US.dos, time.sleep)
+            try:  # not with a sleep that may end it: nothing tells of the layout later
+                self._guest.press(US.dos, time.sleep)
+            except NotTypedError as error:  # but the letters were
+                raise HalfTypedError(f"the {self.layout.name} layout stays on: {error}") from error
             self.layout = US
 
-    def give_up(self) -> None:
-        with contextlib.suppress(QmpError, OSError):
+    def give_up(self) -> bool:
+        with contextlib.suppress(QmpError, OSError, NotTypedError):
             self.finish()
+        return self.layout == US
 
 
 class _WindowsBoard(_Board):
@@ -177,11 +193,17 @@ class _WindowsBoard(_Board):
         """Tell whether the window is there; it must be the same."""
         if front.thread and front.thread != self._thread:
             window = f"{front.active.title!r}" if front.active else "another window"
-            raise NotTypedError(f"{window} came to the front while the layout was being changed")
+            raise NotTypedError(f"{window} came to the front meanwhile")
         return front.layout is not None
 
     def _turned(self, front: Front) -> bool:
         return self._listens(front) and front.layout != self.layout.code
+
+    def look_again(self) -> None:
+        with contextlib.suppress(WindowsUnreadError):
+            front = self._guest.front()
+            if self._listens(front):
+                self.layout = layout_of(front.layout or 0)
 
     def finish(self) -> None:
         """Look once more: a combination pressed twice may have been late, not lost."""
@@ -284,8 +306,15 @@ def choose_layout(guest: Keyboard, text: str, combos: Sequence[str], sleep: Slee
 
 def _change(board: _Board, layout: Layout, what: str, typed: int = 0) -> None:
     """Change the layout, or tell what could not be typed without it."""
-    try:
+    with _telling(what, typed):
         board.change(layout)
+
+
+@contextlib.contextmanager
+def _telling(what: str, typed: int) -> Iterator[None]:
+    """Add to an error what could not be typed, and how much was typed before."""
+    try:
+        yield
     except NotTypedError as error:
         before = f" (typed before it: {typed} characters)" if typed else ""
         kind = HalfTypedError if typed else NotTypedError
@@ -321,6 +350,9 @@ class _Typing:
             if not self.board.changes:  # before the first letter is typed
                 _change(self.board, RUSSIAN, russian)
         for count, char in enumerate(text):
+            with _telling(char, count):
+                if self._guest.wait_read(self._sleep) >= STALL_S and self.board:
+                    self.board.look_again()
             keys = US.keys.get(char)
             if keys is None or keys != RUSSIAN.keys.get(char):
                 keys = self._keys(char, count)
@@ -351,6 +383,10 @@ def press_letter(guest: Keyboard, combo: str, sleep: Sleep, press: Callable[[], 
         if board.layout != RUSSIAN:
             _change(board, RUSSIAN, combo)
         press()
+    except NotTypedError as error:
+        if board.give_up():
+            raise
+        raise HalfTypedError(f"{error}; the {board.layout.name} layout stays on") from error
     except BaseException:
         board.give_up()
         raise

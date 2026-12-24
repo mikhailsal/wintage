@@ -151,22 +151,24 @@ class Inbox:
 
 
 def find_inbox(guest: Guest) -> Inbox | None:
-    """Find the inbox of the program that listens to the keyboard.
+    """Find the inbox of the program that listens to the keyboard; None if it is a DOS one, or none.
 
-    None if it is a DOS program, or nobody, or if the lists are not where they were last seen: to
-    look for them takes seconds, too long before a key.
+    A WindowsUnreadError tells that the lists are not where they were last seen. They are not
+    looked for here: that takes seconds, too long while a key is down.
     """
     for places in _load(guest):
         for _ in range(ATTEMPTS):
             with contextlib.suppress(WindowsUnreadError):
                 return _inbox(_Lists(guest, places), places.heap)
-    return None
+    raise WindowsUnreadError("the windows are not where they were last seen")
 
 
 def _inbox(lists: _Lists, heap: int) -> Inbox | None:
     tops = list(lists.tops())
     active, focus = lists.in_front(tops)
-    if not lists.is_windows(tops) or not (focus or active):
+    if not lists.is_windows(tops):
+        raise WindowsUnreadError("the shell's window is not there")
+    if not (focus or active):
         return None
     record = lists.record(focus or active)
     return None if lists.kind(record) == DOS_BOX else Inbox(heap + lists.data(record.queue))

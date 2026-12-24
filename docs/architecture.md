@@ -42,9 +42,11 @@
     down when the program in front takes the other key out of its queue, not when that key came. So the
     keys of a combination go down one by one, each when the last was taken, and up 3 ticks of the
     guest's clock after the last. Whether one was taken stands in the data of the thread's queue: how
-    many events wait (at 6) and the time of the last one taken (at 0x3C). Where that cannot be read
-    (DOS, setup, a full-screen DOS program, and ctrl-alt-delete, which no program gets), the
-    combination stays down until the BIOS shift flags at 0x417 show it, and 0.6 s more;
+    many events wait (at 6) and the time of the last one taken (at 0x3C). A timer moves that time too,
+    such as the one of a blinking cursor, and a key that is still on its way does not wait yet. So both
+    count only once the guest has read the keyboard and 2 ticks of its clock have passed. Where the
+    queue cannot be read (DOS, setup, a full-screen DOS program, and ctrl-alt-delete, which no program
+    gets), the combination stays down until the BIOS shift flags at 0x417 show it, and 0.6 s more;
   - the active window and the focus (`win9x.py`, `pagetables.py`): Windows 95 and 98 keep the list
     of their windows in memory that every program shares, and so does the place of each window, its
     title, its class and which one is active. It is read from outside, with no program in the guest.
@@ -57,11 +59,13 @@
     machines whose DOS code page is cp866. Windows keeps a layout for each thread, 0x58 bytes into the
     segment of its message queue; that of the window with the focus counts. It is changed with
     Alt+Shift (or Ctrl+Shift), and seen to have changed before the next letter. If it does not change
-    they are pressed again, but only after 5 s: a late one pressed twice would change it back. Nothing is changed while a menu is open (class
-    `#32768`, or `BaseBar` for the Start menu). DOS does not tell its layout, but `keyb ru` has a
-    combination for each: right Ctrl+Shift for Russian, left for Latin; whether the driver is there
-    is seen by its block in the memory (`dosmemory.py`). Where neither is known (setup, a boot
-    menu, a booting Windows), Latin letters go out as on a US keyboard and Russian ones are refused;
+    they are pressed again, but only after 5 s: a late one pressed twice would change it back. When the
+    guest has read no keys for 0.5 s, the window and its layout are looked at again. Nothing
+    is changed while a menu is open (class `#32768`, or `BaseBar` for the Start menu). DOS does not
+    tell its layout, but `keyb ru` has a combination for each: right Ctrl+Shift for Russian, left for
+    Latin; whether the driver is there is seen by its block in the memory (`dosmemory.py`). Where
+    neither is known (setup, a boot menu, a booting Windows), Latin letters go out as on a US keyboard
+    and Russian ones are refused;
   - the highlighted line (`highlight.py`): in a text mode a strip whose background differs from the
     cells above and below it; in a graphics mode a line on the selection colour inside the active
     window or a menu of it;

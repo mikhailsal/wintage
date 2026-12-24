@@ -139,11 +139,13 @@ Typing (`type`; `key` for combinations):
   combination is only a key of the keyboard.
 - Text goes to the window that has the focus: after an Enter or a click that brings another one, wait
   for it before you type (in `act`: a step of its own). If another one comes up while the layout is
-  being changed, the rest is `NOT TYPED`, and the message says how much was typed before it.
+  being changed, or while the guest reads no keys for 0.5 s, the rest is `NOT TYPED`, and the message
+  says how much was typed before it.
 - Keys are not lost on a busy computer, but late: the Start menu may come up 7 s after `ctrl-esc`.
   Do not press again, wait longer: the second press closes the menu. A combination is held until the
-  program in front has taken it (0.3 s, on a busy computer some seconds), and a letter goes out when
-  the guest has read the last one. A guest that reads no keys for 10 s is told (`NOT TYPED`).
+  program in front has taken it (0.5 s, on a busy computer some seconds; 2-5 s more where the windows
+  are not known: the first one on a new machine, each one in the setup and while Windows boots), and
+  a letter goes out when the guest has read the last one. A guest that reads no keys for 10 s is told (`NOT TYPED`).
 - Not known: Caps Lock, and Russian left on in DOS by keys pressed by hand.
 - In Windows setup and while Windows boots the layout cannot be read: Latin only, as on a US keyboard.
   So it is in a text mode without `keyb ru` in the memory (a boot menu, a DOS from another disk),

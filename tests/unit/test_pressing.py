@@ -10,6 +10,7 @@ import pytest
 from wintage.machine import parse_machine
 from wintage.png import RgbImage
 from wintage.qemu import machine_paths
+from wintage.qmp import QmpError
 from wintage.typist import HalfTypedError, NotTypedError
 from wintage.uptake import READ_S, SEEN_S
 from wintage.vm import (
@@ -20,8 +21,10 @@ from wintage.vm import (
     TYPE_HOLD_S,
     Vm,
 )
+from wintage.win9x import TextModeError
 
 if TYPE_CHECKING:
+    from wintage.front import Front
     from wintage.qmp import QmpClient
 
 
@@ -89,6 +92,11 @@ class Keyboard:
 @pytest.fixture
 def keyboard(monkeypatch: pytest.MonkeyPatch) -> Keyboard:
     keyboard = Keyboard()
+
+    def front(_vm: Vm) -> Front:
+        raise TextModeError("a text mode")
+
+    monkeypatch.setattr(Vm, "front", front)
     monkeypatch.setattr("wintage.vm.time.sleep", keyboard.sleep)
     monkeypatch.setattr("wintage.vm.time.monotonic", lambda: keyboard.now)
     return keyboard
@@ -139,6 +147,69 @@ def test_the_keys_go_down_one_by_one_where_the_guest_tells_of_them(
     assert keyboard.log[:-1] == [*down, *held, "-esc", "-ctrl"]
 
 
+# Value: protects=no key stays down when a combination is broken off half-way
+# Value: fails_when=the keys sent before are released only at the end
+# Value: why_new=the other interrupts come when all keys are down; seam=none; no_claim=QEMU
+def test_keys_sent_one_by_one_all_go_up_after_a_failure(
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Broken:
+        tells = True
+
+        def __init__(self, *_: object) -> None:
+            self.waits = 0
+
+        def wait(self) -> None:
+            self.waits += 1
+            if self.waits == 2:
+                raise InterruptedError
+
+    monkeypatch.setattr("wintage.vm.Uptake", Broken)
+    with pytest.raises(InterruptedError):
+        vm.press("ctrl-esc")
+    assert keyboard.log == ["+ctrl", "+esc", "-esc", "-ctrl"]
+
+
+def test_a_press_cancelled_while_windows_is_looked_at_sends_no_key(
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cancelled: list[bool] = []
+
+    def front(_vm: Vm) -> Front:
+        cancelled.append(True)
+        raise TextModeError("a text mode")
+
+    def sleep(_seconds: float) -> None:
+        if cancelled:
+            raise InterruptedError
+
+    monkeypatch.setattr(Vm, "front", front)
+    with pytest.raises(InterruptedError):
+        vm.press("meta_l-r", sleep)
+    assert keyboard.log == []
+
+
+# Value: protects=a combination is not told as pressed when the guest has not read its first key
+# Value: fails_when=the keys after it are sent all the same
+# Value: why_new=the guest always read the keys of a combination; seam=none; no_claim=QEMU
+def test_a_combination_ends_when_the_guest_does_not_read_a_key_of_it(
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Silent:
+        tells = True
+
+        def __init__(self, *_: object) -> None:
+            pass
+
+        def wait(self) -> None:
+            keyboard.unread = [10_000]
+
+    monkeypatch.setattr("wintage.vm.Uptake", Silent)
+    with pytest.raises(HalfTypedError, match=r"busy or hung \(only ctrl went down\)"):
+        vm.press("ctrl-esc")
+    assert [event for event in keyboard.log if isinstance(event, str)] == ["+ctrl", "-ctrl"]
+
+
 def test_a_single_key_is_short(vm: Vm, keyboard: Keyboard) -> None:
     vm.press("ret")
     assert keyboard.log[:-1] == ["+ret", PRESS_HOLD_S, "-ret"]
@@ -163,9 +234,15 @@ def test_no_key_is_sent_before_the_last_one_was_read(vm: Vm, keyboard: Keyboard)
     assert keyboard.log[:-1] == [0.02, "+ret", PRESS_HOLD_S, "-ret"]
 
 
+def test_the_wait_for_the_guest_to_read_is_measured(vm: Vm, keyboard: Keyboard) -> None:
+    keyboard.unread = [3, 0]
+    assert vm.wait_read(keyboard.sleep) == pytest.approx(3 * 0.02)
+    assert vm.wait_read(keyboard.sleep) == 0
+
+
 def test_a_guest_that_reads_no_keys_is_told(vm: Vm, keyboard: Keyboard) -> None:
     keyboard.unread = [0, 0, 10_000]
-    with pytest.raises(HalfTypedError, match=r"not read its keyboard .* \(2 characters were sent"):
+    with pytest.raises(HalfTypedError, match=r"not read its keyboard .*typed before it: 2 char"):
         vm.type_text("abc")
     assert [event for event in keyboard.log if isinstance(event, str)] == ["+a", "-a", "+b", "-b"]
     assert READ_S <= keyboard.now < READ_S + 1
@@ -175,6 +252,15 @@ def test_a_guest_that_reads_no_keys_is_told(vm: Vm, keyboard: Keyboard) -> None:
             do("a")
         assert not isinstance(told.value, HalfTypedError)
     assert "+a" not in keyboard.log
+
+
+def test_an_answer_that_is_not_understood_is_not_taken_for_a_read_keyboard(
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(keyboard, "hmp", lambda _command: "unknown command: 'i'\r\n")
+    with pytest.raises(QmpError, match="unknown command"):
+        vm.type_text("a")
+    assert keyboard.log == []
 
 
 def test_nothing_is_typed_if_a_character_has_no_key(vm: Vm, keyboard: Keyboard) -> None:

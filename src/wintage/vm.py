@@ -195,7 +195,7 @@ class Vm:
 
     def _press(self, keys: tuple[str, ...], sleep: Sleep) -> None:
         sleep(0)
-        wait_read(self, sleep)
+        self.wait_read(sleep)
         if len(keys) == 1:
             with self._held(keys):
                 sleep(PRESS_HOLD_S)
@@ -204,10 +204,13 @@ class Vm:
         sleep(PRESS_PAUSE_S)
 
     def _press_together(self, keys: tuple[str, ...], sleep: Sleep) -> None:
-        uptake = Uptake(self, keys, sleep)
+        uptake = Uptake(self, keys, sleep)  # may take seconds
+        sleep(0)
         with contextlib.ExitStack() as down:
             parts = [keys[at : at + 1] for at in range(len(keys))] if uptake.tells else [keys]
-            for part in parts:
+            for at, part in enumerate(parts):
+                if at:
+                    self._see_read(keys[:at], sleep)
                 down.enter_context(self._held(part))
                 uptake.wait()
             if uptake.tells:
@@ -215,6 +218,16 @@ class Vm:
             else:
                 wait_seen(self, keys, sleep)
                 sleep(COMBO_HOLD_S)
+
+    def _see_read(self, keys: tuple[str, ...], sleep: Sleep) -> None:
+        try:
+            self.wait_read(sleep)
+        except NotTypedError as error:
+            raise HalfTypedError(f"{error} (only {'-'.join(keys)} went down)") from error
+
+    def wait_read(self, sleep: Sleep) -> float:
+        """Wait until the guest has read all keys; return the seconds, or raise NotTypedError."""
+        return wait_read(self, sleep)
 
     def type_text(self, text: str, sleep: Sleep | None = None) -> None:
         """Type Latin and Russian text, one character at a time.
@@ -226,14 +239,8 @@ class Vm:
         sleep = sleep or time.sleep
         check_text(text)  # all of it, or nothing
         with contextlib.closing(strokes(self, text, sleep)) as all_keys:
-            for typed, keys in enumerate(all_keys):
+            for keys in all_keys:
                 sleep(0)
-                try:
-                    wait_read(self, sleep)
-                except NotTypedError as error:
-                    if not typed:
-                        raise
-                    raise HalfTypedError(f"{error} ({typed} characters were sent)") from error
                 with self._held(keys):
                     sleep(TYPE_HOLD_S)
                 # Programs have a buffer too, DOS one of 16 keys: do not hurry.
