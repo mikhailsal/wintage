@@ -110,6 +110,7 @@ def test_a_processor_that_tries_one_instruction_for_ever_is_hung(tmp_path: Path)
         pytest.skip("qemu-system-i386 or qemu-img is not installed")
     machine = load_machine(REPO_MACHINES, "bios-only")
     machine = dataclasses.replace(machine, name="loop", disk=Disk("disk.qcow2", "1M"))
+    machine = dataclasses.replace(machine, boot_menu_ms=0)  # else it stays there for 30 s
     paths = machine_paths(tmp_path / "var", machine.name)
     paths.folder.mkdir(parents=True)
     # sti; mov eax, cr0; or al, 8 (TS); mov cr0, eax; fninit; jmp $

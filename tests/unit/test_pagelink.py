@@ -6,7 +6,6 @@ import contextlib
 import http.server
 import json
 import threading
-import time
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -140,15 +139,16 @@ def test_a_page_that_has_moved_says_so(guest: Guest, proxy: WebProxy) -> None:
 
 
 class Endless(http.server.BaseHTTPRequestHandler):
+    over = threading.Event()
+
     def do_GET(self) -> None:
         self.send_response(200)
         if self.path == "/ours":
             self.send_header(ANSWERS, "1")
         self.end_headers()
         with contextlib.suppress(OSError):
-            while True:
+            while not self.over.wait(0.01):
                 self.wfile.write(b"x")
-                time.sleep(0.01)
 
     def log_message(self, *args: object) -> None:
         """Say nothing."""
@@ -156,14 +156,18 @@ class Endless(http.server.BaseHTTPRequestHandler):
 
 def test_a_program_that_never_ends_its_answer_is_left_alone(tmp_path: Path) -> None:
     guest = Guest(tmp_path, BROWSER)
+    Endless.over.clear()
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Endless) as server:
-        server.daemon_threads = True
+        server.daemon_threads = False  # they end with the server: none is left to other tests
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        remember_proxy(guest.paths, server.server_address[1])
-        assert guest.read().text() == "Home"
-        with pytest.raises(NoProxyError, match="does not end"):
-            ask_proxy(server.server_address[1], "/ours", 0.2)
-        server.shutdown()
+        try:
+            remember_proxy(guest.paths, server.server_address[1])
+            assert guest.read().text() == "Home"
+            with pytest.raises(NoProxyError, match="does not end"):
+                ask_proxy(server.server_address[1], "/ours", 1)
+        finally:
+            Endless.over.set()
+            server.shutdown()
 
 
 @pytest.mark.parametrize(

@@ -531,6 +531,28 @@ def test_the_wheel_turns_notch_by_notch(vm: Vm, keyboard: Keyboard) -> None:
     assert keyboard.log == [*down, *down, *up]
 
 
+def test_a_notch_waits_until_the_last_one_was_taken(
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Told:
+        tells = True
+
+        def __init__(self, *_: object) -> None:
+            keyboard.log.append("look")
+
+        def aim(self) -> None:
+            keyboard.log.append("aimed")
+
+        def wait(self) -> None:
+            keyboard.log.append("taken")
+
+    monkeypatch.setattr("wintage.mouse.Uptake", Told)
+    keyboard.unread = [1, 0]  # Windows itself is late for the first one
+    vm.roll(2)
+    notch = ["+wheel-down", "-wheel-down"]
+    assert keyboard.log == ["look", *notch, 0.02, "taken", "aimed", *notch, "taken"]
+
+
 def test_the_wheel_stops_when_it_is_told_to(vm: Vm, keyboard: Keyboard) -> None:
     def sleep(_seconds: float) -> None:
         if keyboard.log:

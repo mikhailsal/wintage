@@ -140,8 +140,10 @@
     A drag given up on the way is called off: `esc` and the release of the button go to QEMU in one
     command, so nothing is dropped half-way, even if the connection was lost.
   - the wheel is two buttons of QMP, `wheel-down` and `wheel-up`, a press for each notch. Windows 98
-    knows it with no driver. Keys held during a click go down before the button and up 0.6 s after
-    it: a program looks at them when it gets to the button;
+    knows it with no driver, but takes notches that come together for one: each waits until the
+    program in front has taken the last one (`uptake.py`), 0.1-0.2 s. If it takes none for 10 s, the rest goes out
+    unwatched, as keys do. Keys held during a click go
+    down before the button and up 0.6 s after it: a program looks at them when it gets to the button;
 - **Interfaces**: the `wintage` command (`cli.py`, `cli_text.py`, `cli_wait.py`, `cli_recipe.py`), a pytest
   plugin (`pytest_plugin.py`: the `wintage_run` fixture) and an MCP server for AI agents. What
   `name@run` means, and how machines start, stop and freeze, is shared (`targets.py`).
