@@ -51,8 +51,9 @@ def _is_drawn(image: RgbImage, cell: Region, glyph: Glyph, font: Font) -> bool:
     ]
     columns = without_dotted_lines(whole)
     lead = next(x for x, column in enumerate(glyph.columns) if column)
+    under = 1 << font.ascent + 1  # the line under a hot key
     for x in range(margin + lead):  # the side of the focus frame may run right before the stroke
-        if _is_dotted(columns[x]):
+        if _is_dotted(columns[x]) or _is_dotted(columns[x] & ~under):
             columns[x] = 0
     full = (1 << cell.height) - 1  # the side of a field goes all the way down
     if any(column not in (0, full) for column in columns[:margin]):
@@ -89,8 +90,9 @@ def _is_stroke(drawn: Dots, ink: bytes, glyph: Glyph, font: Font) -> bool:
         if column >> y & 1
     }
     line = {(x, font.ascent + 1) for x in range(glyph.width)}  # under a hot key
+    seen = {place for place in line if place[0] >= min(stroke)[0]}  # the focus may hide the rest
     main = {place for place, dot in drawn.items() if dot == ink}
-    if main not in (stroke, stroke | line):
+    if main - line != stroke or (main & line and not seen <= main):
         return False
     rest = {place: dot for place, dot in drawn.items() if dot != ink}
     edge = {(x + 1, y + 1) for x, y in main if y + 1 < font.height} - main

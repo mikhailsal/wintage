@@ -167,8 +167,8 @@ class Reader:
 
     def _begun(self, image: RgbImage, text: _Found) -> _Found:
         """Add a first word of one stroke, which the text was read without."""
-        if text.letters <= 1:  # it may be a part of a picture itself
-            return text
+        if not text.letters or (text.letters == 1 and not all(text.clear)):
+            return text  # it may be a part of a picture itself
         stroke = stroke_before(image, text.region, self.fonts[text.fonts[0]])
         if stroke is None:
             return text

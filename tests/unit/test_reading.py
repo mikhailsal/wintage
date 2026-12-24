@@ -234,6 +234,23 @@ def test_the_frame_of_the_focus_may_run_through_the_cell_of_the_stroke(left: int
     assert read(Reader([font]), canvas) == ["I HOCKPD"]
 
 
+@pytest.mark.parametrize("top", [3, 4])
+def test_the_frame_of_the_focus_may_cross_the_line_under_the_stroke(top: int) -> None:
+    font = with_a_blank_before("I")
+    canvas = Canvas()
+    canvas.write((30, 3), "I DO", font, hot=0)
+    for y in range(top, 20, 2):
+        canvas.dot(30, y, GREY)
+    assert read(Reader([font]), canvas) == ["I DO"]
+
+
+def test_a_single_letter_keeps_its_first_word_of_one_stroke(reader: Reader) -> None:
+    canvas = Canvas()
+    canvas.write((30, 3), "I D", FONT)
+    canvas.write((30, 17), "HOCKPD", FONT)
+    assert read(reader, canvas) == ["I D", "HOCKPD"]
+
+
 def test_a_first_word_of_one_stroke_beside_a_radio_button(reader: Reader) -> None:
     canvas = Canvas()
     for y, x in enumerate((20, 23, 25, 26, 26, 26, 26, 26, 25, 23, 20)):
