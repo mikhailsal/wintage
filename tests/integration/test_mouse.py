@@ -94,6 +94,23 @@ def _run(vm: Vm, command: str, wait: WaitSpec) -> None:
     assert done.ok, done.message
 
 
+def test_the_mouse_clicks_in_a_dos_program(vm: Vm) -> None:
+    _run(vm, "command.com", WaitSpec(change=True, stable=2))
+    vm.press("alt-ret")  # the full screen: a text mode
+    vm.wait_for_text(">$")
+    vm.wait(WaitSpec(stable=1))
+    assert perform(vm, Step("edit\n", wait=WaitSpec(text="F1=Справка", stable=1))).ok
+    opened = perform(vm, Step(click=Click("Файл"), wait=WaitSpec(text="Открыть", stable=1)))
+    assert opened.ok, opened.message
+    chosen = perform(vm, Step(click=Click("Открыть"), wait=WaitSpec(text="Папки:", stable=1)))
+    assert chosen.ok, chosen.message
+    inside = Step(click=Click(r"\.\. ", double=True), wait=WaitSpec(text=r"C:\\WINDOWS +█"))
+    entered = perform(vm, inside)  # up from the folder of the desktop
+    assert entered.ok, entered.message
+    with pytest.raises(NotClickedError, match="nothing can be dragged"):
+        vm.click(Click("Файлы:", drop=Drop("Папки:")))
+
+
 def test_a_drag_with_ctrl_copies_and_the_wheel_scrolls(vm: Vm) -> None:
     file = "c:\\windows\\Рабочий стол\\list.txt"
     _run(vm, f'command /c dir c:\\windows>"{file}"', WaitSpec(text="^list$", stable=1))

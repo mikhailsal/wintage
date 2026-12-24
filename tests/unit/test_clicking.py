@@ -65,6 +65,9 @@ class FakeVm:
     def read_screen(self, _frame: RgbImage, _page: PageView | None = None) -> AnyScreen:
         return self.screen
 
+    def text_screen(self) -> TextScreen | None:
+        return self.screen if isinstance(self.screen, TextScreen) else None
+
     def front(self, _frame: RgbImage) -> Front:
         if self.windows is None:
             raise WindowsUnreadError("not Windows")
@@ -383,9 +386,31 @@ def test_a_screen_nobody_can_read_is_not_clicked() -> None:
     assert (outcome.message, vm.did) == ("NOT CLICKED: no fonts", [])
 
 
-def test_a_text_mode_has_nothing_to_click_at() -> None:
-    with pytest.raises(NotClickedError, match="text mode"):
-        place("C:", TextScreen(VideoState(3, 80, 25, 0, 0, 0), ("C:",), ()))
+def dos(*lines: str) -> TextScreen:
+    """Return a text mode that fits the frames here, 25 cells of 8 pixels by 5 of 12."""
+    return TextScreen(VideoState(3, 25, 5, 0, 0, 0), lines, ())
+
+
+def test_a_text_of_a_text_mode_is_clicked() -> None:
+    assert place("C:", dos("  File", "", "  C:")) == (3 * 8, 2 * 12 + 11)
+
+
+def test_a_line_of_a_text_mode_that_goes_away_is_not_clicked() -> None:
+    class Closing(FakeVm):
+        def move_to(self, place: tuple[int, int], sleep: object) -> None:
+            super().move_to(place, sleep)
+            self.screen = dos("C:")
+
+    vm = Closing(dos("Open"))
+    with pytest.raises(NotClickedError, match="'Open' is not on the screen"):
+        aim(cast("Vm", vm), Click("Open"), BEFORE, lambda _seconds: None)
+
+
+def test_nothing_is_dragged_in_a_text_mode() -> None:
+    vm = FakeVm(dos("Open", "Close"))
+    with pytest.raises(NotClickedError, match="nothing can be dragged"):
+        aim(cast("Vm", vm), Click("Open", drop=Drop("Close")), BEFORE, lambda _seconds: None)
+    assert vm.did == []
 
 
 @pytest.mark.parametrize(

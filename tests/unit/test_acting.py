@@ -17,6 +17,7 @@ from wintage.layouts import RUSSIAN, US
 from wintage.machine import parse_machine
 from wintage.matching import SlowPatternError
 from wintage.png import RgbImage
+from wintage.qemu import machine_paths
 from wintage.qmp import QmpClosedError
 from wintage.textscreen import TextScreen, VideoState
 from wintage.typist import NOTHING_DONE, HalfTypedError, NotTypedError
@@ -32,6 +33,7 @@ from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from wintage.pagelink import PageView
     from wintage.vm import Vm
@@ -353,6 +355,36 @@ def test_a_failure_left_from_before_is_told_from_a_new_one(
     assert outcome.message == "FAILURE SEEN: the screen shows 'Error'"
     ((spec, _),) = vm.waits  # for stillness too: a failure may show before the screen reacts
     assert (spec.fail_text, set(spec.old_failures)) == (r"Error \d", old)
+
+
+def test_a_failure_right_after_a_click_in_a_text_mode_is_a_new_one(tmp_path: Path) -> None:
+    """The text of such a mode is that of now, not that of a picture taken before."""
+
+    class DosVm(FakeVm):
+        paths = machine_paths(tmp_path, "m")
+
+        def text_screen(self) -> TextScreen:
+            words = "Error" if self.did else "fine"
+            return TextScreen(VideoState(3, 80, 25, 0, 0, 0), (words,), ())
+
+        def read_screen(self, _frame: RgbImage, _page: PageView | None) -> TextScreen:
+            return self.text_screen()
+
+        def pointer_place(self) -> None:
+            """Tell nothing, as in a text mode."""
+
+        def move_to(self, _place: tuple[int, int], _sleep: Callable[[float], None]) -> None:
+            """Pretend that there is a mouse."""
+
+        def press_button(self, button: str, **_how: object) -> None:
+            self.did.append(button)
+
+        def holding(self, _keys: object, _sleep: object) -> AbstractContextManager[None]:
+            return nullcontext()
+
+    vm = DosVm(SEEN, before=RgbImage(720, 400, bytes(720 * 400 * 3)))
+    act(vm, Step(click=Click(at=(1, 1)), wait=WaitSpec(change=True, fail_text="Error")))
+    assert [set(spec.old_failures) for spec, _ in vm.waits] == [set()]
 
 
 def test_a_failure_that_went_away_while_the_screen_reacted_counts_when_it_is_back() -> None:

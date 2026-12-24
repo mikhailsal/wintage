@@ -314,7 +314,7 @@ def build_parser() -> argparse.ArgumentParser:
     shot.set_defaults(handler=cmd_shot)
     whole = sub.add_parser("text", help="print the text on the screen")
     whole.set_defaults(handler=cmd_text)
-    find = sub.add_parser("find", help="where is this text? (graphics modes)")
+    find = sub.add_parser("find", help="where is this text?")
     find.set_defaults(handler=cmd_find)
     for reading in (whole, find):
         reading.add_argument("machine")

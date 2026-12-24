@@ -6,6 +6,7 @@ import re
 import sys
 from typing import TYPE_CHECKING
 
+from wintage.cells import on_pixels, text_mode
 from wintage.cli_wait import print_screen
 from wintage.fontfiles import FontsMissingError, fetch_fonts
 from wintage.highlight import in_text, in_windows
@@ -42,8 +43,8 @@ def print_front(vm: Vm) -> int:
 
     That is the active window, what has the focus, the keyboard layout and the highlighted lines.
     """
-    screen, frame = vm.text_screen(), vm.frame()
-    if screen is not None and screen.state.draws(frame.width, frame.height):
+    frame = vm.frame()
+    if screen := text_mode(vm, frame):
         found = [f"highlighted\t{line.row()}" for line in in_text(screen)]
     else:
         front = vm.front(frame)
@@ -78,7 +79,8 @@ def print_places(vm: Vm, pattern: str, *, active: bool = False) -> int:
     """Print where a regular expression matches: the point to click, then the line."""
     screen = _screen(vm, active=active)
     if isinstance(screen, TextScreen):
-        raise UsageError("the screen is in a text mode, it has no pixels to point at: use `text`")
+        frame = vm.frame()
+        screen = on_pixels(screen, frame.width, frame.height)
     matches = screen.find(pattern)
     for match in matches:
         x, y = match.center

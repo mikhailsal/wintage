@@ -118,6 +118,13 @@
     once for each start) and kept in `pointer.json` of the run; a ready point hands it on to its
     runs, whose memory is the same. An address is believed only after
     it has followed a move, so one of an earlier start does no harm. No driver, no guest agent;
+  - `cells.py` does the same in a text mode, for a DOS program on the full screen. There each driver
+    keeps the place in its own way, but the screen shows it: the driver exchanges the colours of the
+    pointer's cell and puts them back when it leaves. So the pointer is sent to the corner, where it
+    is for sure, and from there to the cell, 8 units of the mouse a column and 16 a row. The two
+    cells whose colours changed in the same bits tell where it came to; if that is another cell, it
+    goes on from there. A program that draws its pointer otherwise, or has none, is told. Nothing is
+    dragged there: while a button is down the colours tell of the program's own marks as well;
   - `clicking.py` finds the text to click on (of several places the only whole line; failing that,
     the only place, or the only whole line, in the active window),
     and clicks in its lowest row of pixels: the arrow

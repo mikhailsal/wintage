@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from wintage.cells import on_pixels, text_mode
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, crop
 from wintage.keys import parse_combo
@@ -172,6 +173,8 @@ def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> Aim
     if drop is None:
         now, start = _aim(vm, click, frame, sleep)
         return Aimed(now, targets=(start,))
+    if text_mode(vm, frame):  # nothing would tell where the pointer is on its way
+        raise NotClickedError("the screen is in a text mode: nothing can be dragged there")
     for _ in range(AIMS):
         # Looked for first, for the last thing before the button is a look at the start.
         end = None if drop.by else _target(vm, Click(drop.text, drop.at), frame)
@@ -194,7 +197,7 @@ def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> Aim
 
 def _stays(vm: Vm, frame: RgbImage, now: RgbImage, target: _Target) -> bool:
     """Tell whether what was found is still what it was when it was looked for."""
-    return target.line is None or (_same(frame, now, target.line) and _in_front(vm, now, target))
+    return target.line is None or (_same(vm, frame, now, target) and _in_front(vm, now, target))
 
 
 @contextlib.contextmanager
@@ -264,7 +267,7 @@ def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage,
             told = target
             sleep(PAGE_LAG_S)
         now = vm.frame()  # reading takes a second too: the last thing before the click is a look
-        same = target.line is None or _same(frame, now, target.line)
+        same = _same(vm, frame, now, target)
         if settled and same and _in_front(vm, now, target):
             return now, target
         if not same:
@@ -274,10 +277,17 @@ def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage,
     raise NotClickedError(f"{click.text!r} does not stay in one place")
 
 
-def _same(frame: RgbImage, now: RgbImage, part: Region) -> bool:
-    """Tell whether a part of the screen looks the same on both."""
-    sizes = (frame.width, frame.height), (now.width, now.height)
-    return sizes[0] == sizes[1] and crop(frame, part) == crop(now, part)
+def _same(vm: Vm, frame: RgbImage, now: RgbImage, target: _Target) -> bool:
+    """Tell whether the line of a target looks the same on both; in a text mode, reads so still."""
+    if target.line is None:
+        return True
+    if (frame.width, frame.height) != (now.width, now.height):
+        return False
+    if target.in_cells:
+        screen = text_mode(vm, now)
+        lines = on_pixels(screen, now.width, now.height).lines if screen else ()
+        return any((_upper(line.region), line.text) == (target.line, target.text) for line in lines)
+    return crop(frame, target.line) == crop(now, target.line)
 
 
 def _in_front(vm: Vm, frame: RgbImage, target: _Target) -> bool:
@@ -298,6 +308,7 @@ class _Target:
     on_page: bool = False  # it is a web page that has told the text
     moved: bool = False  # and it has said since that it moves
     text: str = ""
+    in_cells: bool = False  # it is in a text mode, where the pointer changes a cell of the line
 
 
 def _target(vm: Vm, click: Click, frame: RgbImage) -> _Target:
@@ -307,8 +318,9 @@ def _target(vm: Vm, click: Click, frame: RgbImage) -> _Target:
     pattern = click.text or ""
     try:
         screen = vm.read_screen(frame)
+        in_cells = isinstance(screen, TextScreen)
         if isinstance(screen, TextScreen):
-            raise NotClickedError("the screen is in a text mode, it has no pixels to click at")
+            screen = on_pixels(screen, frame.width, frame.height)
         matches = [match for match in screen.find(pattern) if match.text]
         if not matches:
             spread = any("\n" in text for text in screen.matching(pattern))
@@ -319,7 +331,7 @@ def _target(vm: Vm, click: Click, frame: RgbImage) -> _Target:
     match, chosen = _meant(vm, frame, matches, pattern)
     told = match.line
     line = _upper(told.region)
-    return _Target(_spot(match), line, chosen, told.on_page, told.moved, told.text)
+    return _Target(_spot(match), line, chosen, told.on_page, told.moved, told.text, in_cells)
 
 
 def _upper(line: Region) -> Region:
