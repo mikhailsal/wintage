@@ -396,11 +396,23 @@ class GuestQmp:
         else:
             assert command == "pmemsave"
             data = self.guest.whole_memory()[address : address + size]
-        Path(str(arguments["filename"])).write_bytes(data)
+        Path(str(arguments["filename"])).write_bytes(data.ljust(size, b"\0"))
 
     def hmp(self, command: str) -> str:
         assert command == "info registers"
         return self.guest.registers()
+
+
+def test_memory_cut_off_by_a_full_disk_is_an_error(guest: Guest98) -> None:
+    class Full(GuestQmp):
+        def execute(self, command: str, arguments: dict[str, object]) -> None:
+            assert command in {"memsave", "pmemsave"}
+            Path(str(arguments["filename"])).write_bytes(b"12")
+
+    vm = Vm(guest.machine, guest.paths, cast("QmpClient", Full(guest)))
+    for read in (vm.read_linear, vm.read_memory):
+        with pytest.raises(QmpError, match="2 of 4 bytes"):
+            read(0, 4)
 
 
 def test_a_machine_reads_its_windows_through_qemu(guest: Guest98) -> None:

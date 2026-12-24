@@ -298,18 +298,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
-### `Vm.play` and the journal
-
-**What:** Decide whether steps done from Python go into the journal of a named run; then make the code or the docs say so.
-
-**Why:** `docs/architecture.md` promises a journal "whichever interface did it", but only the command line and the MCP server write one, so a draft leaves out what a script did.
-
-**Context:** `Vm.play` in `src/wintage/vm.py`; `recording` in `src/wintage/journal.py`, whose docstring says that the machines of tests have no journal. Found by the Codex review of the `recipes` branch.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
-
 ### Memory of a draft
 
 **What:** Keep the words of a screen by a hash of its picture, not by the picture itself.
@@ -347,18 +335,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Web
-
-### The text of a page in a draft
-
-**What:** Let `wintage draft` suggest the texts of a web page to wait for.
-
-**Why:** A click on a link is written down by its text, but the draft then says "No new text came" unless the title changed: the owner has to add the text by hand.
-
-**Context:** The journal keeps pictures (`_look` in `src/wintage/journal.py`) and the draft reads them later, when the page is gone. The lines of the page (`src/wintage/pagelink.py`) could be kept beside each picture; `Shown` has a place for a text.
-
-**Effort:** S
-**Priority:** P3
-**Depends on:** None
 
 ### Rare moments in which the text of a page is wrong
 
@@ -405,6 +381,14 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### The text of a page in a draft
+
+**Completed:** 2026-12-24. The journal keeps the lines of the page beside each picture, and the draft suggests a new one of them first, also one that was told only after the step had ended.
+
+### `Vm.play` and the journal
+
+**Completed:** 2026-12-24. Decided: what a Python program does is not written down, for it is a script already. The docs say so.
 
 ### The text of a page in MCP and in recipes
 

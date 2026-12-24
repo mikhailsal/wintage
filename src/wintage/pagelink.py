@@ -16,6 +16,7 @@ import heapq
 import http.client
 import json
 import re
+import time
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import TYPE_CHECKING
@@ -50,7 +51,7 @@ MARKS = {
 EMPTY = "[____]"  # a field with nothing in it
 _SPACE = re.compile(r"\s+")
 _BROWSER = re.compile(r"(.*) - Microsoft Internet Explorer\b.*", re.DOTALL)
-_NO_TWINS: Mapping[str, str] = {}  # a page tells its real letters; one object, as for one font
+NO_TWINS: Mapping[str, str] = {}  # a page tells its real letters; one object, as for one font
 
 
 class NoProxyError(OSError):
@@ -78,7 +79,7 @@ def ask_proxy(port: int, question: str, timeout: float = ANSWER_S) -> tuple[int,
         connection.request("GET", question)
         answer = connection.getresponse()
         ours = answer.getheader(ANSWERS) is not None
-        text = answer.read().decode() if ours else ""  # another's may have no end
+        text = _body(answer, time.monotonic() + timeout) if ours else ""  # another's has no end
     except (OSError, http.client.HTTPException, UnicodeDecodeError) as error:
         raise NoProxyError(f"no `wintage proxy` answers at port {port}: {error}") from error
     finally:
@@ -86,6 +87,18 @@ def ask_proxy(port: int, question: str, timeout: float = ANSWER_S) -> tuple[int,
     if not ours:
         raise NoProxyError(f"another program answers at port {port}")
     return answer.status, text
+
+
+def _body(answer: http.client.HTTPResponse, until: float) -> str:
+    """Read an answer that must be whole by then; the connection only limits each pause."""
+    parts = []
+    while part := answer.read1():
+        if time.monotonic() > until:
+            raise TimeoutError("its answer does not end")
+        parts.append(part)
+    if answer.length:
+        raise http.client.IncompleteRead(b"".join(parts), answer.length)
+    return b"".join(parts).decode()
 
 
 @dataclass(frozen=True)
@@ -195,7 +208,7 @@ def _line(piece: Piece, *, moved: bool) -> TextLine:
     starts: list[int] = []
     for (at, x), (end, right) in pairwise(known):
         starts += [x + (right - x) * step // (end - at) for step in range(end - at)]
-    return TextLine(text, area, tuple(starts[: len(text)]), _NO_TWINS, on_page=True, moved=moved)
+    return TextLine(text, area, tuple(starts[: len(text)]), NO_TWINS, on_page=True, moved=moved)
 
 
 def merged(

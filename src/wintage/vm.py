@@ -99,11 +99,17 @@ class Vm:
 
     def read_memory(self, address: int, size: int) -> bytes:
         """Bytes of the guest's physical memory."""
-        return self._dump(".bin", "pmemsave", val=address, size=size)
+        return self._memory("pmemsave", address, size)
 
     def read_linear(self, address: int, size: int) -> bytes:
         """Bytes of the guest's memory by the address its running program would use."""
-        return self._dump(".bin", "memsave", val=address, size=size)
+        return self._memory("memsave", address, size)
+
+    def _memory(self, command: str, address: int, size: int) -> bytes:
+        memory = self._dump(".bin", command, val=address, size=size)
+        if len(memory) != size:
+            raise QmpError(f"{len(memory)} of {size} bytes of memory: is the disk full?")
+        return memory
 
     def whole_memory(self) -> bytes:
         """Return all of the guest's physical memory."""

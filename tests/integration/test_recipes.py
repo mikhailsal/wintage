@@ -13,6 +13,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from wintage import cli
+from wintage.acting import Step, perform
+from wintage.clicking import Click
+from wintage.draft import draft
+from wintage.journal import recording, step_fields
 from wintage.playing import RecipeFailedError
 from wintage.recipe import parse_recipe
 from wintage.throwaway import ready_names
@@ -194,6 +198,22 @@ def test_a_form_on_a_web_page_is_filled_in_by_what_the_screen_says(
     assert not browser.read_screen().contains("under"), "the message lies over it"
     browser.press("esc")
     browser.wait_for_text("(?m)^under it$", timeout=30)
+
+
+def test_a_draft_waits_for_a_text_of_the_web_page(
+    browser: Vm, wintage_proxy: WebProxy, site: str
+) -> None:
+    wintage_proxy.hosts["old.test"] = site.replace("http://10.0.2.2", "127.0.0.1")
+    browser.play("ie-proxy", port=str(wintage_proxy.port))
+    browser.play("ie-open", url="http://old.test/form.html", title="Form")
+    browser.wait_for_text("(?m)^nothing yet$", timeout=30)
+    for step in (Step(click=Click("^Send$")), Step(keys=("home",))):
+        with recording(browser, step_fields(step)) as result:
+            result.take(perform(browser, step))
+        browser.wait_for_text("(?m)^ ?false$", timeout=30)  # told late: after the step
+    drafted = draft("win98se@a", browser.machine, browser.paths)
+    first = tomllib.loads(drafted)["step"][0]
+    assert (first["click"], first["until_text"]) == ("^Send$", "false")
 
 
 def test_internet_explorer_opens_pages(browser: Vm, site: str) -> None:

@@ -13,22 +13,24 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.fontfiles import FontsMissingError
+from wintage.image import Region
 from wintage.journal import DEFAULT_TIMEOUT, picture, read_journal
 from wintage.matching import SlowPatternError, spans
+from wintage.pagelink import NO_TWINS, merged
 from wintage.png import read_png
 from wintage.pointer import NOT_CLICKED
 from wintage.recipe import as_pattern, escape_places
+from wintage.screentext import ScreenText, TextLine
 from wintage.typist import NOT_TYPED, NOTHING_DONE
 from wintage.vm import reader_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    from wintage.journal import Entry, Shown
+    from wintage.journal import Entry, PageLines, Shown
     from wintage.machine import Machine
     from wintage.png import RgbImage
     from wintage.qemu import MachinePaths
-    from wintage.waiting import AnyScreen
 
 INPUT = ("click", "click_at", "button", "double", "type", "keys")
 SAID = ("until_text", "until_window", "until_highlighted")  # looked for on the whole screen
@@ -55,6 +57,7 @@ class Words:
 
     lines: tuple[str, ...] = ()
     contains: Callable[[str], bool] = lambda _pattern: False
+    page: tuple[str, ...] = ()  # those of them that a web page told
 
 
 @dataclass
@@ -65,6 +68,7 @@ class _Drafted:
     before: Shown | None
     after: Shown | None
     ok: bool
+    then: Shown | None = None  # the screen when the next step began: a web page tells late
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -108,7 +112,7 @@ def _number(fields: Mapping[str, object], name: str, default: float) -> float:
 
 def draft(target: str, machine: Machine, paths: MachinePaths) -> str:
     """Return a recipe made of what was done with a run."""
-    read: dict[RgbImage, Words] = {}
+    read: dict[RgbImage, ScreenText] = {}
 
     def words(shown: Shown | None) -> Words:
         if shown is None:
@@ -118,8 +122,8 @@ def draft(target: str, machine: Machine, paths: MachinePaths) -> str:
         name = shown.picture or ""
         frame = picture(paths, name)  # one step often begins with the last screen of another
         if frame not in read:
-            read[frame] = _of_screen(reader_of(machine, paths).read(frame))
-        return read[frame]
+            read[frame] = reader_of(machine, paths).read(frame)
+        return _of_screen(read[frame], shown.page)
 
     return write_draft(target, read_journal(paths), words)
 
@@ -128,8 +132,13 @@ def _of_text(text: str) -> Words:
     return Words(tuple(text.splitlines()), lambda pattern: any(True for _ in spans(pattern, text)))
 
 
-def _of_screen(screen: AnyScreen) -> Words:
-    return Words(tuple(screen.text().splitlines()), screen.contains)
+def _of_screen(screen: ScreenText, page: PageLines) -> Words:
+    lines = [
+        TextLine(text, Region.parse(place), (), NO_TWINS, on_page=True) for place, text in page
+    ]
+    whole = merged(screen, lines, lambda _x, _y: True)  # only what was to be seen was kept
+    texts = tuple(text for _place, text in page)
+    return Words(tuple(whole.text().splitlines()), whole.contains, texts)
 
 
 def write_draft(
@@ -163,6 +172,8 @@ def _joined(entries: Sequence[Entry]) -> list[_Drafted | str]:
     """Put a look that followed an input into the input's step."""
     items: list[_Drafted | str] = []
     for entry in entries:
+        if items and isinstance(items[-1], _Drafted):
+            items[-1].then = entry.before or items[-1].then
         if _refused(entry):
             continue
         if "play" in entry.did:
@@ -176,7 +187,8 @@ def _joined(entries: Sequence[Entry]) -> list[_Drafted | str]:
         waited = entry.ok and any(name in entry.did for name in (*SURE, "until_change", "stable"))
         joined = last.joined(entry.did) if last is not None and waited else None
         if last is not None and not last.sure and (joined or not waited):
-            last.after = entry.after or last.after
+            if entry.after:
+                last.after, last.then = entry.after, None
             if joined:
                 last.fields, last.ok = joined, True
         elif waited:
@@ -185,7 +197,7 @@ def _joined(entries: Sequence[Entry]) -> list[_Drafted | str]:
 
 
 def _drafted(entry: Entry, notes: list[str]) -> _Drafted:
-    return _Drafted(dict(entry.did), entry.before, entry.after, entry.ok, notes)
+    return _Drafted(dict(entry.did), entry.before, entry.after, entry.ok, notes=notes)
 
 
 def _played(entry: Entry) -> str:
@@ -242,7 +254,7 @@ def _doubt(step: _Drafted, words: Callable[[Shown | None], Words], notes: list[s
 
 
 def _suggest(step: _Drafted, words: Callable[[Shown | None], Words], notes: list[str]) -> None:
-    new = new_texts(words(step.before).lines, words(step.after).lines)
+    new = _came(step, words)
     if not new:
         notes.append("No new text came. Is there something better to wait for?")
         step.fields = _with_some_wait(step)
@@ -257,6 +269,46 @@ def _suggest(step: _Drafted, words: Callable[[Shown | None], Words], notes: list
         for name in SURE:
             kept.pop(name, None)
     step.fields = {**kept, "until_text": as_pattern(new[0])}
+
+
+def _came(step: _Drafted, words: Callable[[Shown | None], Words]) -> list[str]:
+    """Return the new texts, those of a web page first: they come after the title of its window.
+
+    The page may have told them only after the step had ended.
+    """
+    before, after = words(step.before), words(step.after)
+    failure = step.fields.get("fail_text")
+
+    def worth(text: str) -> bool:
+        if before.contains(as_pattern(text)):  # letters that look the same: it would be old
+            return False
+        return not (isinstance(failure, str) and _matches(failure, text))
+
+    def new(lines: Sequence[str]) -> list[str]:
+        return [text for text in new_texts(before.lines, lines) if worth(text)]
+
+    page, others = _page_first(new(after.page), after), new(after.lines)
+    if not page or not others:
+        try:
+            then = words(step.then)
+        except FontsMissingError:  # what is known already is enough
+            then = Words()
+        page = page or _page_first(new(then.page), then)
+        others = others or new(then.lines)
+    return list(dict.fromkeys([*page, *others]))
+
+
+def _page_first(texts: list[str], screen: Words) -> list[str]:
+    """Put last what a title says too: a wait for it would be over before the page has come."""
+    rest = [line for line in screen.lines if line not in screen.page]
+    return sorted(texts, key=lambda text: any(text in line for line in rest))
+
+
+def _matches(pattern: str, text: str) -> bool:
+    try:
+        return any(True for _ in spans(pattern, text))
+    except SlowPatternError:
+        return False
 
 
 def _with_some_wait(step: _Drafted) -> dict[str, object]:
