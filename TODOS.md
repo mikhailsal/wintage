@@ -267,6 +267,9 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 ## Completed
 
+### Notches of the wheel were lost on a busy computer
+**Completed:** 2026-12-25. Seen as a rare failure of the integration test: Notepad stayed three lines down after 3 notches down and 3 up. Windows 98 makes one notch of those that come before the program in front has taken the first; with no pause, 8 notches scrolled Notepad by 12-21 lines instead of 24. `roll` waits for each now, as a combination of keys does: 24 lines each time, 65 pixels a notch in Internet Explorer.
+
 ### The draft knows nothing of highlighted lines
 **Completed:** 2026-12-25. The journal keeps the places of the windows beside a picture and the highlighted lines beside a text. After an arrow key `draft` suggests the line that became highlighted, and says so if the one it waited for was highlighted before the input.
 

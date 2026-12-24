@@ -10,7 +10,7 @@ from wintage.cells import CellPointer, text_mode
 from wintage.holding import held_down
 from wintage.keys import button_events, call_off_events, key_events, wheel_events
 from wintage.pointer import NotClickedError, Pointer, check_inside
-from wintage.uptake import wait_seen
+from wintage.uptake import Uptake, wait_seen
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 COMBO_HOLD_S = 0.6  # where the guest does not tell when it has taken a combination
 BUTTON_HOLD_S = 0.1
 DROP_S = 0.3  # what lies under the thing dragged has lit up
-NOTCH_S = 0.05  # between two notches of the wheel
+NOTCH_S = 0.1  # between two notches of the wheel, where the guest does not tell of them
 
 
 def move_to(vm: Vm, place: Place, sleep: Sleep) -> None:
@@ -43,11 +43,18 @@ def pointer_place(vm: Vm) -> Place | None:
 
 
 def roll(vm: Vm, notches: int, sleep: Sleep) -> None:
-    """Turn the wheel: down with a number above 0, up with one below."""
+    """Turn the wheel: down with a number above 0, up with one below.
+
+    Windows makes one notch of those that come before the program in front has taken the first.
+    """
+    uptake = Uptake(vm, (), sleep)
     for _ in range(abs(notches)):
         sleep(0)
         vm.qmp.execute("input-send-event", wheel_events(down=notches > 0))
-        sleep(NOTCH_S)
+        vm.wait_read(sleep)
+        uptake.wait()
+        if not uptake.tells:
+            sleep(NOTCH_S)
 
 
 @contextlib.contextmanager

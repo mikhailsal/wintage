@@ -74,6 +74,8 @@ class Keyboard(Guest, Protocol):
 def wait_read(guest: Keyboard, sleep: Sleep) -> float:
     """Wait until the guest has read all keys sent so far; NotTypedError if it does not.
 
+    What the mouse sent goes through the same controller, and is waited for too.
+
     Return how many seconds that took.
     """
     start = time.monotonic()
