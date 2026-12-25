@@ -133,5 +133,6 @@ Windows 98 SE: copy `local.example.toml` to `local.toml`, set the path to the CD
 and the product key, then `uv run wintage build win98se`
 ([docs/win98se-install.md](docs/win98se-install.md)).
 
-Needs: Linux, `qemu-system-i386` and `qemu-img` (QEMU 6.2 or later), uv, shellcheck; mtools for
-`wintage fonts` and `wintage build`. Without `/dev/kvm` QEMU emulates the CPU in software, and Windows 9x prefers that anyway.
+Needs: Linux, `qemu-system-i386` and `qemu-img` (QEMU 6.2; on 8.2 Windows 98 mostly
+[does not start](docs/other-computer.md)), uv, shellcheck; mtools for `wintage fonts` and `wintage build`.
+The machines may be on [another computer](docs/other-computer.md). Without `/dev/kvm` QEMU emulates the CPU in software, and Windows 9x prefers that anyway.

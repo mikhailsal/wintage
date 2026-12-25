@@ -242,6 +242,28 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 ## Backends
 
+### Windows 98 hangs at its start on QEMU 8.2
+
+**What:** Find what makes Windows 98 hang on QEMU 8.2.2, and a way around it.
+
+**Why:** Ubuntu 24.04 brings 8.2.2, and nobody can use `wintage` there as it is.
+
+**Context:** One boot of five came up, against five of five on 6.2.0 with the same disk; four of five with QEMU's own cache size in place of our `tb-size=64` (docs/other-computer.md). Seen: error 0E in a VxD, the processor halted with interrupts off (`EIP=0000320c`, `EIP=c00532f5`), safe mode, QEMU gone. `pc-i440fx-6.2` and `pentium2` did not come up in 86-101 s either (one or two tries each). The integration tests without Windows pass on 8.2.2. Next: newer versions, then a bisection; both need QEMU built from source, a download that needs the owner's permission.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** None
+
+### Machines on another computer: files and sites
+
+**What:** `wintage --host NAME ...` for the commands and pytest; screenshots, pictures to wait for and recipes carried to the other computer and back; a tunnel so that the guest sees the sites of the owner's computer.
+
+**Why:** Over SSH only the MCP server works by itself (docs/other-computer.md): `save_to` writes on the other computer, and `10.0.2.2` is that computer.
+
+**Effort:** M
+**Priority:** P2
+**Depends on:** None
+
 ### Try LEMU in place of QEMU
 
 **What:** Run the integration tests and a copy of Windows 98 on LEMU (https://github.com/tenox7/lemu), a fork of QEMU for old machines.
