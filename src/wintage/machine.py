@@ -171,16 +171,26 @@ def load_machine(machines_dir: Path, name: str) -> Machine:
         return parse_machine(name, tomllib.load(file))
 
 
-def load_media(local_toml: Path) -> dict[str, Path]:
-    """Return the ``[media]`` table of local.toml; empty if the file does not exist."""
+def _load_local(local_toml: Path, table: str, what: str) -> dict[str, str]:
+    """Return a table of strings of local.toml; empty if the file or the table does not exist."""
     if not local_toml.is_file():
         return {}
     with local_toml.open("rb") as file:
-        data = tomllib.load(file)
-    media = data.get("media", {})
-    if not isinstance(media, dict) or not all(isinstance(v, str) for v in media.values()):
-        raise DefinitionError(f"{local_toml}: [media] maps names to path strings")
+        found = tomllib.load(file).get(table, {})
+    if not isinstance(found, dict) or not all(isinstance(v, str) for v in found.values()):
+        raise DefinitionError(f"{local_toml}: [{table}] maps names to {what}")
+    return found
+
+
+def load_media(local_toml: Path) -> dict[str, Path]:
+    """Return the ``[media]`` table of local.toml; empty if the file does not exist."""
+    media = _load_local(local_toml, "media", "path strings")
     return {key: Path(value).expanduser() for key, value in media.items()}
+
+
+def load_secrets(local_toml: Path) -> dict[str, str]:
+    """Return the ``[secrets]`` table of local.toml, such as product keys. Never print a value."""
+    return _load_local(local_toml, "secrets", "strings")
 
 
 def resolve_media(media: Mapping[str, Path], key: str, local_toml: Path) -> Path:

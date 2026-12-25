@@ -1,0 +1,170 @@
+; made by wintage
+[Version]
+Signature = "$CHICAGO$"
+AdvancedINF=2.5
+LayoutFile=layout.inf
+[Setup]
+Express=1
+InstallDir="C:\WINDOWS"
+InstallType=3
+ProductKey="{secret:win98se-ru-key}"
+EBD=0
+ShowEula=0
+ChangeDir=0
+OptionalComponents=1
+Network=1
+System=0
+CCP=0
+CleanBoot=0
+Display=0
+DevicePath=0
+NoDirWarn=1
+TimeZone="Russian"
+Uninstall=0
+NoPrompt2Boot=1
+[System]
+Locale=L0419
+SelectedKeyboard=KEYBOARD_00000419
+DisplChar=24,800,600
+[NameAndOrg]
+Name="wintage"
+Org=""
+Display=0
+[Network]
+ComputerName="WIN98SE"
+Workgroup="WORKGROUP"
+Description="WIN98SE"
+Display=0
+PrimaryLogon=VREDIR
+Clients=VREDIR
+Protocols=MSTCP
+Security=SHARE
+[MSTCP]
+DHCP=1
+DNS=0
+WINS=D
+[VREDIR]
+ValidatedLogon=0
+[OptionalComponents]
+"Стандартные"=1
+"Программы-заставки"=1
+"Paint"=1
+"Калькулятор"=1
+"В мире Windows"=1
+"Фоновые рисунки"=0
+"Экранные заставки OpenGL"=1
+"Дополнительные заставки"=0
+"Связь"=1
+"Служебные"=1
+"Программы сжатия дисков"=0
+"Архивация данных"=0
+"Преобразование диска в FAT32"=1
+"Специальные возможности"=1
+"Настройки"=1
+"Средства"=0
+"Общий доступ к подключению Интернета"=0
+"Сжатие аудиозаписей"=1
+"Сжатие видеозаписей"=1
+"Звукозапись"=1
+"Регулятор громкости"=1
+"Многоязыковая поддержка"=0
+"Балтийские языки"=0
+"Языки центральной Европы"=0
+"Кириллица"=0
+"Греческий язык"=0
+"Турецкий язык"=0
+"Портфель"=0
+"Personal Web Server"=1
+"Шаблоны документов"=1
+"WordPad"=1
+"Удаленный доступ к сети"=1
+"Сервер удаленного доступа"=0
+"Прямое кабельное соединение"=0
+"Виртуальная частная сеть"=0
+"Поддержка ATM"=0
+"Игры"=0
+"Системный монитор"=0
+"Индикатор системных ресурсов"=0
+"Инспектор сети"=0
+"Таблица символов"=0
+"Быстрый просмотр"=0
+"Средства Интернета"=1
+"HyperTerminal"=0
+"Телефон"=1
+"Бумажник Microsoft"=0
+"Microsoft Chat 2.5"=0
+"Буфер обмена"=0
+"Политики групп"=0
+"Imaging"=1
+"Мультимедиа"=1
+"Звуковые схемы мультимедиа"=0
+"Образцы звуков"=0
+"Лазерный проигрыватель"=1
+"NetMeeting"=1
+"Outlook Express"=1
+"Адресная книга"=1
+"Указатели мыши"=0
+"Macromedia Shockwave"=1
+"Macromedia Shockwave Flash"=1
+"Темы рабочего стола"=0
+"Поддержка тем для рабочего стола"=0
+"Windows 98"=0
+"Снова Windows"=0
+"Внутри компьютера"=0
+"Наука"=0
+"Космос"=0
+"Детектив"=0
+"Бейсбол"=0
+"Спорт"=0
+"60-е годы в США"=0
+"Леонардо да Винчи"=0
+"Золотой век"=0
+"Опасные твари"=0
+"Джунгли"=0
+"Природа"=0
+"Путешествия"=0
+"Под водой"=0
+"Web-Based Enterprise Mgmt"=0
+"Издатель Web"=0
+"Сервер сценариев"=1
+[Printers]
+[InstallLocationsMRU]
+[Install]
+AddReg=Wintage.Oem,Wintage.Reg
+DelReg=Wintage.Del
+; An OEM Windows asks for the name, the licence and the key at its first start, whatever stands
+; above, unless it finds these in the registry. The product ID is made up. It is in two parts, for
+; the leak check takes it for a key.
+[Wintage.Oem]
+HKLM,%KEY_VERSION%,ProductId,,"12345-%OEM%-12345"
+HKLM,%KEY_VERSION%,ProductKey,,"{secret:win98se-ru-key}"
+HKLM,%KEY_VERSION%,RegisteredOwner,,"wintage"
+HKLM,%KEY_VERSION%,RegisteredOrganization,,""
+[Wintage.Reg]
+HKLM,%KEY_RUNONCE%,wintage,,"%25%\rundll.exe setupx.dll,InstallHinfSection Wintage.Final 4 C:\WINDOWS\OPTIONS\CABS\msbatch.inf"
+; No window for the password of the network at each start.
+HKLM,"%KEY_VERSION%\Network\Real Mode Net",autologon,1,00
+HKLM,System\CurrentControlSet\Control\TimeZoneInformation,DisableAutoDaylightTimeSet,1,01,00,00,00
+HKLM,Software\Microsoft\Windows\CurrentVersion\Welcome\Regwiz,@,1,01,00,00,00
+HKLM,Software\Microsoft\Windows\CurrentVersion,RegDone,1,01,00,00,00
+[Wintage.Del]
+HKLM,%KEY_RUN%,Welcome
+[Wintage.Final]
+AddReg=Wintage.FinalReg
+DelReg=Wintage.Del
+[Wintage.FinalReg]
+HKCU,"keyboard layout\preload\1",,,"00000409"
+HKCU,"keyboard layout\preload\2",,,"00000419"
+HKCU,"AppEvents\Schemes",,,".None"
+HKCU,"AppEvents\Schemes\Apps\.Default\SystemStart\.Current",,,""
+HKCU,"AppEvents\Schemes\Apps\.Default\SystemExit\.Current",,,""
+HKLM,%KEY_RUN%,wintage,,"command.com /c C:\WINDOWS\OPTIONS\CABS\done.bat"
+[Wintage.Done]
+DelReg=Wintage.DoneReg
+[Wintage.DoneReg]
+HKLM,%KEY_RUN%,wintage
+[Strings]
+OEM="OEM-1234567"
+KEY_VERSION="SOFTWARE\Microsoft\Windows\CurrentVersion"
+KEY_RUN="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+KEY_RUNONCE="SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce"

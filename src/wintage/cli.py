@@ -1,6 +1,7 @@
 """The ``wintage`` command: start machines and look at and type into them.
 
 wintage machines
+wintage build win98se                # install it from its CD: an hour, no questions
 wintage up win98se --boot-once d     # first boot from the CD, later boots from the disk
 wintage text win98se                 # the text on the screen (video memory, or by the fonts)
 wintage find win98se "OK"            # where to click: x,y and the line
@@ -44,6 +45,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.acting import Step, give_input
+from wintage.cli_build import add_build_command
 from wintage.cli_proxy import add_page_command, add_proxy_command
 from wintage.cli_recipe import add_recipe_commands
 from wintage.cli_text import checked_pattern, cmd_fonts, print_front, print_places, print_text
@@ -335,6 +337,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_proxy_command(sub)
     add_page_command(sub)
     _add_upkeep_commands(sub)
+    add_build_command(sub)
     sub.add_parser("mcp", help="serve AI agents (MCP over stdio)").set_defaults(handler=cmd_mcp)
     return parser
 

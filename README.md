@@ -22,8 +22,8 @@ their own tests.
 ## Principles
 
 1. **Machines are code.** A machine is a definition in git (`machines/*.toml`), plus media the
-   owner supplies (`local.toml`, not in git), plus a disk built by a documented, later scripted,
-   installation. Anyone with the media can rebuild it.
+   owner supplies (`local.toml`, not in git), plus a disk built by a scripted installation
+   (`installs/`, `wintage build`). Anyone with the media can rebuild it.
 2. **Installation media never go into git.** Operating systems and programs are the owner's
    licensed copies. The repository holds definitions, scripts and notes only.
 3. **Text first.** A text screen is read straight from video memory (no guest cooperation,
@@ -48,6 +48,8 @@ their own tests.
   screen), `find` (where a text is, to click on it), `shot` (PNG, whole or a region), `key`, `type`,
   `click`, `wait`, `health`, `boot` (the drives to boot from after the next reset), `save`/`load`
   (the whole machine state).
+- `wintage build win98se` installs Windows 98 from the owner's CD with nobody at the keyboard. See
+  [docs/installs.md](docs/installs.md).
 - Text in every mode. A text screen comes from video memory. A Windows 9x desktop is read by the
   bitmap fonts that `wintage fonts win98se` copies once from the machine's own disk into `var/`
   (never into git): every line with its place, menus, bold titles and disabled buttons too, in
@@ -127,8 +129,9 @@ uv run wintage play win98se@try1 ie-open url=http://10.0.2.2:8000/ title="Your p
 uv run wintage down win98se@try1
 ```
 
-Windows 98 SE: copy `local.example.toml` to `local.toml`, set the path to the CD image, then
-follow [docs/win98se-install.md](docs/win98se-install.md).
+Windows 98 SE: copy `local.example.toml` to `local.toml`, set the path to the CD image
+and the product key, then `uv run wintage build win98se`
+([docs/win98se-install.md](docs/win98se-install.md)).
 
 Needs: Linux, `qemu-system-i386` and `qemu-img` (QEMU 6.2 or later), uv, shellcheck; mtools for
-`wintage fonts`. Without `/dev/kvm` QEMU emulates the CPU in software, and Windows 9x prefers that anyway.
+`wintage fonts` and `wintage build`. Without `/dev/kvm` QEMU emulates the CPU in software, and Windows 9x prefers that anyway.

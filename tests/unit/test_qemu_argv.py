@@ -58,10 +58,12 @@ def test_usb_tablet_pointer(tmp_path: Path) -> None:
 def test_commas_in_paths_are_escaped(tmp_path: Path) -> None:
     folder = tmp_path / "a,b"
     machine = parse_machine("m", {"qemu": {}})
-    argv = build_argv(machine, machine_paths(folder, "m"), cdrom=folder / "x,y.iso")
+    paths = machine_paths(folder, "m")
+    argv = build_argv(machine, paths, cdrom=folder / "x,y.iso", floppy=folder / "c,d")
     escaped_folder = str(folder).replace(",", ",,")
     assert option(argv, "-drive") == [
-        f"file={escaped_folder}/x,,y.iso,format=raw,if=ide,index=2,media=cdrom"
+        f"file={escaped_folder}/c,,d,format=raw,if=floppy,index=0",
+        f"file={escaped_folder}/x,,y.iso,format=raw,if=ide,index=2,media=cdrom",
     ]
 
 

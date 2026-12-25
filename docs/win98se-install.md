@@ -1,11 +1,26 @@
 # Installing Windows 98 SE (Russian OEM) on the `win98se` machine
 
-Status: **done** (first install by hand, 2026-12-21, about 3 hours with the detours). Each
-step below is what actually happened. Script it later (TODOS.md: "Unattended Windows 98 install").
+```sh
+uv run wintage build win98se
+```
 
-Result: saved state `installed` in `var/win98se/disk.qcow2` (desktop at 800x600, 16-bit
-colour, network up), a copy of that disk in `var/win98se/disk.installed-2026-12-21.qcow2`.
-Start it with `uv run wintage up win98se && uv run wintage load win98se installed`.
+installs it from the owner's CD with no questions, in about an hour ([installs.md](installs.md);
+the answers are in `installs/win98se/`). What is needed first is under "Before you start". Then
+make the ready points (below).
+
+## How the build gets past setup
+- **The disk is made on this computer.** Its files are copied in seconds; DOS reads the CD at about
+  0.5 MB/s. `C:\WINDOWS\OPTIONS\CABS` stays there, so Windows never asks for the CD later.
+- **The boot sector must name drive 0x80.** The boot code of Windows reads from the drive that this
+  byte (0x40) names, setup leaves it as it is, and mformat writes 0. The first boot from the hard
+  disk then read `IO.SYS` off the floppy and hung or said "Disk I/O error".
+- **`msbatch.inf` is not named on the command line.** Setup looks for it in its own folder. With the
+  path and all switches the command line of its second half gets too long, and it ends without a word.
+- **An OEM Windows asks for the name, the licence and the key at its first start**, whatever
+  `msbatch.inf` says. Microsoft calls that "by design" (KB 263281). It does not ask if the owner, the
+  key and a product ID are in the registry already (found on MSFN); `[Wintage.Oem]` puts them there.
+- **LPT1 cannot be opened in a DOS window whose folder has a Russian long name**, such as the
+  desktop: "Ошибка при создании файла". From `C:\` it can.
 
 ## Before you start
 Put the owner's CD image into `media/` (gitignored) and its path into `local.toml`:
@@ -30,9 +45,17 @@ Setup asks for the product key late, after the first reboot. Keep the key in `lo
 win98se-ru-key = "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
 ```
 
+## By hand
+The first install, 2026-12-21, about 3 hours with the detours. Each step below is what actually
+happened. It tells what the pages of setup look like, and what to do where a build stops.
+
+Its result: saved state `installed` in `var/win98se/disk.qcow2` (desktop at 800x600, 16-bit
+colour, network up), a copy of that disk in `var/win98se/disk.installed-2026-12-21.qcow2`.
+Start it with `uv run wintage up win98se && uv run wintage load win98se installed`.
+
 Below, `hmp` means a command of QEMU's own monitor: `uv run wintage monitor win98se "..."`.
 
-## Steps
+### Steps
 1. `uv run wintage up win98se --boot-once d`, then at once
    `uv run wintage wait win98se "Enter your choice" --timeout 60 && uv run wintage key win98se 2 ret`.
    The CD's menu ("Microsoft Windows 98 CD-ROM Startup Menu") waits about 10 s and then

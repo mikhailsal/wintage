@@ -1,0 +1,9 @@
+@echo off
+rem Runs once, at the first start of the desktop: it takes itself out of the Run key, tells
+rem `wintage build` that all is done and turns the computer off.
+rem From a folder with a Russian long name, such as the desktop, LPT1 cannot be opened.
+c:
+cd \
+rundll.exe setupx.dll,InstallHinfSection Wintage.Done 4 C:\WINDOWS\OPTIONS\CABS\msbatch.inf
+echo wintage: installed> lpt1
+start rundll32.exe shell32.dll,SHExitWindowsEx 9

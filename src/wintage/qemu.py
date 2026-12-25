@@ -95,8 +95,12 @@ def _hardware_args(machine: Machine) -> list[str]:
     return args
 
 
-def _media_args(machine: Machine, paths: MachinePaths, cdrom: Path | None) -> list[str]:
+def _media_args(
+    machine: Machine, paths: MachinePaths, cdrom: Path | None, floppy: Path | None
+) -> list[str]:
     args: list[str] = []
+    if floppy is not None:
+        args += ["-drive", f"file={_opt(floppy)},format=raw,if=floppy,index=0"]
     if machine.disk is not None:
         disk = paths.disk(machine.disk.file)
         args += ["-drive", f"file={_opt(disk)},format=qcow2,if=ide,index=0,media=disk"]
@@ -119,6 +123,7 @@ def build_argv(
     paths: MachinePaths,
     *,
     cdrom: Path | None = None,
+    floppy: Path | None = None,
     boot_once: str | None = None,
     incoming: Path | None = None,
 ) -> list[str]:
@@ -138,7 +143,7 @@ def build_argv(
     return (
         argv
         + _hardware_args(machine)
-        + _media_args(machine, paths, cdrom)
+        + _media_args(machine, paths, cdrom, floppy)
         + _boot_args(machine, boot_once)
     )
 
@@ -174,6 +179,7 @@ def start(
     paths: MachinePaths,
     *,
     cdrom: Path | None = None,
+    floppy: Path | None = None,
     boot_once: str | None = None,
     incoming: Path | None = None,
 ) -> int:
@@ -184,7 +190,9 @@ def start(
     paths.scratch.mkdir(exist_ok=True)
     paths.qmp_socket.unlink(missing_ok=True)
     create_disk(machine, paths)
-    argv = build_argv(machine, paths, cdrom=cdrom, boot_once=boot_once, incoming=incoming)
+    argv = build_argv(
+        machine, paths, cdrom=cdrom, floppy=floppy, boot_once=boot_once, incoming=incoming
+    )
     done = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=120)
     if done.returncode != 0:
         raise LaunchError(f"QEMU did not start ({done.returncode}): {done.stderr.strip()}")

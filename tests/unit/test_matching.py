@@ -83,7 +83,8 @@ def test_a_long_pattern_is_told_slow_or_quick_at_once() -> None:
 def test_a_helper_killed_before_it_has_read_the_text_is_a_slow_pattern(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(matching, "MATCH_LIMIT_S", 0.0)
+    monkeypatch.setattr(matching, "MATCH_LIMIT_S", 0.3)
+    monkeypatch.setattr(matching, "_HELPER", "import time; time.sleep(60)")
     with pytest.raises(SlowPatternError):
         list(spans("(a)", "b" * 5_000_000))
 

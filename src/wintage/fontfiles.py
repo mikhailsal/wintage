@@ -10,11 +10,11 @@ from __future__ import annotations
 import contextlib
 import os
 import shutil
-import subprocess
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.fat import first_partition, run
 from wintage.fonts import load_fonts
 from wintage.pruning import owned
 from wintage.qemu import LaunchError, running_pid
@@ -23,10 +23,6 @@ if TYPE_CHECKING:
     from wintage.machine import Machine
     from wintage.qemu import MachinePaths
 
-SECTOR = 512
-_PARTITION_TYPE = 446 + 4  # in the first entry of the partition table
-_PARTITION_START = 446 + 8
-_FAT_TYPES = (0x01, 0x04, 0x06, 0x0B, 0x0C, 0x0E)
 WINDOWS = "::WINDOWS"
 COPY_PREFIX = "fonts-"  # of the folder in the scratch one that holds a copy of the whole disk
 
@@ -41,8 +37,6 @@ def fetch_fonts(machine: Machine, paths: MachinePaths) -> list[str]:
         raise LaunchError(f"{machine.name} has no disk to take fonts from")
     if running_pid(paths) is not None:
         raise LaunchError(f"{machine.name} runs and may write to its disk: stop it first")
-    if shutil.which("mcopy") is None:
-        raise LaunchError("mcopy not found: install mtools")
     paths.scratch.mkdir(parents=True, exist_ok=True)
     with (
         tempfile.TemporaryDirectory(dir=paths.scratch, prefix=COPY_PREFIX) as folder,
@@ -51,10 +45,10 @@ def fetch_fonts(machine: Machine, paths: MachinePaths) -> list[str]:
         raw, files = Path(folder, "disk.raw"), Path(folder, "files")
         files.mkdir()
         disk = paths.disk(machine.disk.file)
-        _run(["qemu-img", "convert", "-f", "qcow2", "-O", "raw", str(disk), str(raw)])
-        image = f"{raw}@@{_partition_offset(raw)}"
-        _run(["mcopy", "-n", "-i", image, f"{WINDOWS}/SYSTEM.INI", f"{files}/system.ini"])
-        _run(["mcopy", "-n", "-i", image, f"{WINDOWS}/FONTS/*.FON", str(files)])
+        run(["qemu-img", "convert", "-f", "qcow2", "-O", "raw", str(disk), str(raw)])
+        image = first_partition(raw)
+        run(["mcopy", "-n", "-i", image, f"{WINDOWS}/SYSTEM.INI", f"{files}/system.ini"])
+        run(["mcopy", "-n", "-i", image, f"{WINDOWS}/FONTS/*.FON", str(files)])
         large = _uses_large_fonts((files / "system.ini").read_text("latin-1"))
         chosen = Path(folder, "fonts")
         chosen.mkdir()
@@ -108,22 +102,6 @@ def _check_only_fonts(folder: Path, name: Path) -> None:
 
 def _is_font(file: Path) -> bool:
     return file.suffix == ".fon" and file.is_file() and not file.is_symlink()
-
-
-def _run(command: list[str]) -> None:
-    environment = {**os.environ, "MTOOLS_SKIP_CHECK": "1"}  # Windows 98 geometry looks odd to it
-    done = subprocess.run(command, capture_output=True, text=True, check=False, env=environment)
-    if done.returncode != 0:
-        raise LaunchError(f"{command[0]}: {done.stderr.strip()}")
-
-
-def _partition_offset(raw: Path) -> int:
-    """Return where the first partition starts, in bytes."""
-    with raw.open("rb") as disk:
-        table = disk.read(SECTOR)
-    if table[-2:] != b"\x55\xaa" or table[_PARTITION_TYPE] not in _FAT_TYPES:
-        raise LaunchError("the first partition of the disk is not FAT")
-    return SECTOR * int.from_bytes(table[_PARTITION_START : _PARTITION_START + 4], "little")
 
 
 def _uses_large_fonts(system_ini: str) -> bool:

@@ -1,0 +1,16 @@
+@echo off
+rem The boot floppy's own AUTOEXEC.BAT: start setup from the files on the hard disk.
+set temp=c:\
+set tmp=c:\
+path=a:\
+fdisk /mbr
+c:
+cd \windows\options\cabs
+smartdrv.exe 16384
+echo wintage: setup copies its files> lpt1
+rem Setup takes msbatch.inf from its own folder. With its path here the command line gets too long
+rem for the second half of setup, and it ends without a word.
+rem /p j: look for the hardware through ACPI. Otherwise Windows misreads the PnP BIOS of QEMU and
+rem finds no PCI bus. No startup disk, ScanDisk, check of the free space or of the memory.
+setup.exe /ie /is /iq /im /nf /p j
+echo wintage: failed> lpt1
