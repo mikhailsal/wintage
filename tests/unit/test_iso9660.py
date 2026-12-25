@@ -83,7 +83,14 @@ def test_damaged_sizes_are_told_and_not_believed() -> None:
     at = image.index(b"README.TXT;1") - 33
     huge = bytearray(image)
     struct.pack_into("<I", huge, at + 10, 0xFFFFFFFF)
-    iso = IsoImage(io.BytesIO(huge))
+
+    class Strict(io.BytesIO):
+        def read(self, size: int | None = -1) -> bytes:
+            assert size is not None
+            assert 0 <= size <= len(image), "this much memory is asked for"
+            return super().read(size)
+
+    iso = IsoImage(Strict(huge))
     with pytest.raises(IsoError, match="cut off"):
         iso.read(iso.find("README.TXT"))
     root = struct.unpack_from("<I", image, 16 * SECTOR + 156 + 2)[0] * SECTOR

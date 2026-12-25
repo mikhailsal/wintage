@@ -40,10 +40,17 @@ def run(command: Sequence[str]) -> None:
     if shutil.which(command[0]) is None:
         package = "mtools" if command[0].startswith("m") else "qemu-utils"
         raise LaunchError(f"{command[0]} not found: install {package}")
-    environment = {**os.environ, "MTOOLS_SKIP_CHECK": "1"}  # Windows 98 geometry looks odd to it
-    done = subprocess.run(command, capture_output=True, text=True, check=False, env=environment)
+    done = _run(command)
     if done.returncode != 0:
         raise LaunchError(f"{command[0]}: {done.stderr.strip()}")
+
+
+def _run(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    environment = {**os.environ, "MTOOLS_SKIP_CHECK": "1"}  # Windows 98 geometry looks odd to it
+    nobody = subprocess.DEVNULL  # mtools ask what to do with a name that is there: nobody answers
+    return subprocess.run(
+        command, stdin=nobody, capture_output=True, text=True, check=False, env=environment
+    )
 
 
 def first_partition(raw: Path) -> str:
@@ -86,9 +93,12 @@ def make_disk(raw: Path, size: str) -> str:
 
 
 def make_folders(image: str, path: str) -> None:
-    """Make a folder such as ``WINDOWS/OPTIONS`` on an empty disk, with those above it."""
+    """Make a folder such as ``WINDOWS/OPTIONS`` and those above it, where they are missing."""
     parts = path.strip("/").split("/")
-    run(["mmd", "-i", image, *("::" + "/".join(parts[: n + 1]) for n in range(len(parts)))])
+    for depth in range(1, len(parts) + 1):
+        folder = "::" + "/".join(parts[:depth])
+        if _run(["mdir", "-b", "-i", image, folder]).returncode != 0:
+            run(["mmd", "-i", image, folder])
 
 
 def put(image: str, files: Sequence[Path], to: str) -> None:

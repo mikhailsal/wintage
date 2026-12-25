@@ -53,7 +53,10 @@ def workspace(tmp_path: Path) -> Workspace:
 
 
 class Guest:
-    """What a guest says, a line for each look, and when it turns itself off."""
+    """What a guest says, a line for each look, and when it turns itself off.
+
+    After a word with "!" it is off already at the look that finds this word.
+    """
 
     def __init__(self, said: str, *, stays: bool = False) -> None:
         self.said = said.split()
@@ -71,8 +74,9 @@ class Guest:
             return None
         if self.said:
             with paths.parallel_file.open("a", newline="") as port:
-                port.write(self.said.pop(0).replace("+", "\r\n") + "\r\n")
-            return 1
+                word = self.said.pop(0)
+                port.write(word.strip("!").replace("+", "\r\n") + "\r\n")
+            return None if word.endswith("!") else 1
         return 1 if self.stays else None
 
     def sleep(self, seconds: float) -> None:
@@ -117,7 +121,7 @@ def test_the_disk_is_the_machines_once_the_guest_is_done_and_off(
     [
         (Guest("copying"), "turned itself off before it said 'done'"),
         (Guest("copying failed", stays=True), "setup failed"),
-        (Guest("failed+done"), "setup failed"),
+        (Guest("failed+done!"), "setup failed"),
         (Guest("copying", stays=True), "not done in time"),
         (Guest("done", stays=True), "not done in time"),
     ],

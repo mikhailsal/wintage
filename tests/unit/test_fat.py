@@ -81,7 +81,8 @@ def test_a_disk_is_made_and_filled(tmp_path: Path) -> None:
     if shutil.which("mformat") is None or shutil.which("qemu-img") is None:
         pytest.skip("needs mtools and qemu-img")
     image = make_disk(tmp_path / "raw", "600M")
-    fat.make_folders(image, "WINDOWS/OPTIONS")
+    for folder in ("WINDOWS/OPTIONS", "WINDOWS/OPTIONS", "WINDOWS/DRIVERS"):  # two are there
+        fat.make_folders(image, folder)
     file = tmp_path / "a.txt"
     for text in ("old", "new"):
         file.write_text(text)

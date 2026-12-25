@@ -129,7 +129,8 @@ uv run wintage prune                        # delete runs whose test session was
 - `--change` on a Windows desktop also sees the taskbar clock: add `--region`, or use `--image`.
 - `win98se` has two ready points: `desktop`, and `browser` (Internet Explorer set up and open at
   about:blank, for `ie-open`). `browser` was made from `desktop` with `ie-setup`.
-  Both show 24 bits a pixel (recipe `true-color`); the base machine itself still starts in 16.
+  Both show 24 bits a pixel (recipe `true-color`); a base machine installed by hand itself starts in 16,
+  one from `build` in 24, and there `true-color` fails.
 - Never type a password or a key in a run you did not start for it: the run's journal keeps all
   that is typed until `down`. Read a draft before it goes into git.
 - Windows draws a menu or a window from the top down: wait for the last thing drawn, or add
