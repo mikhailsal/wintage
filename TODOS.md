@@ -32,18 +32,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 ## Machines
 
-### Less memory for QEMU's translated code
-
-**What:** Give `-accel tcg` a `tb-size` in `src/wintage/qemu.py`.
-
-**Why:** QEMU 6.2 may keep up to 1 GB of translated code per machine, four times the memory of the guest. With three machines at once a computer with 16 GB began to swap.
-
-**Context:** `wintage monitor <machine> "info jit"` tells how much is used: 452 MB of 1 GB in the middle of a Windows setup. A small cache is thrown away whole when it is full, and all is translated anew: measure the same work (a boot, a page in Internet Explorer) at several sizes and take the smallest that is not slower.
-
-**Effort:** S
-**Priority:** P2
-**Depends on:** None
-
 ### More machines
 
 **What:** MS-DOS 6.22, Windows 3.11, Windows 2000/XP with IE 6, an old Linux; each with an install doc.
@@ -278,6 +266,9 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### Less memory for QEMU's translated code
+**Completed:** 2026-12-25. `-accel tcg,tb-size=64`: 190 MB for a machine with Internet Explorer open in place of 480, and no slower (the table is in `docs/architecture.md`).
 
 ### Unattended Windows 98 install
 **Completed:** 2026-12-25. `wintage build win98se` makes the disk from the owner's CD with `installs/win98se/`. Built twice; the second time, 1 h 47 min, no key was pressed. The machine starts at the desktop with no password window, in 24 bits a pixel; `ready`, `ie-setup` and `ie-open` work on it.

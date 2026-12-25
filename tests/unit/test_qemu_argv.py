@@ -27,6 +27,7 @@ def test_win98se_command_line(tmp_path: Path) -> None:
     assert option(argv, "-qmp") == [f"unix:{paths.qmp_socket},server=on,wait=off"]
     assert option(argv, "-vnc") == ["127.0.0.1:0"]
     assert option(argv, "-parallel") == [f"file:{paths.parallel_file}"]
+    assert option(argv, "-accel") == ["tcg,tb-size=64"]  # else up to 1 GB of translated code
     assert option(argv, "-vga") == ["cirrus"]
     assert option(argv, "-nic") == ["user,model=pcnet"]
     assert option(argv, "-device") == ["sb16"]

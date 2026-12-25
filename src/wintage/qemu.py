@@ -23,6 +23,8 @@ from wintage.qmp import QmpClient, QmpClosedError, QmpError
 if TYPE_CHECKING:
     from wintage.machine import Machine
 
+# Translated code that QEMU keeps. Its own limit is 1 GB; more than this makes no Windows 98 faster.
+CODE_CACHE_MB = 64
 UNIX_SOCKET_PATH_MAX = 107  # sun_path is 108 bytes with the final zero
 VNC_BASE_PORT = 5900
 VNC_DISPLAYS = range(1, 100)  # for runs; display 0 belongs to a machine's definition
@@ -85,7 +87,8 @@ def _opt(value: Path | str) -> str:
 
 def _hardware_args(machine: Machine) -> list[str]:
     hw = machine.qemu
-    args = ["-machine", hw.machine, "-accel", "tcg", "-cpu", hw.cpu, "-m", str(hw.memory_mb)]
+    args = ["-machine", hw.machine, "-accel", f"tcg,tb-size={CODE_CACHE_MB}"]
+    args += ["-cpu", hw.cpu, "-m", str(hw.memory_mb)]
     args += ["-vga", hw.vga]
     args += ["-nic", "none" if hw.nic == "none" else f"user,model={hw.nic}"]
     if hw.sound != "none":

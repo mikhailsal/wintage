@@ -184,6 +184,15 @@
   wherever Python 3.11 runs. Dev tools are pinned in `pyproject.toml`, `uv.lock`.
 - **Software CPU (TCG).** Windows 9x often breaks under KVM, and the host may have no KVM. TCG
   is slower but behaves the same everywhere, including CI.
+- **64 MB of translated code** (`tb-size`). QEMU 6.2 keeps up to 1 GB by itself. A boot of Windows 98
+  and the first start of Internet Explorer, two rounds, processor time and memory of QEMU at the end:
+
+  | cache | boot | Internet Explorer | memory |
+  |---|---|---|---|
+  | 1 GB | 61-104 s | 32-53 s | 480 MB |
+  | 128 MB | 53-62 s | 25-28 s | 263 MB |
+  | 64 MB | 44-48 s | 25-28 s | 190 MB |
+  | 32 MB | 45-47 s | 31-32 s | 155 MB |
 
 - **Recipes without conditions or loops.** A recipe is data that three interfaces play and a
   draft can write. What needs a decision is Python that calls `vm.play`.
