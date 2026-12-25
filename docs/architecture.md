@@ -94,6 +94,11 @@
   each other's way. If `ready` fails before the machine is switched off, the run goes on.
   A program that will delete its run itself, such as a test, holds a lock on `owner.lock` in the
   run's folder (`pruning.py`). It is free once the program is dead: then `wintage prune` deletes the run.
+- **Installs** ([installs.md](installs.md)): `installing.py` reads `installs/<name>/`, makes the hard
+  disk and the boot floppy on this computer (`iso9660.py` reads the CD, `fat.py` drives mtools) and
+  runs the guest's setup as the run `<name>@build`. The guest says on LPT1 how far it is: that works
+  in DOS, in setup and in Windows, before there are any fonts to read a screen with. The disk gets
+  its name only after the guest has turned itself off, by a hard link, which replaces nothing.
 - **Recipes** ([recipes.md](recipes.md)):
   - `recipe.py` reads the TOML into the same `Step` that `acting.py` performs, checks every field
     (`tables.py`, shared with the machine definitions) and fills in parameters: as they are in what

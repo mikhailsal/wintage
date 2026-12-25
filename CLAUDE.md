@@ -24,12 +24,15 @@ interface.
   `targets.py` (`name@run`, start, stop), `acting.py` (click, type, press, wait, look), `tables.py`
   (checked TOML tables), `recipe.py` (format), `playing.py`, `journal.py` (what was done with a
   run), `draft.py` (a recipe out of it), `shownwords.py` (what its screens said),
+  `installing.py` (a guest from its CD, no human), `iso9660.py` (reads the CD), `fat.py` (mtools),
   `mcp_server.py` (protocol), `mcp_tools.py` (tools),
   `mcp_view.py` (screens as answers), `webproxy.py` (a proxy for the guest's browser),
   `pagefix.py` (what it changes in a page), `pagetext.py` (the text of the page and its places),
   `pagelink.py` (puts it among the text of the screen), `cli.py`, `cli_*.py`.
 - `recipes/<machine>/*.toml`: steps any project may need; format in `docs/recipes.md`. Those of
   one site or program belong to the consumer. No pictures of Windows next to them.
+- `installs/<machine>/`: `install.toml` and the answers to the guest's setup, for `build`; format in
+  `docs/installs.md`. Our own texts, never copies of the CD's; they end in `.txt`.
 - `machines/*.toml`: machine definitions, in git. Every field is validated; unknown ones fail.
   `[disk] file` must be a plain name ending in `.qcow2`; `[screen] codepage` a one-byte codec.
 - `local.toml` (gitignored, from `local.example.toml`): paths to installation media, product keys.
@@ -80,6 +83,7 @@ Commands:
 
 ## Driving a machine
 ```sh
+uv run wintage build win98se                # install it from its CD: up to 2 hours, no questions; only with no disk yet
 uv run wintage up win98se [--boot-once d]   # d = boot from the CD once
 uv run wintage text win98se                 # any mode; a graphics one as x,y,w,h <tab> line
 uv run wintage find win98se "OK|Отмена"     # x,y to click <tab> line; 1 = none
@@ -113,6 +117,8 @@ uv run wintage draft win98se@try1 > my.toml # a recipe out of what was done with
 uv run wintage down win98se@try1            # stop and delete
 uv run wintage prune                        # delete runs whose test session was killed; never those of `up`
 ```
+- `build` runs longer than a tool call may: start it in the background. It is the run `win98se@build`
+  meanwhile (`shot`, `key`); it needs the disk moved away first, which only the owner decides.
 - A run can be frozen only while its definition, its CD and the disks under it are as they were at
   its start: after an edit of `machines/<name>.toml`, or `ready --replace` of the point it came
   from, start a new run.
@@ -123,7 +129,8 @@ uv run wintage prune                        # delete runs whose test session was
 - `--change` on a Windows desktop also sees the taskbar clock: add `--region`, or use `--image`.
 - `win98se` has two ready points: `desktop`, and `browser` (Internet Explorer set up and open at
   about:blank, for `ie-open`). `browser` was made from `desktop` with `ie-setup`.
-  Both show 24 bits a pixel (recipe `true-color`); the base machine itself still starts in 16.
+  Both show 24 bits a pixel (recipe `true-color`); a base machine installed by hand itself starts in 16,
+  one from `build` in 24, and there `true-color` fails.
 - Never type a password or a key in a run you did not start for it: the run's journal keeps all
   that is typed until `down`. Read a draft before it goes into git.
 - Windows draws a menu or a window from the top down: wait for the last thing drawn, or add
@@ -216,6 +223,7 @@ Text in graphics modes (`text`, `find`, `wait`):
 - Case matters: "Display", not "display" (or `(?i)`). Reading a changed screen takes 1-2 s.
 - Not read: TrueType text (web pages: only through the proxy, above; WordPad, often a DOS window: `alt-ret` makes it full screen,
   a text mode that is read).
+  Do not go back to a window from there: in 24 bits the next scroll spoils the whole screen (TODOS.md).
 - `fonts` refuses while the machine runs, with no disk, without `mcopy` (mtools), or when
   `var/<name>/fonts` holds anything but plain `.fon` files; the old fonts stay then.
 - Left idle for a while, Windows 98 blanks the screen and `text` prints nothing: press `ctrl`.

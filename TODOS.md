@@ -32,17 +32,17 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 ## Machines
 
-### Unattended Windows 98 install
+### Less memory for QEMU's translated code
 
-**What:** `wintage build win98se`: rebuild the installed disk from the CD with no human (msbatch.inf answers, the product key from `local.toml`, `wait`/`key` steps for what msbatch cannot answer).
+**What:** Give `-accel tcg` a `tb-size` in `src/wintage/qemu.py`.
 
-**Why:** A base disk anyone can rebuild is the point of "machines are code"; a hand-made disk is a pet.
+**Why:** QEMU 6.2 may keep up to 1 GB of translated code per machine, four times the memory of the guest. With three machines at once a computer with 16 GB began to swap.
 
-**Context:** Windows 98 setup reads `msbatch.inf` (`setup msbatch.inf`). Deliver it on a second CD built with genisoimage, or on a FAT floppy image made with mtools. The steps by hand are in `docs/win98se-install.md`. The longest detour there was the missing PCI bus (Windows 98 misreads SeaBIOS's PnP BIOS; fixed by hand with the "PCI bus" driver and several reboots). For a script, try instead: `setup /p j` (Windows 98 SE enumerates through ACPI, per sporks.space 2025), or a SeaBIOS built without `CONFIG_PNPBIOS` (computernewb wiki, JHRobotics/softgpu); the second is a new piece of firmware, so the owner decides. Keep `-apic` either way (see `docs/win98se-install.md`).
+**Context:** `wintage monitor <machine> "info jit"` tells how much is used: 452 MB of 1 GB in the middle of a Windows setup. A small cache is thrown away whole when it is full, and all is translated anew: measure the same work (a boot, a page in Internet Explorer) at several sizes and take the smallest that is not slower.
 
-**Effort:** L
+**Effort:** S
 **Priority:** P2
-**Depends on:** None (the manual install is done)
+**Depends on:** None
 
 ### More machines
 
@@ -57,6 +57,18 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** the owner's media
 
 ## Control
+
+### A DOS window that comes back from the full screen spoils the picture in True Color
+
+**What:** Find a way for a DOS session on `win98se` to go to the full screen and back with 24 bits a pixel.
+
+**Why:** After `alt-ret` twice the next scroll of that window covers the desktop with slanted stripes, and `text` reads nonsense. It stays so. The ready points are in 24 bits, and the advice for a DOS window in TrueType letters is `alt-ret`.
+
+**Context:** Seen on 2026-12-25 each time, on the machine installed by hand and on the one from `wintage build`, with small and large letters. A window that was never on the full screen scrolls well. Stripes at this slope mean that the scroll copies lines of another length than the screen has: either the driver of Windows (Cirrus 5446) does not set the length again, or QEMU loses it. Compare the registers of the copy engine (GR24 to GR27) before and after, and try 16 bits. Until then: leave the session on the full screen, or close it there.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
 
 ### Drags and other pointers in a text mode
 
@@ -251,7 +263,7 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Context:** The repository dates from October 2026, has no releases (build it from source), and its list of guests on 2026-12-24 had Windows NT but no Windows 95 or 98. It is based on QEMU 11.2, so QMP should fit. `binary` of a machine definition chooses the emulator. Ready points of another version must be made anew, and it needs a machine definition of its own beside `win98se`. Its MCP server reads text modes only and does not replace ours. The download needs the owner's permission.
 
 **Effort:** M
-**Priority:** P3
+**Priority:** P4 (there is `-apic` for the only bug of QEMU that got in our way; come back when there is one with no way around it, or a system that QEMU cannot run)
 
 ### VMware backend
 
@@ -266,6 +278,9 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### Unattended Windows 98 install
+**Completed:** 2026-12-25. `wintage build win98se` makes the disk from the owner's CD with `installs/win98se/`. Built twice; the second time, 1 h 47 min, no key was pressed. The machine starts at the desktop with no password window, in 24 bits a pixel; `ready`, `ie-setup` and `ie-open` work on it.
 
 ### Notches of the wheel were lost on a busy computer
 **Completed:** 2026-12-25. Seen as a rare failure of the integration test: Notepad stayed three lines down after 3 notches down and 3 up. Windows 98 makes one notch of those that come before the program in front has taken the first; with no pause, 8 notches scrolled Notepad by 12-21 lines instead of 24. `roll` waits for each now, as a combination of keys does: 24 lines each time, 65 pixels a notch in Internet Explorer.

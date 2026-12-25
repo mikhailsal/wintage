@@ -1,0 +1,32 @@
+# Installs Windows 98 SE (Russian OEM) with nobody at the keyboard: `wintage build win98se`.
+# The format: docs/installs.md. The product key comes from local.toml, [secrets] win98se-ru-key.
+done = "wintage: installed"    # said by done.txt; then Windows turns itself off
+failed = "wintage: failed"     # said by autoexec.txt when setup ends without a restart
+timeout = 14400
+# The CD's boot floppy offers to boot from the hard disk and looks for drivers of CD drives.
+not_on_floppy = [
+    "JO.SYS", "ASPI*.SYS", "BTDOSM.SYS", "BTCDROM.SYS", "FLASHPT.SYS", "OAKCDROM.SYS",
+    "MSCDEX.EXE", "FINDCD.EXE", "EBD.CAB", "EXTRACT.EXE",
+]
+
+# All that setup needs. Windows takes its drivers from there later too, and never asks for the CD.
+[[copy]]
+from = "WIN98"
+to = "c:/WINDOWS/OPTIONS/CABS"
+
+[[file]]
+text = "msbatch.txt"           # the answers to what setup asks
+to = "c:/WINDOWS/OPTIONS/CABS/MSBATCH.INF"
+encoding = "cp1251"
+
+[[file]]
+text = "done.txt"              # the last step, at the first start of the desktop
+to = "c:/WINDOWS/OPTIONS/CABS/DONE.BAT"
+
+[[file]]
+text = "config.txt"
+to = "a:/CONFIG.SYS"
+
+[[file]]
+text = "autoexec.txt"
+to = "a:/AUTOEXEC.BAT"

@@ -17,9 +17,7 @@ from wintage import cli
 from wintage.cli_text import print_front, print_places, print_text
 from wintage.fontfiles import (
     FontsMissingError,
-    _partition_offset,
     _replace_folder,
-    _run,
     fetch_fonts,
 )
 from wintage.front import Front, Layer, Window
@@ -275,34 +273,11 @@ def test_fonts_are_not_taken_without_a_disk_or_from_a_running_machine(
         fetch_fonts(machine, paths)
     assert (paths.fonts / "test.fon").is_file()
     monkeypatch.undo()
-    monkeypatch.setattr("wintage.fontfiles.shutil.which", lambda _name: None)
-    with pytest.raises(LaunchError, match="install mtools"):
-        fetch_fonts(machine, paths)
-    with pytest.raises(LaunchError, match=r"ls: .*no-such-file"):
-        _run(["ls", str(paths.folder / "no-such-file")])
 
 
 def test_fonts_of_a_run_are_those_of_its_machine(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["--root", str(REPO_MACHINES.parent), "fonts", "bios-only@try"]) == 2
     assert "wintage fonts bios-only" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    ("kind", "signature", "offset"),
-    [(0x0B, b"\x55\xaa", 63 * 512), (0x07, b"\x55\xaa", None), (0x0B, b"\0\0", None)],
-)
-def test_only_a_fat_partition_is_read(
-    tmp_path: Path, kind: int, signature: bytes, offset: int | None
-) -> None:
-    table = bytearray(512)
-    table[450], table[454], table[510:] = kind, 63, signature
-    disk = tmp_path / "disk.raw"
-    disk.write_bytes(table)
-    if offset is None:
-        with pytest.raises(LaunchError, match="not FAT"):
-            _partition_offset(disk)
-    else:
-        assert _partition_offset(disk) == offset
 
 
 def test_old_fonts_stay_when_new_ones_cannot_take_their_place(
