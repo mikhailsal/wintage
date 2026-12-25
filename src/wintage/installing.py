@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
 BUILD = "build"  # the name of the run
 DEFINITION = "install.toml"
-SECRET = re.compile(r"\{secret:([^{}]*)\}")
+PLACEHOLDER = re.compile(r"\{secret:([^{}]*)\}")
 FLOPPY, DISK = "a:/", "c:/"
 LOOK_EVERY = 1.0  # seconds
 MUCH = 1024 * 1024  # bytes: no guest that installs itself says more
@@ -116,7 +116,7 @@ def fill(text: str, secrets: Mapping[str, str], where: Path) -> str:
             raise DefinitionError(f'add `{name} = "..."` to [secrets] in {where}')
         return secrets[name]
 
-    return SECRET.sub(value, text)
+    return PLACEHOLDER.sub(value, text)
 
 
 def build(workspace: Workspace, machine: Machine, tell: Callable[[str], None]) -> Path:
