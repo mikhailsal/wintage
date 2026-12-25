@@ -1,4 +1,4 @@
-"""``wintage build`` with a real emulator, and a guest of 40 bytes in place of Windows."""
+"""``wintage build`` with a real emulator, and a guest of 60 bytes in place of Windows."""
 
 from __future__ import annotations
 
@@ -22,10 +22,13 @@ pytestmark = pytest.mark.integration
 
 CODE = 62  # where the code of the boot sector starts, after what describes the floppy
 SAY = bytes.fromhex(
-    "31c0 8ed8 be{}7c fc"  # xor ax,ax; mov ds,ax; mov si,text; cld
+    "31c0 8ed8"  # xor ax,ax; mov ds,ax
+    # A second of the BIOS timer: a guest off at once may be gone before `start` looks for it
+    "fb 8b1e6c04 83c312 f4 a16c04 2bc3 78f8"  # sti; bx = [46c] + 18; hlt until [46c] is there
+    "be{}7c fc"  # mov si,text; cld
     "ac 84c0 7408 b400 31d2 cd17 ebf3"  # each letter to the BIOS printer service, LPT1
     "b80153 31db cd15"  # connect to the power management of the BIOS
-    "b80753 bb0100 b90300 cd15 f4 ebfd".format(f"{CODE + 42:02x}")  # all devices: off
+    "b80753 bb0100 b90300 cd15 f4 ebfd".format(f"{CODE + 58:02x}")  # all devices: off
 )
 MACHINE = """
 [qemu]
