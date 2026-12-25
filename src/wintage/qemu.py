@@ -7,10 +7,12 @@ outlives the command that started it and is never a zombie of a long-lived test 
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shlex
 import signal
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -167,10 +169,12 @@ def create_disk(machine: Machine, paths: MachinePaths) -> Path | None:
         return None
     disk = paths.disk(machine.disk.file)
     if not disk.exists():
-        subprocess.run(
-            ["qemu-img", "create", "-q", "-f", "qcow2", str(disk), machine.disk.size],
-            check=True,
-        )
+        with tempfile.TemporaryDirectory(dir=paths.folder) as folder:
+            new = Path(folder, disk.name)
+            command = ["qemu-img", "create", "-q", "-f", "qcow2", str(new), machine.disk.size]
+            subprocess.run(command, check=True)
+            with contextlib.suppress(FileExistsError):  # `wintage build` has just put one there
+                os.link(new, disk)
     return disk
 
 

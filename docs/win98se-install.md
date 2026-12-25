@@ -173,7 +173,8 @@ Below, `hmp` means a command of QEMU's own monitor: `uv run wintage monitor win9
 
 ## Ready points
 
-Both are made on throwaway runs; the base disk stays as the install left it, in 16 bits a pixel.
+Both are made on throwaway runs; the base disk stays as the install left it: in 16 bits
+a pixel after the one by hand.
 Once, with the machine off: `uv run wintage fonts win98se`. Without the fonts no text of Windows can
 be read, and neither the wait nor the recipes below find anything.
 
@@ -185,6 +186,8 @@ be read, and neither the wait nor the recipes below find anything.
    uv run wintage play win98se@prep true-color      # restarts Windows, about two minutes
    uv run wintage ready win98se@prep desktop        # --replace if there is one
    ```
+   After `wintage build` the machine has 24 bits already and `true-color` fails: in its place
+   `uv run wintage click win98se@prep --at 700,500`, for the pointer (a ready point keeps where it is).
 2. `browser` (Internet Explorer set up, open at about:blank), made 2026-12-24 in the same way:
    ```sh
    uv run wintage up win98se@prep --ready desktop

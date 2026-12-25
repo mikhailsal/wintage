@@ -9,6 +9,7 @@ from __future__ import annotations
 import struct
 from contextlib import contextmanager
 from dataclasses import dataclass
+from io import SEEK_END
 from typing import TYPE_CHECKING, BinaryIO
 
 if TYPE_CHECKING:
@@ -50,17 +51,17 @@ class IsoImage:
     def __init__(self, file: BinaryIO) -> None:
         """Take an open file and find the root folder."""
         self._file = file
+        self._size = file.seek(0, SEEK_END)
         volume = self._read(_VOLUME, SECTOR)
         if volume[0] != 1 or volume[1:6] != MAGIC:
             raise IsoError("not a CD image (no ISO 9660 volume)")
         self._root = _entry(volume[_ROOT : _ROOT + _RECORD])
 
     def _read(self, sector: int, size: int) -> bytes:
-        self._file.seek(sector * SECTOR)
-        data = self._file.read(size)
-        if len(data) != size:
+        if sector * SECTOR + size > self._size:  # before the reading: a size may be any number
             raise IsoError("the CD image is cut off")
-        return data
+        self._file.seek(sector * SECTOR)
+        return self._file.read(size)
 
     def _list(self, folder: Entry) -> Iterator[Entry]:
         data = self._read(folder.sector, folder.size)
@@ -70,7 +71,7 @@ class IsoImage:
             if length == 0:  # records do not cross sectors: the rest of this one is empty
                 at = (at // SECTOR + 1) * SECTOR
                 continue
-            if length < _RECORD:
+            if length < _RECORD or at + length > len(data):
                 raise IsoError("a damaged folder in the CD image")
             entry = _entry(data[at : at + length])
             if entry.name not in {"\0", "\1"}:  # the folder itself and the one above

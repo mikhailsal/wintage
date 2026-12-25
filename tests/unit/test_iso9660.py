@@ -76,3 +76,18 @@ def test_a_file_in_pieces_is_not_read_by_half() -> None:
     iso = IsoImage(io.BytesIO(data))
     with pytest.raises(IsoError, match="several pieces"):
         iso.read(iso.find("BIG.DAT"))
+
+
+def test_damaged_sizes_are_told_and_not_believed() -> None:
+    image = make_cd({"README.TXT": b"hi"})
+    at = image.index(b"README.TXT;1") - 33
+    huge = bytearray(image)
+    struct.pack_into("<I", huge, at + 10, 0xFFFFFFFF)
+    iso = IsoImage(io.BytesIO(huge))
+    with pytest.raises(IsoError, match="cut off"):
+        iso.read(iso.find("README.TXT"))
+    root = struct.unpack_from("<I", image, 16 * SECTOR + 156 + 2)[0] * SECTOR
+    short = bytearray(image)
+    struct.pack_into("<I", short, 16 * SECTOR + 156 + 10, at - root + 3)
+    with pytest.raises(IsoError, match="damaged folder"):
+        IsoImage(io.BytesIO(short)).find("README.TXT")

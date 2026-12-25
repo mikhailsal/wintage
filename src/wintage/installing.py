@@ -33,7 +33,7 @@ from wintage.throwaway import PRIVATE, discard, run_paths
 from wintage.vm import connect
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping
 
     from wintage.machine import Machine
     from wintage.qemu import MachinePaths
@@ -44,6 +44,7 @@ DEFINITION = "install.toml"
 SECRET = re.compile(r"\{secret:([^{}]*)\}")
 FLOPPY, DISK = "a:/", "c:/"
 LOOK_EVERY = 1.0  # seconds
+MUCH = 1024 * 1024  # bytes: no guest that installs itself says more
 LAST_WORDS = 60.0  # seconds from the last message until the guest must have turned itself off
 
 
@@ -130,7 +131,10 @@ def build(workspace: Workspace, machine: Machine, tell: Callable[[str], None]) -
     cdrom = workspace.cdrom(machine)
     if cdrom is None:
         raise DefinitionError(f"{machine.name} has no [cdrom] media to install from")
-    texts = _texts(install, workspace)
+    secrets = load_secrets(workspace.local_toml)
+    texts = _texts(install, secrets, workspace.local_toml)
+    picture = base.scratch / f"{BUILD}-failed.png"
+    picture.unlink(missing_ok=True)  # of another build
     paths = run_paths(base, BUILD)
     paths.folder.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -138,27 +142,59 @@ def build(workspace: Workspace, machine: Machine, tell: Callable[[str], None]) -
     except FileExistsError as error:
         what = f"{machine.name}@{BUILD}"
         raise LaunchError(f"{what} is there already (`wintage down {what}` deletes it)") from error
-    with owned(paths.folder):
-        try:
-            disk = paths.disk(machine.disk.file)
-            floppy = lay_out(install, texts, cdrom, disk, machine.disk.size)
-            tell("the disk and the boot floppy are ready")
-            quiet = dataclasses.replace(machine, vnc_display=None)  # the base's display is not ours
-            start(quiet, paths, cdrom=cdrom, floppy=floppy, boot_once="a")
-            _follow(install, quiet, paths, base.scratch / f"{BUILD}-failed.png", tell)
-            os.link(disk, target)  # unlike a rename, it does not replace a disk that came meanwhile
-        finally:
-            discard(base, BUILD)
+    with owned(paths.folder), _deleted_at_the_end(base, paths.folder):
+        disk = paths.disk(machine.disk.file)
+        floppy = lay_out(install, texts, cdrom, disk, machine.disk.size)
+        tell("the disk and the boot floppy are ready")
+        quiet = dataclasses.replace(machine, vnc_display=None)  # the base's display is not ours
+        start(quiet, paths, cdrom=cdrom, floppy=floppy, boot_once="a")
+        _follow(install, quiet, paths, picture, _without(secrets.values(), tell))
+        _publish(disk, target)
     return target
 
 
-def _texts(install: Install, workspace: Workspace) -> dict[Answers, bytes]:
+@contextlib.contextmanager
+def _deleted_at_the_end(base: MachinePaths, folder: Path) -> Iterator[None]:
+    """Delete the run, unless ``wintage down`` has done it and another build is in its place."""
+    ours = os.open(folder, os.O_RDONLY)  # while it is open, no other folder gets its number
+    try:
+        yield
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            if os.path.samestat(os.fstat(ours), folder.stat()):
+                discard(base, BUILD)
+        os.close(ours)
+
+
+def _without(secrets: Iterable[str], tell: Callable[[str], None]) -> Callable[[str], None]:
+    """Hide the owner's secrets in what the guest says: it has read our answers."""
+    hidden = [secret for secret in secrets if secret]
+
+    def told(line: str) -> None:
+        for secret in hidden:
+            line = line.replace(secret, "...")
+        tell(line)
+
+    return told
+
+
+def _publish(disk: Path, target: Path) -> None:
+    """Make the disk that of the machine; one that came there meanwhile is not replaced."""
+    disk.chmod(0o600)  # the product key is on it
+    try:
+        os.link(disk, target)
+    except FileExistsError:
+        spare = target.with_name(f"{target.stem}-{time.strftime('%Y%m%d-%H%M%S')}{target.suffix}")
+        os.link(disk, spare)
+        raise LaunchError(f"{target} has come meanwhile: the installed disk is {spare}") from None
+
+
+def _texts(install: Install, secrets: Mapping[str, str], local: Path) -> dict[Answers, bytes]:
     """Read our files as the guest wants them, before anything is made: they may be wrong."""
-    secrets = load_secrets(workspace.local_toml)
     texts = {}
     for answers in install.answers:
         file = install.folder / answers.text
-        text = fill(file.read_text(encoding="utf-8"), secrets, workspace.local_toml)
+        text = fill(file.read_text(encoding="utf-8"), secrets, local)
         try:
             texts[answers] = text.replace("\n", "\r\n").encode(answers.encoding)
         except (UnicodeError, LookupError):
@@ -181,12 +217,16 @@ def lay_out(
             fat.delete(str(floppy), install.not_on_floppy)
         raw = Path(scratch, "disk.raw")
         partition = fat.make_disk(raw, size)
+        room = raw.stat().st_size
         for number, (source, to) in enumerate(install.copies):
             folder = Path(scratch, f"copy{number}")
             folder.mkdir()
             for entry in iso.files(source):
                 if "/" in entry.name or not entry.name:
                     raise IsoError(f"a file with a strange name in {source}")
+                room -= entry.size
+                if room < 0:
+                    raise IsoError(f"the files do not fit on a disk of {size}")
                 (folder / entry.name).write_bytes(iso.read(entry))
             fat.make_folders(partition, to)
             fat.put(partition, sorted(folder.iterdir()), to)
@@ -214,6 +254,8 @@ def _follow(
         said = _said(paths)
         for line in said[len(told) :]:
             tell(line)
+        if install.failed in said:
+            raise LaunchError(f"setup failed{_photograph(machine, paths, picture)}")
         if install.done in said and install.done not in told:
             deadline = time.monotonic() + LAST_WORDS
         told = said
@@ -221,8 +263,6 @@ def _follow(
             return
         if gone:
             raise LaunchError(f"the machine turned itself off before it said {install.done!r}")
-        if install.failed in said:
-            raise LaunchError(f"setup failed{_photograph(machine, paths, picture)}")
         if time.monotonic() > deadline:
             raise LaunchError(f"not done in time{_photograph(machine, paths, picture)}")
         time.sleep(LOOK_EVERY)
@@ -231,7 +271,8 @@ def _follow(
 def _said(paths: MachinePaths) -> list[str]:
     """Return the whole lines that came out of the parallel port."""
     try:
-        text = paths.parallel_file.read_bytes().decode("ascii", errors="replace")
+        with paths.parallel_file.open("rb") as port:
+            text = port.read(MUCH).decode("ascii", errors="replace")
     except FileNotFoundError:
         return []
     lines = text.replace("\r", "").split("\n")[:-1]

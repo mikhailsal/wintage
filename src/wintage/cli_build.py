@@ -33,7 +33,7 @@ def cmd_build(workspace: Workspace, args: argparse.Namespace) -> int:
     tell(f"installed: {disk}")
     try:
         fonts = fetch_fonts(machine, workspace.paths(machine))
-    except LaunchError as error:  # the machine is there, and not every system has them
+    except (LaunchError, ValueError, OSError) as error:  # the machine is there all the same
         print(f"wintage: no fonts to read graphics modes with: {error}", file=sys.stderr)
     else:
         tell(f"{len(fonts)} fonts to read its screen with")

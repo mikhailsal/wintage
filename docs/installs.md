@@ -11,10 +11,11 @@ fonts are taken from it (as `wintage fonts` does).
 
 - A disk that is there already is never replaced: move it away first. Its ready points stand on it,
   so they are of no use with the new one: move `ready/` away too, and make new ones.
-- Meanwhile the machine is the run `<machine>@build`, and every command works on it:
+- Meanwhile the machine is the run `<machine>@build`, and every command but `ready` works on it:
   `wintage shot win98se@build s.png` shows how far it is, `wintage key win98se@build ret` answers a
   question that should not have come, `wintage down win98se@build` ends it.
-- If it fails, no disk is left. The last screen is in `var/<machine>/tmp/build-failed.png`.
+- If it fails, no disk is left. The last screen is in `var/<machine>/tmp/build-failed.png`, unless
+  the machine had turned itself off by then.
 - A build that was killed leaves its run; `wintage prune` deletes it.
 - It needs mtools and `qemu-img`.
 
@@ -42,7 +43,7 @@ encoding = "cp1251"
 |---|---|
 | `done` | a line the guest writes to LPT1 when all is ready; it must turn itself off within a minute |
 | `failed` | a line that ends the build with an error. Every other line is printed as it comes |
-| `timeout` | seconds for the whole of it (7200). At its end all is deleted: leave room for a busy computer |
+| `timeout` | seconds for the guest, from its start (7200). At their end all is deleted: leave room for a busy computer |
 | `not_on_floppy` | files to delete from the copy of the CD's boot floppy, patterns too: it has 1.44 MB |
 | `[[copy]]` | the files of a folder of the CD (not its subfolders) go to a folder of the hard disk |
 | `[[file]]` | a text of ours, in UTF-8 here, goes to `c:/...` or `a:/...` in `encoding` (ASCII by default), with the line ends of DOS |

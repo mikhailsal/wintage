@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -70,7 +71,7 @@ class Guest:
             return None
         if self.said:
             with paths.parallel_file.open("a", newline="") as port:
-                port.write(self.said.pop(0) + "\r\n")
+                port.write(self.said.pop(0).replace("+", "\r\n") + "\r\n")
             return 1
         return 1 if self.stays else None
 
@@ -107,6 +108,7 @@ def test_the_disk_is_the_machines_once_the_guest_is_done_and_off(
     assert guest.vnc is None  # the display of the definition is the base machine's
     folder = workspace.var_dir / "m"
     assert (folder / "disk.qcow2").read_bytes() == b"disk"
+    assert (folder / "disk.qcow2").stat().st_mode & 0o777 == 0o600
     assert not list((folder / "runs").iterdir())
 
 
@@ -115,6 +117,7 @@ def test_the_disk_is_the_machines_once_the_guest_is_done_and_off(
     [
         (Guest("copying"), "turned itself off before it said 'done'"),
         (Guest("copying failed", stays=True), "setup failed"),
+        (Guest("failed+done"), "setup failed"),
         (Guest("copying", stays=True), "not done in time"),
         (Guest("done", stays=True), "not done in time"),
     ],
@@ -148,8 +151,10 @@ def test_a_disk_that_is_there_or_comes_meanwhile_is_never_replaced(
             super().sleep(seconds)
             disk.write_bytes(b"mine")
 
-    with pytest.raises(FileExistsError):
+    with pytest.raises(LaunchError, match=r"the installed disk is .*/disk-\d+-\d+\.qcow2"):
         play(Late("done"))
+    (spare,) = disk.parent.glob("disk-*.qcow2")  # hours of work are not thrown away
+    assert spare.read_bytes() == b"disk"
     with pytest.raises(LaunchError, match="has a disk already"):
         play(Guest("done"))
     assert disk.read_bytes() == b"mine"
@@ -163,6 +168,33 @@ def test_two_builds_of_a_machine_do_not_meet(
     with pytest.raises(LaunchError, match="m@build is there already"):
         play(Guest("done"))
     assert other.is_dir()
+
+
+def test_a_build_that_was_ended_leaves_the_next_one_alone(
+    workspace: Workspace, play: Callable[[Guest], list[str]]
+) -> None:
+    folder = workspace.var_dir / "m" / "runs" / "build"
+
+    class Ended(Guest):
+        def sleep(self, seconds: float) -> None:
+            super().sleep(seconds)
+            shutil.rmtree(folder)
+            folder.mkdir()
+            self.paths = None
+
+    with pytest.raises(LaunchError, match="turned itself off"):
+        play(Ended("copying"))
+    assert folder.is_dir()
+
+
+def test_secrets_and_old_pictures_are_not_shown(
+    workspace: Workspace, play: Callable[[Guest], list[str]]
+) -> None:
+    picture = workspace.var_dir / "m" / "tmp" / "build-failed.png"
+    picture.parent.mkdir(parents=True)
+    picture.write_bytes(b"of another build")
+    assert play(Guest("key=s3cret done"))[1:] == ["key=...", "done"]
+    assert not picture.exists()
 
 
 @pytest.mark.parametrize(
