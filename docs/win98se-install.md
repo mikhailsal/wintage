@@ -4,8 +4,9 @@
 uv run wintage build win98se
 ```
 
-installs it from the owner's CD with no questions, in about an hour ([installs.md](installs.md);
-the answers are in `installs/win98se/`). What is needed first is under "Before you start". Then
+installs it from the owner's CD with no questions ([installs.md](installs.md); the answers are in
+`installs/win98se/`). It took 1 h 47 min on a computer busy with other work, most of it in the last
+step, "Обновление параметров системы", whose bar may stand still for twenty minutes. What is needed first is under "Before you start". Then
 make the ready points (below).
 
 ## How the build gets past setup
@@ -19,6 +20,9 @@ make the ready points (below).
 - **An OEM Windows asks for the name, the licence and the key at its first start**, whatever
   `msbatch.inf` says. Microsoft calls that "by design" (KB 263281). It does not ask if the owner, the
   key and a product ID are in the registry already (found on MSFN); `[Wintage.Oem]` puts them there.
+- **With a network card Windows asks for a network password at each start**, and the build would wait
+  there for ever. The value `autologon` = 00 under `Network\Real Mode Net` in the registry (KB 164191)
+  turns that window off; `[Wintage.Reg]` sets it.
 - **LPT1 cannot be opened in a DOS window whose folder has a Russian long name**, such as the
   desktop: "Ошибка при создании файла". From `C:\` it can.
 

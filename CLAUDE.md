@@ -83,7 +83,7 @@ Commands:
 
 ## Driving a machine
 ```sh
-uv run wintage build win98se                # install it from its CD: an hour, no questions; only with no disk yet
+uv run wintage build win98se                # install it from its CD: up to 2 hours, no questions; only with no disk yet
 uv run wintage up win98se [--boot-once d]   # d = boot from the CD once
 uv run wintage text win98se                 # any mode; a graphics one as x,y,w,h <tab> line
 uv run wintage find win98se "OK|Отмена"     # x,y to click <tab> line; 1 = none

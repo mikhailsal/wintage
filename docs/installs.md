@@ -1,7 +1,7 @@
 # Installing a machine with nobody at the keyboard
 
 ```sh
-uv run wintage build win98se        # an hour or so; no questions
+uv run wintage build win98se        # up to two hours; no questions
 ```
 
 It makes the hard disk and a boot floppy out of the owner's CD (`[media]` in `local.toml`) and our
