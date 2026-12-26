@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import http.client
 import http.server
+import os
 import signal
 import socket
+import subprocess
+import sys
 import threading
 from typing import TYPE_CHECKING
 
@@ -15,6 +18,8 @@ from wintage import cli
 from wintage.cli_wait import EXIT_TIMEOUT, EXIT_USAGE
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from wintage.webproxy import WebProxy
 
 pytest_plugins = ["wintage.pytest_plugin"]
@@ -120,3 +125,26 @@ def test_a_time_that_cannot_be_is_refused(wait: str) -> None:
 def test_the_fixture_is_a_running_proxy(wintage_proxy: WebProxy) -> None:
     assert wintage_proxy.port
     assert wintage_proxy.address == f"10.0.2.2:{wintage_proxy.port}"
+
+
+@pytest.mark.parametrize("says", ["echo open", "exit 255"])
+def test_with_a_host_the_proxy_is_here_and_the_guests_are_there(
+    says: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ssh = tmp_path / "ssh"
+    ssh.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{tmp_path}/said"\n{says}\n')
+    ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    words = ["--root", str(tmp_path), "--host", "server", "proxy", "--port", "0"]
+    command = [sys.executable, "-m", "wintage.cli", *words, "--host", "site.test=127.0.0.1:1"]
+    said = subprocess.run(command, capture_output=True, text=True, check=False, timeout=30)
+    assert said.returncode == 1
+    address, *more = said.stdout.splitlines()
+    port = address.rpartition(":")[2]
+    assert f"127.0.0.1:{port}:127.0.0.1:{port}" in (tmp_path / "said").read_text().splitlines()
+    if says == "echo open":
+        assert more == ["the guests of server reach it"]
+        assert "the connection to server is lost" in said.stderr
+    else:
+        assert not more
+        assert f"no tunnel from server to port {port} of this computer" in said.stderr

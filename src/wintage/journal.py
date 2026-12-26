@@ -19,6 +19,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
+from wintage.carried import absolute
 from wintage.front import Front, Layer
 from wintage.highlight import in_text
 from wintage.image import Region
@@ -127,7 +128,7 @@ def step_fields(step: Step) -> Fields:
         "until_text": spec.text,
         "until_window": spec.window,
         "until_highlighted": spec.highlighted,
-        "until_image": str(spec.image_file.absolute()) if spec.image_file else None,
+        "until_image": absolute(spec.image_file) if spec.image_file else None,
         "until_change": spec.change or None,
         "stable": spec.stable or None,
         "region": str(spec.region) if spec.region else None,

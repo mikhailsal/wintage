@@ -120,6 +120,12 @@
   DOS with Joliet for the real names, and `cddrive.py` changes the CD over QMP. The image lies in
   the run's `tmp/` and goes with it, so `ready` refuses while it is in the drive. A CD needs no
   driver, network or program in the guest, and no change of its disk under a running Windows.
+- **Machines on another computer** ([other-computer.md](other-computer.md)): `remote.py` sends the words of a
+  command and the files it reads over SSH to `serving.py` (`wintage serve`), which runs it and sends back what it
+  prints, the files it wrote and its exit code. There the command goes by the user's own names for
+  their files; `carried.py` gives the copy where one is read or written, so messages, journal and drafts are
+  right for the user. `hosts.py` has the command lines of SSH and the tunnel by which a guest
+  there reaches a site or the proxy here.
 - **Mouse** (`Vm.click`, `wintage click`, `click` of `act` and of a recipe):
   - `pointer.py` brings the pointer to a pixel. The guest has a plain PS/2 mouse, which can only
     be moved by so much, and Windows makes of that what it likes. So the pointer is moved, looked
@@ -185,7 +191,7 @@
   (the browser tells their text, see below). The fonts are Microsoft's: they stay in `var/`, and the tests
   draw letters of their own (`tests/unit/letters.py`).
 - **Standard library only in the core.** No Pillow, no VNC library, no MCP package: the core is small and runs
-  wherever Python 3.11 runs. Dev tools are pinned in `pyproject.toml`, `uv.lock`.
+  wherever Python 3.11.4 runs. Dev tools are pinned in `pyproject.toml`, `uv.lock`.
 - **Software CPU (TCG).** Windows 9x often breaks under KVM, and the host may have no KVM. TCG
   is slower but behaves the same everywhere, including CI.
 - **64 MB of translated code** (`tb-size`). QEMU 6.2 keeps up to 1 GB by itself. A boot of Windows 98

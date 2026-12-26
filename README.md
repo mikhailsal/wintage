@@ -137,4 +137,4 @@ and the product key, then `uv run wintage build win98se`
 
 Needs: Linux, `qemu-system-i386` and `qemu-img` (QEMU 6.2; on 8.2 Windows 98 mostly
 [does not start](docs/other-computer.md)), uv, shellcheck; mtools for `wintage fonts` and `wintage build`.
-The machines may be on [another computer](docs/other-computer.md). Without `/dev/kvm` QEMU emulates the CPU in software, and Windows 9x prefers that anyway.
+The machines may be on [another computer](docs/other-computer.md), with `wintage --host NAME`. Without `/dev/kvm` QEMU emulates the CPU in software, and Windows 9x prefers that anyway.

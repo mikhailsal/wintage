@@ -193,6 +193,11 @@ def load_secrets(local_toml: Path) -> dict[str, str]:
     return _load_local(local_toml, "secrets", "strings")
 
 
+def load_hosts(local_toml: Path) -> dict[str, str]:
+    """Return the ``[hosts]`` table of local.toml: how wintage is started on other computers."""
+    return _load_local(local_toml, "hosts", "commands")
+
+
 def resolve_media(media: Mapping[str, Path], key: str, local_toml: Path) -> Path:
     """Return the file for a media key; say how to fix a missing one."""
     path = media.get(key)

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.acting import Step
+from wintage.carried import here
 from wintage.clicking import FIELDS, Click, Drop
 from wintage.image import Region
 from wintage.pagelink import HIGHEST_PORT
@@ -207,7 +208,7 @@ def _read_step(table: Table, folder: Path) -> Step:
             text=text,
             window=window,
             highlighted=line,
-            image=read_png(file) if file else None,
+            image=read_png(here(file)) if file else None,
             change=change,
             stable=stable,
             region=Region.parse(region) if region is not None else None,
@@ -223,7 +224,8 @@ def _read_step(table: Table, folder: Path) -> Step:
 def load_recipe(path: Path) -> Recipe:
     """Read a recipe file."""
     try:  # only a plain file: a pipe may never end
-        data = tomllib.loads(path.read_bytes().decode()) if path.is_file() else None
+        file = here(path)
+        data = tomllib.loads(file.read_bytes().decode()) if file.is_file() else None
     except (OSError, ValueError, RecursionError) as error:  # not TOML, or too much for the parser
         raise DefinitionError(f"{path}: {error}") from error
     if data is None:

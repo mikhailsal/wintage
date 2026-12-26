@@ -328,14 +328,26 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P2
 **Depends on:** None
 
-### Machines on another computer: files and sites
+### Machines on another computer: pytest and the files of MCP
 
-**What:** `wintage --host NAME ...` for the commands and pytest; screenshots, pictures to wait for and recipes carried to the other computer and back; a tunnel so that the guest sees the sites of the owner's computer.
+**What:** `wintage_run` starts its machine on `WINTAGE_HOST`; `save_to`, `until_image`, `put` and recipes of one's own in MCP take files of the agent's computer.
 
-**Why:** Over SSH only the MCP server works by itself (docs/other-computer.md): `save_to` writes on the other computer, and `10.0.2.2` is that computer.
+**Why:** The commands do all that with `--host` (docs/other-computer.md). A test holds a live `Vm` whose QEMU is on its own computer, and the MCP server of the other computer sees the paths there.
 
 **Effort:** M
 **Priority:** P2
+**Depends on:** None
+
+### A connection that dies without a word leaves the command running there
+
+**What:** A sign of life from the client every 20 s, and `serve` interrupts its command when none comes for 90 s.
+
+**Why:** The end of the input is noticed at once, but with no FIN (a laptop falls asleep) sshd of the other computer finds out only by the keepalive of TCP, some two hours later. Till then a long `wait` holds the machine's QMP.
+
+**Context:** `serving._interrupt_at_end` reads the input to its end; the client (`remote.run_there`) sends nothing after the files.
+
+**Effort:** S
+**Priority:** P3
 **Depends on:** None
 
 ### Try LEMU in place of QEMU
@@ -362,6 +374,9 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### Commands for machines on another computer
+**Completed:** 2026-12-26. `wintage --host NAME ...` runs any command there over SSH, with its files, output and exit code; `tunnel` and `proxy` let the guests there reach the sites of this computer. Tried with Windows 98 on a server: `front` 4 s, a picture 1 s, a page of this computer opened in Internet Explorer both ways.
 
 ### Less memory for QEMU's translated code
 **Completed:** 2026-12-25. `-accel tcg,tb-size=64`: 190 MB for a machine with Internet Explorer open in place of 480, and no slower (the table is in `docs/architecture.md`).

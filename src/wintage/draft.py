@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.carried import is_carrying
 from wintage.clicking import FIELDS
 from wintage.fontfiles import FontsMissingError
 from wintage.journal import DEFAULT_TIMEOUT, read_journal
@@ -210,6 +211,8 @@ def _drop_lost_picture(step: _Drafted, notes: list[str]) -> None:
         return
     try:
         file.encode()  # a name TOML can hold
+        if is_carrying():
+            return  # it is on the user's computer, and there the recipe will be read
         read_png(Path(file))
     except (OSError, ValueError) as error:
         notes.append(f"The picture it waited for cannot be used: {error}")

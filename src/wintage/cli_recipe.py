@@ -7,6 +7,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.carried import is_carrying
 from wintage.cli_wait import EXIT_FAILED, save_failure, save_shot
 from wintage.journal import recording
 from wintage.playing import play, words_on_screen
@@ -57,6 +58,9 @@ def cmd_play(workspace: Workspace, args: argparse.Namespace) -> int:
 
 
 def _usual_place(vm: Vm, recipe: str) -> Path | None:
+    if is_carrying():  # nobody would find it there
+        print("wintage: no picture kept: --shot PNG brings one", file=sys.stderr)
+        return None
     try:
         return vm.failure_picture(recipe)
     except OSError as error:  # the recipe's own failure counts, not this one

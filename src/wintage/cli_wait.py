@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.carried import here
 from wintage.health import ticks_between, verdict
 from wintage.image import Region, diff_box
 from wintage.png import read_png, save_png
@@ -111,7 +112,7 @@ def spec_from_args(args: argparse.Namespace) -> WaitSpec | None:
                 "--change, --stable"
             )
         return None
-    image = read_png(args.image) if args.image else None
+    image = read_png(here(args.image)) if args.image else None
     try:
         return WaitSpec(
             text=args.pattern,
@@ -134,7 +135,7 @@ def save_shot(vm: Vm, out: Path | None, frame: RgbImage | None) -> None:
     """Save the frame, or the screen as it is now, if a file is asked for."""
     if out is None:
         return
-    width, height = save_png(frame or vm.frame(), out)
+    width, height = save_png(frame or vm.frame(), here(out))
     print(f"{out}: {width}x{height}")
 
 
