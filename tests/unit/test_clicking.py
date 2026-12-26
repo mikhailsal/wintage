@@ -12,7 +12,7 @@ import pytest
 
 from wintage import acting
 from wintage.acting import CLICKED_S, Step, give_input, perform
-from wintage.clicking import PAGE_LAG_S, Click, Drop, aim
+from wintage.clicking import PAGE_LAG_S, TIP_S, Click, Drop, aim
 from wintage.draft import write_draft
 from wintage.fontfiles import FontsMissingError
 from wintage.front import Front, Layer
@@ -244,6 +244,21 @@ def test_a_text_that_left_while_the_pointer_was_on_its_way_is_not_clicked(
     assert vm.did == did
     assert message in outcome.message
     assert outcome.message.startswith("NOT CLICKED") == bool(message)
+
+
+def test_a_tip_over_the_text_is_waited_out() -> None:
+    """The Start button of Windows 98 shows one right over its own name."""
+    vm = ChangingVm(HERE, GONE, HERE)
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        if waits.count(TIP_S) == 3 and len(vm.did) == 1:
+            vm.did.append("the tip goes")
+
+    outcome = perform(cast("Vm", vm), Step("x", click=Click("OK")), sleep)
+    assert vm.did == ["to 16,12", "the tip goes", "left False", "x"]
+    assert not outcome.message.startswith("NOT CLICKED")
 
 
 def on_page(text: str, y: int, *, moved: bool = False) -> ScreenText:

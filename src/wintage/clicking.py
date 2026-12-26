@@ -34,6 +34,7 @@ DRAWN_S = 0.15  # the pointer is drawn at its new place, and what it points at h
 CARET_LOOKS, CARET_S = 12, 0.1  # a caret blinks each 0.5 s
 AFTER = 32  # pixels: a word so near after a text is of the same line
 PAGE_LAG_S = 1.0  # by then a web page has told that it was scrolled: it looks each 0.5 s
+TIP_LOOKS, TIP_S = 14, 0.5  # Windows takes a tip away after 5 s
 AIMS = 8  # looks at a text that lights up under the pointer, or moves away
 SHOWN = 8  # places to name when a text is there several times
 # The fields of a recipe that say what to click, beside `double`.
@@ -273,9 +274,21 @@ def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage,
             return now, target
         if not same:
             told = None  # the page may not know yet what is seen already
-        frame = now
-        target = _target(vm, click, frame)
+        frame, target = _uncovered(vm, click, now, sleep)
     raise NotClickedError(f"{click.text!r} does not stay in one place")
+
+
+def _uncovered(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage, _Target]:
+    """Look for the target again; if it is not there, wait as long as a tip may lie over it.
+
+    Windows shows one next to a pointer that rests, and the first way there takes some seconds.
+    """
+    for _ in range(TIP_LOOKS):
+        with contextlib.suppress(NotClickedError):
+            return frame, _target(vm, click, frame)
+        sleep(TIP_S)
+        frame = vm.frame()
+    return frame, _target(vm, click, frame)
 
 
 def _same(vm: Vm, frame: RgbImage, now: RgbImage, target: _Target) -> bool:
