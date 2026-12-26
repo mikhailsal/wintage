@@ -12,7 +12,7 @@ import pytest
 
 from wintage import acting
 from wintage.acting import CLICKED_S, Step, give_input, perform
-from wintage.clicking import PAGE_LAG_S, TIP_S, Click, Drop, aim
+from wintage.clicking import PAGE_LAG_S, TIP_S, Click, Drop, _after, aim
 from wintage.draft import write_draft
 from wintage.fontfiles import FontsMissingError
 from wintage.front import Front, Layer
@@ -293,6 +293,22 @@ def test_a_text_that_a_page_no_longer_tells_is_not_clicked_for_its_picture() -> 
     outcome = perform(cast("Vm", vm), Step(click=Click("OK")), lambda _seconds: None)
     assert outcome.message.startswith("NOT CLICKED: 'OK' is not on the screen")
     assert vm.did == ["to 16,12"]
+
+
+def test_a_tip_over_the_text_does_not_send_the_click_to_another_place_of_it() -> None:
+    other = line("Press OK now", 10, 40)
+    vm = ChangingVm(ScreenText((line("OK", 10, 0), other)), ScreenText((other,)))
+    outcome = perform(cast("Vm", vm), Step(click=Click("OK")), lambda _seconds: None)
+    assert outcome.message.startswith("NOT CLICKED: 'OK' is no longer where it was")
+    assert vm.did == ["to 16,12"]
+
+
+def test_only_what_is_drawn_already_after_a_text_is_let_change() -> None:
+    region = HERE.lines[0].region
+    end = region.x + region.width
+    assert _after(painted(), region) == replace(region, x=end, width=32)
+    assert _after(painted((end + 21, 4)), region).width == 21
+    assert _after(painted((end + 3, 4)), region).width == 16
 
 
 def test_a_text_that_came_up_twice_is_told_at_once() -> None:

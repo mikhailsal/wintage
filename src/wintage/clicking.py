@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import re
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from wintage.cells import on_pixels, text_mode
@@ -32,7 +32,7 @@ BUTTONS = ("left", "right")
 HELD = ("ctrl", "shift")
 DRAWN_S = 0.15  # the pointer is drawn at its new place, and what it points at has lit up
 CARET_LOOKS, CARET_S = 12, 0.1  # a caret blinks each 0.5 s
-AFTER = 16  # pixels: a word so near after a text is of the same line
+NEXT, AFTER = 16, 32  # pixels: a word so near after a text is of the same line
 PAGE_LAG_S = 1.0  # by then a web page has told that it was scrolled: it looks each 0.5 s
 TIP_LOOKS, TIP_S = 14, 0.5  # Windows takes a tip away after 5 s
 AIMS = 8  # looks at a text that lights up under the pointer, or moves away
@@ -288,6 +288,7 @@ def _uncovered(
     again if its line looks as it did before. Of a web page the look says nothing.
     """
     frame, target = before
+    end = time.monotonic() + TIP_LOOKS * TIP_S  # reading takes a second or two each time
     for look in range(1 + TIP_LOOKS):
         if look:
             sleep(TIP_S)
@@ -295,11 +296,19 @@ def _uncovered(
             if not target.on_page and _same(vm, frame, now, target):
                 break
         try:
-            return now, _target(vm, click, now)
+            return now, _meant_now(vm, click, now, target)
         except _GoneError:
-            if look == TIP_LOOKS:
+            if look == TIP_LOOKS or time.monotonic() > end:
                 raise
     return now, target
+
+
+def _meant_now(vm: Vm, click: Click, now: RgbImage, target: _Target) -> _Target:
+    """Look for the target again; another place of the text, passed over before, is not it."""
+    found = _target(vm, click, now)
+    if found.line in target.others and target.line not in found.others:
+        raise _GoneError(f"{click.text!r} is no longer where it was, only in another place")
+    return found
 
 
 def _same(vm: Vm, frame: RgbImage, now: RgbImage, target: _Target) -> bool:
@@ -317,11 +326,30 @@ def _same(vm: Vm, frame: RgbImage, now: RgbImage, target: _Target) -> bool:
         return screen is not None and _reads_so(on_pixels(screen, now.width, now.height), target)
     if crop(frame, target.line) != crop(now, target.line):
         return False
-    after = replace(target.line, x=target.line.x + target.line.width, width=AFTER)
+    after = _after(frame, target.line)
     if target.on_page or diff_box(frame, now, after) is None:
         return True
     read = vm.read_screen(now)
     return isinstance(read, ScreenText) and _reads_so(read, target)
+
+
+def _after(frame: RgbImage, line: Region) -> Region:
+    """Return where a text would go on: up to what is drawn there, but not less than a word's gap.
+
+    The Quick Launch icons next to the Start button change by themselves.
+    """
+    strip = replace(line, x=line.x + line.width, width=AFTER).within(frame.width, frame.height)
+    if strip is None:
+        return replace(line, x=line.x + line.width, width=NEXT)
+    seen = crop(frame, strip)
+    row = 3 * seen.width
+    bare = seen.pixels[:3] * seen.height
+    free = (
+        x
+        for x in range(seen.width)
+        if b"".join(seen.pixels[y * row + 3 * x :][:3] for y in range(seen.height)) != bare
+    )
+    return replace(strip, width=max(NEXT, next(free, AFTER)))
 
 
 def _reads_so(screen: ScreenText, target: _Target) -> bool:
@@ -353,6 +381,7 @@ class _Target:
     moved: bool = False  # and it has said since that it moves
     text: str = ""
     in_cells: bool = False  # it is in a text mode, where the pointer changes a cell of the line
+    others: tuple[Region, ...] = field(default=(), compare=False)  # passed over: the same text
 
 
 def _target(vm: Vm, click: Click, frame: RgbImage) -> _Target:
@@ -375,7 +404,10 @@ def _target(vm: Vm, click: Click, frame: RgbImage) -> _Target:
     match, chosen = _meant(vm, frame, matches, pattern)
     told = match.line
     line = _upper(told.region)
-    return _Target(_spot(match), line, chosen, told.on_page, told.moved, told.text, in_cells)
+    others = tuple(_upper(each.line.region) for each in matches if each.line is not told)
+    return _Target(
+        _spot(match), line, chosen, told.on_page, told.moved, told.text, in_cells, others
+    )
 
 
 def _upper(line: Region) -> Region:
