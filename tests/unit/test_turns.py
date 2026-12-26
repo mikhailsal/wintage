@@ -185,6 +185,41 @@ def test_pictures_are_taken_evenly_with_the_keys_still_down(game: Game) -> None:
     assert game.log[-1] == "stop 0.80"
 
 
+def test_there_are_as_many_pictures_as_asked_for_on_a_busy_computer(game: Game) -> None:
+    def late(seconds: float) -> None:
+        game.sleep(seconds + 0.1)
+
+    outcome = perform(cast("Vm", game), Step(turn=Turn(("up:0.05",), 4)), late)
+    assert times(outcome.frames) == [11, 11, 11, 11]
+
+
+def test_the_keys_go_up_when_the_connection_breaks_at_a_picture(
+    game: Game, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lost, execute, connect = [False], game.execute, game.connect
+
+    def frame() -> RgbImage:
+        if game.state == "paused":
+            lost[0] = True
+            raise QmpClosedError("gone")
+        return Game.frame(game)
+
+    def sent(command: str, events: list[dict[str, object]] | None = None) -> object:
+        if lost[0]:
+            raise QmpClosedError("not connected")
+        return execute(command, events)
+
+    def again() -> None:
+        lost[0] = False
+        connect()
+
+    for name, fake in (("frame", frame), ("execute", sent), ("connect", again)):
+        monkeypatch.setattr(game, name, fake)
+    outcome = perform(cast("Vm", game), Step(turn=Turn(("up:0.4",), 2)), game.sleep)
+    assert not outcome.ok
+    assert game.log[-4:] == ["close", "cont 0.20", "-up 0.20", "stop 0.20"]
+
+
 def test_a_key_that_is_down_comes_again_as_from_a_keyboard(game: Game) -> None:
     perform(cast("Vm", game), Step(turn=Turn(("shift-up:0.75",))), game.sleep)
     assert [each for each in game.log if each.startswith("+")] == [

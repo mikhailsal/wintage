@@ -138,7 +138,9 @@ def take(vm: Vm, turn: Turn, sleep: Sleep) -> list[RgbImage]:
                 clock.make(move)
     else:  # not for a moment does it run
         vm.qmp.execute("stop")
-    pictures = [*clock.pictures, vm.frame()]
+    last = vm.frame()
+    late = turn.frames - 1 - len(clock.pictures)  # on a busy computer their time may be over
+    pictures = [*clock.pictures, *[last] * late, last]
     if turn.go_on:
         vm.qmp.execute("cont")
     return pictures
@@ -198,5 +200,17 @@ class _Clock:
         try:
             self.pictures.append(self.vm.frame())
         finally:  # the keys can go up only while the machine runs
-            self.vm.qmp.execute("cont")
+            _run_on(self.vm.qmp)
             self._since = time.monotonic()
+
+
+def _run_on(qmp: QmpClient) -> None:
+    """Let the machine run, over a new connection if the old one is lost; that is still told."""
+    try:
+        qmp.execute("cont")
+    except (OSError, QmpError):
+        with contextlib.suppress(OSError, QmpError):
+            qmp.close()
+            qmp.connect()
+            qmp.execute("cont")
+        raise
