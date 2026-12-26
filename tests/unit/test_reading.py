@@ -156,6 +156,15 @@ def test_scraps_of_icons_are_not_text(reader: Reader) -> None:
     assert read(reader, icon) == ["Д", "ДОСКА", "Ж"]
 
 
+def test_a_text_on_a_shaded_ground(reader: Reader) -> None:
+    canvas = Canvas(height=120)  # a setup program: each stripe is larger than all the letters
+    for stripe in range(60):
+        canvas.box((0, 2 * stripe, canvas.width, 2), (0, 0, 4 * stripe))
+    canvas.write((20, 50), "ДОСКА", FONT, WHITE)
+    canvas.write((60, 80), "OK", FONT, BLACK)
+    assert read(reader, canvas) == ["ДОСКА", "OK"]
+
+
 def test_a_text_at_the_edge_and_an_empty_screen(reader: Reader) -> None:
     canvas = Canvas(width=31, height=HEIGHT)
     assert read(reader, canvas) == []
