@@ -79,7 +79,7 @@ def wait_read(guest: Keyboard, sleep: Sleep) -> float:
     Return how many seconds that took.
     """
     start = time.monotonic()
-    while _unread(guest):
+    while unread(guest):
         if time.monotonic() >= start + READ_S:
             raise NotTypedError(
                 f"the machine has not read its keyboard for {READ_S:g} s: busy or hung"
@@ -88,7 +88,8 @@ def wait_read(guest: Keyboard, sleep: Sleep) -> float:
     return time.monotonic() - start
 
 
-def _unread(guest: Keyboard) -> bool:
+def unread(guest: Keyboard) -> bool:
+    """Tell whether something sent still waits in the keyboard."""
     answer = guest.monitor(_STATUS)
     value = _VALUE.search(answer)
     if value is None:
@@ -158,7 +159,7 @@ class Uptake:
         start = again = time.monotonic()
         read: int | None = None  # when the guest had read the key, by its clock
         while self._inboxes:
-            if read is None and not _unread(self._guest):
+            if read is None and not unread(self._guest):
                 read = self._ticks()
             come = read is not None and self._since(read) >= COME_TICKS
             if come and any(self._took(inbox) for inbox in self._inboxes):

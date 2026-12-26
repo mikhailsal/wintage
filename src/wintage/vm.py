@@ -16,7 +16,7 @@ from wintage.clicking import Click, Drop, press, ready
 from wintage.fontfiles import FontsMissingError
 from wintage.fonts import load_fonts
 from wintage.health import BIOS_TICKS, Probe, fpu_loop, parse_registers
-from wintage.holding import held_down
+from wintage.holding import held_down, keep_down
 from wintage.image import Region, crop
 from wintage.keys import (
     button_events,
@@ -204,8 +204,8 @@ class Vm:
         with telling_loss():
             return wait(self, spec, reference, sleep=sleep)
 
-    def press(self, combo: str, sleep: Sleep | None = None) -> None:
-        """Press a key combination such as ``ret`` or ``ctrl-alt-delete`` and release it.
+    def press(self, combo: str, sleep: Sleep | None = None, seconds: float = 0.0) -> None:
+        """Press a key combination such as ``ret``, and release it, if asked after some seconds.
 
         ``sleep`` may raise to end it, here and in :meth:`type_text`: the keys go up first. It is
         called before a key goes down too, with 0.
@@ -215,12 +215,14 @@ class Vm:
         """
         rest = sleep or time.sleep
         keys = parse_combo(combo)
-        press_letter(self, combo, rest, lambda: self._press(keys, rest))
+        press_letter(self, combo, rest, lambda: self._press(keys, rest, seconds))
 
-    def _press(self, keys: tuple[str, ...], sleep: Sleep) -> None:
+    def _press(self, keys: tuple[str, ...], sleep: Sleep, seconds: float) -> None:
         sleep(0)
         self.wait_read(sleep)
-        if len(keys) == 1:
+        if seconds:
+            keep_down(self, keys, seconds, sleep)
+        elif len(keys) == 1:
             with self._held(keys):
                 sleep(PRESS_HOLD_S)
         else:

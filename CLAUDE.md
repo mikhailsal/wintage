@@ -93,9 +93,11 @@ uv run wintage text win98se --active        # only the active window and its men
 uv run wintage fonts win98se                # once, machine off: fonts to read graphics modes with
 uv run wintage shot win98se /tmp/s.png [--region x,y,w,h]    # any mode
 uv run wintage key win98se alt-f4 ret
+uv run wintage key win98se right-spc --hold 2          # both down for 2 s, as in a game
 uv run wintage type win98se "dir c:"        # Latin and Russian text
 uv run wintage click win98se "Пуск" --text "Программы"       # on a text; [--right] [--double]
 uv run wintage click win98se --at 300,200   # or at a pixel
+uv run wintage move win98se "Пуск"          # or --at: point there, press nothing (a tooltip, a menu, a game)
 uv run wintage wait win98se "regex" --timeout 100            # any screen
 uv run wintage wait win98se --window "Блокнот$" --stable 1    # title of the active window
 uv run wintage key win98se down --highlighted "^Открыть"     # the chosen line of a menu or a list
@@ -151,6 +153,8 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `drop`, `drop_at`, 
 - `--hold ctrl` (or `shift`, `ctrl-shift`) holds keys meanwhile: ctrl adds a file to the chosen ones, a drag with it copies.
 - `wheel win98se@try1 3` turns the wheel down, `-3` up. It scrolls what has the focus; Internet Explorer only with the
   pointer over the page, and not within 0.5 s after a click (a step with both waits by itself).
+- In `act` and in recipes `move` is `button = "none"`, and `key --hold` is `hold_seconds` beside `keys`: the last key
+  comes again and again meanwhile, as from a keyboard. Whatever else is asked of the machine waits till it is up.
 - In a text mode (a DOS program on the full screen) `click`, `--at`, `--right`, `--double` and `find` work too: the pointer
   goes from the corner to the cell, 1-2 s each time. The program must show a mouse pointer of the usual kind (a cell with its colours
   exchanged), else `NOT CLICKED` after 5-8 s, as at the prompt of DOS. No drags there. With 50 lines under Windows

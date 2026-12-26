@@ -58,6 +58,21 @@ def test_the_mouse_hits_what_it_is_aimed_at(vm: Vm) -> None:
     vm.wait_for_text("Стандартные")
 
 
+def test_the_pointer_alone_opens_a_menu_and_a_key_held_repeats(vm: Vm) -> None:
+    vm.press("ctrl-esc")
+    vm.wait_for_text("Завершение работы")
+    pointed = Step(click=Click("Программы", button="none"), wait=WaitSpec(text="Стандартные"))
+    assert perform(vm, pointed).ok
+    for _ in range(2):
+        vm.press("esc")
+    vm.press("meta_l-r")
+    vm.wait(WaitSpec(window="^Запуск программы$", stable=1))
+    vm.type_text("notepad\n")
+    vm.wait(WaitSpec(window="Блокнот$", stable=1))
+    held = perform(vm, Step(keys=("x",), hold_seconds=2, wait=WaitSpec(text="^x{8,}$")))
+    assert held.ok, held.message
+
+
 def _window(vm: Vm) -> Region:
     active = vm.front().active
     assert active is not None

@@ -10,6 +10,7 @@ wintage fonts win98se                # once: copy the fonts that graphics modes 
 wintage shot win98se screen.png [--region x,y,w,h]
 wintage key win98se ret              # or ctrl-alt-delete, alt-f4, ...
 wintage key win98se ret --change --stable 1 --shot s.png   # act, wait, look: one call
+wintage key win98se right --hold 2   # keep it down for 2 s, as in a game
 wintage type win98se "fdisk"         # Russian text too: the layout is changed as needed
 wintage wait win98se "Setup" --timeout 100                 # any screen
 wintage wait win98se --image ok-button.png                 # any screen
@@ -43,6 +44,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -64,7 +66,7 @@ from wintage.cli_wait import (
     spec_from_args,
     watch_time,
 )
-from wintage.clicking import Click
+from wintage.clicking import NO_BUTTON, Click
 from wintage.journal import recording, step_fields
 from wintage.mcp_tools import serve_stdio
 from wintage.qemu import LaunchError
@@ -201,7 +203,11 @@ def _do(workspace: Workspace, args: argparse.Namespace, step: Step) -> int:
 
 def cmd_key(workspace: Workspace, args: argparse.Namespace) -> int:
     """Press key combinations, one after another; then wait if asked."""
-    return _do(workspace, args, Step(keys=tuple(args.combos), wait=spec_from_args(args)))
+    try:
+        step = Step(keys=tuple(args.combos), wait=spec_from_args(args), hold_seconds=args.hold)
+    except ValueError as error:
+        raise UsageError(str(error)) from error
+    return _do(workspace, args, step)
 
 
 def cmd_type(workspace: Workspace, args: argparse.Namespace) -> int:
@@ -226,6 +232,18 @@ def cmd_click(workspace: Workspace, args: argparse.Namespace) -> int:
         raise UsageError(str(error)) from error
     if click is None:
         raise UsageError("click on what? Give a text, or --at X,Y")
+    return _do(workspace, args, Step(wait=spec_from_args(args), click=click))
+
+
+def cmd_move(workspace: Workspace, args: argparse.Namespace) -> int:
+    """Bring the pointer to a text or a place and press nothing; then wait if asked."""
+    try:
+        click = Click.of({"click": args.what, "click_at": args.at})
+        if click is None:
+            raise UsageError("move where? Give a text, or --at X,Y")
+    except ValueError as error:
+        raise UsageError(str(error)) from error
+    click = replace(click, button=NO_BUTTON)
     return _do(workspace, args, Step(wait=spec_from_args(args), click=click))
 
 
@@ -364,6 +382,9 @@ def _add_input_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]
     key = sub.add_parser("key", help="press key combinations (ret, ctrl-alt-delete, ...)")
     key.add_argument("machine")
     key.add_argument("combos", nargs="+")
+    key.add_argument(
+        "--hold", type=float, default=0.0, metavar="S", help="keep each down for S seconds"
+    )
     add_wait_options(key, after_action=True)
     key.set_defaults(handler=cmd_key)
     typing = sub.add_parser("type", help="type Latin or Russian text")
@@ -384,6 +405,12 @@ def _add_input_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]
     click.add_argument("--hold", metavar="KEYS", help="with ctrl, shift or ctrl-shift held")
     add_wait_options(click, after_action=True)
     click.set_defaults(handler=cmd_click)
+    move = sub.add_parser("move", help="point at a text or a place, and press nothing")
+    move.add_argument("machine")
+    move.add_argument("what", nargs="?", help="regular expression for the text to point at")
+    move.add_argument("--at", metavar="X,Y", help="point here, in pixels")
+    add_wait_options(move, after_action=True)
+    move.set_defaults(handler=cmd_move)
     wheel = sub.add_parser("wheel", help="turn the mouse wheel: scrolls what has the focus")
     wheel.add_argument("machine")
     wheel.add_argument("notches", type=int, help="3 is down, -3 is up")

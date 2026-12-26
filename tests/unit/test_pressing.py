@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage.clicking import DRAWN_S, Click
+from wintage.holding import REPEAT_AFTER_S, REPEAT_S
 from wintage.machine import parse_machine
 from wintage.mouse import BUTTON_HOLD_S, COMBO_HOLD_S, DROP_S, NOTCH_S
 from wintage.png import RgbImage
@@ -522,6 +523,40 @@ def test_a_drag_cancelled_before_it_began_presses_nothing(
     with pytest.raises(NotClickedError, match="where the pointer is"):
         vm.drag_to((3, 4), "left", keyboard.sleep)
     assert keyboard.log == []
+
+
+def test_keys_are_kept_down_for_a_time_and_the_last_one_repeats(vm: Vm, keyboard: Keyboard) -> None:
+    vm.press("ctrl-right", seconds=0.75)
+    again = ["+right", REPEAT_S]
+    ups = ["-right", "-ctrl"]
+    assert keyboard.log[:-1] == [
+        "+ctrl",
+        "+right",
+        REPEAT_AFTER_S,
+        *again * 2,
+        "+right",
+        0.05,
+        *ups,
+    ]
+    assert keyboard.now < 1
+
+
+def test_a_busy_guest_gets_no_repeats_and_reads_all_before_the_keys_go_up(
+    vm: Vm, keyboard: Keyboard
+) -> None:
+    keyboard.unread = [0, 99]  # nothing before the key; then so many looks
+    vm.press("right", seconds=0.7)
+    assert keyboard.log[:4] == ["+right", REPEAT_AFTER_S, REPEAT_S, REPEAT_S]
+    assert keyboard.log.count("+right") == 1
+    assert keyboard.log[-2] == "-right"
+    assert keyboard.unread == []
+
+
+def test_a_key_held_goes_up_when_it_is_given_up(vm: Vm, keyboard: Keyboard) -> None:
+    keyboard.interrupt = True
+    with pytest.raises(KeyboardInterrupt):
+        vm.press("right", seconds=5)
+    assert [each for each in keyboard.log if isinstance(each, str)] == ["+right", "-right"]
 
 
 def test_the_wheel_turns_notch_by_notch(vm: Vm, keyboard: Keyboard) -> None:

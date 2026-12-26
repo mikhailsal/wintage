@@ -118,6 +118,8 @@ def step_fields(step: Step) -> Fields:
         fields["type"] = step.text
     if step.keys:
         fields["keys"] = list(step.keys)
+    if step.hold_seconds:
+        fields["hold_seconds"] = step.hold_seconds
     spec = step.wait
     if spec is None:
         return fields

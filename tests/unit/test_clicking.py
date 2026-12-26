@@ -106,7 +106,7 @@ class FakeVm:
     def type_text(self, text: str, _sleep: object) -> None:
         self.did.append(text)
 
-    def press(self, combo: str, _sleep: object) -> None:
+    def press(self, combo: str, _sleep: object, _seconds: float = 0.0) -> None:
         self.did.append(combo)
 
     def wait(self, _spec: WaitSpec, reference: RgbImage | None, _sleep: object) -> WaitResult:
@@ -858,6 +858,31 @@ def test_the_page_is_asked_again_when_the_picture_has_to_be(
 def test_only_ctrl_and_shift_are_held(hold: str) -> None:
     with pytest.raises(ValueError, match=r"hold ctrl|key combination"):
         Click.of({"click": "OK", "hold": hold})
+
+
+def test_the_pointer_goes_there_and_nothing_is_pressed() -> None:
+    vm = FakeVm()
+    click = Click.of({"click_at": "3,4", "button": "none"})
+    assert click is not None
+    assert click.describe() == "point at 3,4"
+    perform(cast("Vm", vm), Step(click=click), lambda _: None)
+    assert set(vm.did) == {"to 3,4"}
+    assert step_fields(Step(click=click)) == {"click_at": "3,4", "button": "none"}
+
+
+@pytest.mark.parametrize("more", [{"double": True}, {"drop": "x"}, {"hold": "ctrl"}])
+def test_with_no_button_there_is_nothing_to_hold(more: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="with no button"):
+        Click.of({"click": "a", "button": "none", **more})
+
+
+@pytest.mark.parametrize("seconds", [-1, 61, float("nan")])
+def test_a_key_is_held_so_long_and_no_longer(seconds: float) -> None:
+    assert Step(keys=("right",), hold_seconds=2).describe() == "right for 2 s"
+    with pytest.raises(ValueError, match="0 to 60 seconds"):
+        Step(keys=("right",), hold_seconds=seconds)
+    with pytest.raises(ValueError, match="which keys"):
+        Step("text", hold_seconds=1)
 
 
 def test_the_wheel_turns_so_far_and_no_more() -> None:

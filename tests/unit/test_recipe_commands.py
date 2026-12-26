@@ -61,7 +61,7 @@ class FakeVm:
     def type_text(self, text: str, _sleep: object) -> None:
         self.did.append(text)
 
-    def press(self, combo: str, _sleep: object) -> None:
+    def press(self, combo: str, _sleep: object, _seconds: float = 0.0) -> None:
         self.did.append(combo)
 
     def wait(self, _spec: WaitSpec, _reference: RgbImage | None = None) -> WaitResult:
