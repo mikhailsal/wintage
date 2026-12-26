@@ -565,6 +565,14 @@ def test_a_played_recipe_is_a_remark() -> None:
     assert steps == [{"until_text": "x"}]
 
 
+def test_files_that_were_put_are_a_remark() -> None:
+    given, back = entry({"put": ["/a/x.exe", "/b"]}), entry({"put": []}, failed="no files")
+    text, steps = draft(given, entry({"until_text": "x"}), back)
+    assert "# Here `wintage put` gave the guest /a/x.exe /b. No step" in text
+    assert "# Here `wintage put --back` was called in vain. No step" in text
+    assert steps == [{"until_text": "x"}]
+
+
 @pytest.mark.parametrize(
     "ending", ["", NOTHING_DONE, OLD_NOTHING_DONE, f"{NOTHING_DONE}, then MACHINE STOPPED"]
 )

@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.cddrive import cd_in_drive, is_ours
 from wintage.machine import NAME_PATTERN
 from wintage.pagelink import PROXY
 from wintage.pointer import KNOWN as POINTER_SPOTS
@@ -47,7 +48,6 @@ RUN_RECORD = "run.json"
 PRIVATE = 0o700  # a guest's memory and disk can hold passwords and cookies
 LOCK = "throwaway.lock"
 DELETE_TRIES = 5
-CD_DEVICE = "ide1-cd0"  # QEMU's name for the drive qemu.py puts the CD into
 # Fields of a definition that do not change the emulated computer.
 NOT_HARDWARE = ("name", "description", "codepage", "vnc_display", "cdrom_media")
 
@@ -357,14 +357,6 @@ def _delete(paths: MachinePaths) -> None:
             return
 
 
-def _cd_in_drive(vm: Vm) -> str | None:
-    devices = vm.qmp.execute("query-block")
-    for device in devices if isinstance(devices, list) else []:
-        if device.get("device") == CD_DEVICE and "inserted" in device:
-            return str(device["inserted"]["file"])
-    return None
-
-
 def save_ready(vm: Vm, base: MachinePaths, tag: str, *, replace: bool = False) -> ReadyPoint:
     """Turn a run into a ready point. The run ends: its disk becomes the point's layer.
 
@@ -405,7 +397,9 @@ def save_locked(vm: Vm, base: MachinePaths, tag: str, *, replace: bool) -> Ready
 def _freeze(vm: Vm, record: Record, point: ReadyPoint, new: ReadyPoint) -> Path | None:
     """Write a run's memory and record, stop it, return its disk layer. On failure it goes on."""
     layer = vm.paths.disk(vm.machine.disk.file) if vm.machine.disk else None
-    cdrom = _cd_in_drive(vm)
+    cdrom = cd_in_drive(vm)
+    if is_ours(vm, cdrom):  # it goes with the run
+        raise LaunchError("the CD in the drive is one of `put`: first `wintage put ... --back`")
     shutil.rmtree(new.folder, ignore_errors=True)
     new.folder.parent.mkdir(exist_ok=True)
     new.folder.mkdir(mode=PRIVATE)

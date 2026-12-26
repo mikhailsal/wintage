@@ -11,9 +11,9 @@ import pytest
 from wintage import cli
 from wintage.cli_wait import EXIT_MACHINE, EXIT_USAGE, health, run_wait, spec_from_args
 from wintage.health import Probe, parse_registers
-from wintage.png import RgbImage, decode_png
+from wintage.png import RgbImage, decode_png, save_png
 from wintage.qmp import QmpClosedError, QmpError
-from wintage.vm import Vm, save_png
+from wintage.vm import Vm
 from wintage.waiting import (
     FailureSeenError,
     MachineStateError,

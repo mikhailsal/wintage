@@ -16,11 +16,10 @@ from typing import TYPE_CHECKING
 
 from wintage.health import ticks_between, verdict
 from wintage.image import Region, diff_box
-from wintage.png import read_png
+from wintage.png import read_png, save_png
 from wintage.qmp import QmpError
 from wintage.screentext import ScreenText
 from wintage.targets import UsageError
-from wintage.vm import save_png
 from wintage.waiting import (
     FailureSeenError,
     MachineStateError,

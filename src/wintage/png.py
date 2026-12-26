@@ -185,3 +185,9 @@ def encode_png(image: RgbImage) -> bytes:
         + _chunk(b"IDAT", zlib.compress(rows, 6))
         + _chunk(b"IEND", b"")
     )
+
+
+def save_png(image: RgbImage, out: Path) -> tuple[int, int]:
+    """Write the image as PNG; returns (width, height)."""
+    out.write_bytes(encode_png(image))
+    return image.width, image.height

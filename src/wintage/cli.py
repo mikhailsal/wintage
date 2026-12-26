@@ -30,6 +30,8 @@ wintage prune                        # the same for the runs that killed test se
 wintage play win98se@try2 open-page.toml url=http://10.0.2.2:8000/ title=Home
 wintage draft win98se@try2           # a recipe made of what was done with the run by hand
 
+wintage put win98se@try2 game.exe data/   # files for the guest, on a CD; --back: its own CD
+
 wintage proxy --host site.ru=127.0.0.1:8000    # a web proxy for the browser in the guest
 wintage page "Log in"                          # x,y of a text on its web page, through that proxy
 
@@ -47,6 +49,7 @@ from typing import TYPE_CHECKING
 from wintage.acting import Step, give_input
 from wintage.cli_build import add_build_command
 from wintage.cli_proxy import add_page_command, add_proxy_command
+from wintage.cli_put import add_put_command
 from wintage.cli_recipe import add_recipe_commands
 from wintage.cli_text import checked_pattern, cmd_fonts, print_front, print_places, print_text
 from wintage.cli_wait import (
@@ -334,6 +337,7 @@ def build_parser() -> argparse.ArgumentParser:
     boot.set_defaults(handler=cmd_boot)
     _add_input_commands(sub)
     add_recipe_commands(sub)
+    add_put_command(sub)
     add_proxy_command(sub)
     add_page_command(sub)
     _add_upkeep_commands(sub)

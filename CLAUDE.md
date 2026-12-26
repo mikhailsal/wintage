@@ -23,7 +23,8 @@ interface.
   `highlight.py` (the chosen line of a menu or a list),
   `targets.py` (`name@run`, start, stop), `acting.py` (click, type, press, wait, look), `tables.py`
   (checked TOML tables), `recipe.py` (format), `playing.py`, `journal.py` (what was done with a
-  run), `draft.py` (a recipe out of it), `shownwords.py` (what its screens said),
+  run), `draft.py` (a recipe out of it), `cddrive.py` (files for the guest on a CD), `discmaking.py`
+  (makes the CD), `shownwords.py` (what its screens said),
   `installing.py` (a guest from its CD, no human), `iso9660.py` (reads the CD), `fat.py` (mtools),
   `mcp_server.py` (protocol), `mcp_tools.py` (tools),
   `mcp_view.py` (screens as answers), `webproxy.py` (a proxy for the guest's browser),
@@ -103,6 +104,7 @@ uv run wintage key win98se ret --change --stable 1 --shot /tmp/s.png   # act, wa
 uv run wintage health win98se               # running, hung or stopped?
 uv run wintage monitor win98se "info registers"               # a command of QEMU's own monitor
 uv run wintage boot win98se@prep d          # boot from the CD from the next reset on; c = the disk
+uv run wintage put win98se@try1 game.exe data/   # files for the guest: on a CD in D:; --back: its own CD
 uv run wintage save win98se tag; uv run wintage load win98se tag
 uv run wintage down win98se
 ```
@@ -154,6 +156,12 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `drop`, `drop_at`, 
   exchanged), else `NOT CLICKED` after 5-8 s, as at the prompt of DOS. No drags there. With 50 lines under Windows
   (`mode con lines=50`) the number of lines is told wrongly: do not click there.
 - Otherwise it needs a guest with a mouse driver that is up, as Windows has.
+Files for the guest (`put`; `vm.put(path, ...)` in a test):
+- They stand in the root of D: with their own names, Russian ones too; DOS without Windows sees short ones in Latin
+  letters. An earlier `put` is gone then, and a window of D: closes or wants `f5`. Unpack an archive here, and put the folder.
+- D: is read-only, and so are files that Explorer copies from it. `xcopy d:\ c:\work /e /i` in a DOS window copies
+  them all without that. A CD with `autorun.inf` in its root may start by itself.
+- `ready` refuses while such a CD is in the drive: first `put ... --back`. A recipe has no step for it.
 Typing (`type`; `key` for combinations):
 - The keyboard layout is changed where a letter needs it. In Windows programs it stays so, as a
   person would leave it. In DOS, in a DOS window too, it goes back to Latin before each Enter, at the

@@ -30,6 +30,7 @@ from wintage.targets import (
     draft_of,
     freeze,
     overview,
+    put_files,
     resolve,
     running,
     take_down,
@@ -215,6 +216,15 @@ class Toolbox:
             said = "\n".join([played.end, *played.lines[:-1]])
             return view.render(vm, replace(played.outcome, message=said))
 
+    def put(self, arguments: JsonObject, _cancel: Cancel) -> list[JsonObject]:
+        """Give the guest files on a CD, or its own CD back."""
+        files = [Path(name) for name in strings(arguments, "files")]
+        if (arguments.get("back") is True) == bool(files):
+            raise UsageError("give files, or back=true")
+        if near := [str(file) for file in files if not file.is_absolute()]:
+            raise UsageError(f"give absolute paths, not {', '.join(near)}")
+        return [text(put_files(self._workspace, str(arguments["machine"]), files))]
+
     def draft(self, arguments: JsonObject, _cancel: Cancel) -> list[JsonObject]:
         """Make a recipe of what was done with a run."""
         return [text(draft_of(self._workspace, str(arguments["machine"])))]
@@ -394,11 +404,26 @@ class Toolbox:
         load = "Go back to a state saved with save. What happened since is lost."
         down = "Switch a machine off, like pulling the plug. A throwaway run is deleted."
         need = ("machine", "tag")
+        put: dict[str, JsonObject] = {
+            "machine": _MACHINE,
+            "files": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Absolute paths of files and folders of the computer wintage runs "
+                "on; they stand in the root of the CD, those of an earlier put are gone",
+            },
+            "back": {"type": "boolean", "description": "Put the CD in that was there before"},
+        }
+        putting = (
+            "Give the guest files: they are put on a CD in its drive (D: with one hard disk). "
+            "Read-only there: a program that writes beside itself is to be copied to C: first."
+        )
         look: JsonObject = {"readOnlyHint": True, "openWorldHint": False}
         return [
             Tool("machines", listing, {}, (), self.machines, look),
             Tool("up", "Start a throwaway run or a machine.", up, ("machine",), self.up, adds),
             Tool("down", down, {"machine": _MACHINE}, ("machine",), self.down, changes),
+            Tool("put", putting, put, ("machine",), self.put, adds),
             Tool("ready", ready, {**named, "replace": replace}, need, self.ready, changes),
             Tool("save", "Save the whole state inside its disk.", state, need, self.save, adds),
             Tool("load", load, state, need, self.load, changes),
