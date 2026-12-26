@@ -7,7 +7,7 @@ import time
 from typing import TYPE_CHECKING
 
 from wintage.cells import CellPointer, text_mode
-from wintage.holding import held_down
+from wintage.holding import COMBO_HOLD_S, held_down
 from wintage.keys import button_events, call_off_events, key_events, wheel_events
 from wintage.pointer import NotClickedError, Pointer, check_inside
 from wintage.uptake import Uptake, wait_seen
@@ -18,7 +18,6 @@ if TYPE_CHECKING:
     from wintage.pointer import Place, Sleep
     from wintage.vm import Vm
 
-COMBO_HOLD_S = 0.6  # where the guest does not tell when it has taken a combination
 BUTTON_HOLD_S = 0.1
 DROP_S = 0.3  # what lies under the thing dragged has lit up
 NOTCH_S = 0.1  # between two notches of the wheel, where the guest does not tell of them

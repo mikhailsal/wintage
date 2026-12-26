@@ -59,11 +59,12 @@ timeout = 90
 | `click_at` | `"x,y"`: or click at this place, in pixels |
 | `drop` | a regular expression: hold the button from the place of the click to this text, and let go there |
 | `drop_at` | `"x,y"`: or let go at this place; `"+100,-20"`: or so far from the start |
-| `button`, `double` | `"right"` for the right button; `true` for a double click |
+| `button`, `double` | `"right"` for the right button, `"none"` to point and press nothing; `true` for a double click |
 | `hold` | `"ctrl"`, `"shift"` or `"ctrl-shift"`: keys that are down during the click or the drag |
 | `wheel` | notches of the mouse wheel after the click: `3` down, `-3` up |
 | `type` | text to type, Latin or Russian; `\n` is Enter. The keyboard layout is changed as the letters need it |
 | `keys` | combinations to press after the text, one after another; `alt-ф` is the hot key of a Russian menu |
+| `hold_seconds` | how long each of the `keys` stays down, 60 at most; without it they are only pressed |
 | `until_text` | a regular expression that must show |
 | `until_window` | a regular expression that must match the title of the active window (Windows 95 and 98) |
 | `until_highlighted` | a regular expression that must match a highlighted line of a menu or a list; in a graphics mode only the active window and its menus are looked at |

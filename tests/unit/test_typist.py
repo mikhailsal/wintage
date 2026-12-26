@@ -100,7 +100,7 @@ class Guest:
             raise NotTypedError("busy or hung")
         return seconds
 
-    def press(self, combo: str, sleep: Sleep | None = None) -> None:
+    def press(self, combo: str, sleep: Sleep | None = None, _seconds: float = 0.0) -> None:
         assert sleep is not None
         if self.deaf:
             raise NotTypedError("busy or hung")

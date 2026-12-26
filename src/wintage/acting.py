@@ -52,6 +52,7 @@ REACT_S = 5.0  # a menu of Windows 98 on a busy host opens 1-5 s after its key
 SETTLE_S = 1.0  # the Start button goes down 0.5-1 s before its menu is there
 SETTLE_LIMIT_S = 5.0
 MOST_NOTCHES = 100
+LONGEST_HOLD_S = 60.0
 CLICKED_S = 1.0  # Internet Explorer 5 loses the wheel for some 0.5 s after a click
 SIGN_S = 2.0  # the sign of the layout on the taskbar changes at once; it counts after a second
 
@@ -70,6 +71,7 @@ class Step:
     wait: WaitSpec | None = None
     click: Click | None = None
     wheel: int = 0  # notches: down above 0, up below
+    hold_seconds: float = 0.0  # how long each of the keys stays down; 0: only a press
 
     @property
     def acts(self) -> bool:
@@ -81,6 +83,10 @@ class Step:
         check_text(self.text)
         if not isinstance(self.wheel, int) or abs(self.wheel) > MOST_NOTCHES:
             raise ValueError(f"the wheel turns by whole notches, {MOST_NOTCHES} at most")
+        if not 0 <= self.hold_seconds <= LONGEST_HOLD_S:  # so nan is refused too
+            raise ValueError(f"a key is held for 0 to {LONGEST_HOLD_S:g} seconds")
+        if self.hold_seconds and not self.keys:
+            raise ValueError("hold which keys? Seconds to hold go with `keys`")
         for combo in self.keys:
             parse_combo(combo)
 
@@ -89,7 +95,9 @@ class Step:
         clicked = [self.click.describe()] if self.click else []
         typed = [f"type {self.text!r}"] if self.text else []
         rolled = [f"wheel {self.wheel:+}"] if self.wheel else []
-        return ", ".join([*clicked, *rolled, *typed, *self.keys]) or "look"
+        held = f" for {self.hold_seconds:g} s" if self.hold_seconds else ""
+        pressed = [f"{combo}{held}" for combo in self.keys]
+        return ", ".join([*clicked, *rolled, *typed, *pressed]) or "look"
 
 
 @dataclass(frozen=True)
@@ -185,7 +193,7 @@ def _give(
         vm.type_text(step.text, sleep)
         done.append("text")
     for combo in step.keys:
-        vm.press(combo, sleep)
+        vm.press(combo, sleep, step.hold_seconds)
         done.append(combo)
     return step, before
 

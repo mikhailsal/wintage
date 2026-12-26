@@ -54,6 +54,14 @@ def test_every_recipe_in_the_repository_loads_and_belongs_to_a_machine() -> None
         assert find_recipe(file.parent, file.stem) == load_recipe(file)
 
 
+def test_a_key_is_held_as_long_as_the_recipe_says() -> None:
+    step = HEAD + '[[step]]\nkeys = ["right"]\nstable = 1\n'
+    assert parse(step + "hold_seconds = 2").fill({})[0].hold_seconds == 2
+    assert parse(step).fill({})[0].hold_seconds == 0
+    with pytest.raises(DefinitionError, match="0 to 60 seconds"):
+        parse(step + "hold_seconds = 61")
+
+
 @pytest.mark.parametrize(
     ("title", "comes", "fails"),
     [

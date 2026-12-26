@@ -77,7 +77,7 @@ class FakeVm:
     def type_text(self, text: str, _sleep: Callable[[float], None]) -> None:
         self.did.append(f"type {text}")
 
-    def press(self, combo: str, sleep: Callable[[float], None]) -> None:
+    def press(self, combo: str, sleep: Callable[[float], None], _seconds: float = 0.0) -> None:
         sleep(0)
         if combo == "alt-shift":
             self.layouts.reverse()
@@ -230,7 +230,7 @@ def test_a_text_that_cannot_be_typed_is_told_and_nothing_follows() -> None:
         def type_text(self, text: str, _sleep: Callable[[float], None]) -> None:
             raise NotTypedError(f"{text[0]!r}: no Russian layout")
 
-        def press(self, combo: str, sleep: Callable[[float], None]) -> None:
+        def press(self, combo: str, sleep: Callable[[float], None], _seconds: float = 0.0) -> None:
             if "ф" in combo:
                 raise NotTypedError(f"{combo!r}: no Russian layout")
             super().press(combo, sleep)
@@ -277,7 +277,9 @@ def test_a_failure_after_the_input_does_not_say_that_nothing_was_done(step: Step
         def type_text(self, _text: str, _sleep: Callable[[float], None]) -> None:
             raise HalfTypedError("the layout went away")
 
-        def press(self, _combo: str, _sleep: Callable[[float], None]) -> None:
+        def press(
+            self, _combo: str, _sleep: Callable[[float], None], _seconds: float = 0.0
+        ) -> None:
             raise HalfTypedError("the layout went away")
 
     vm = HalfVm()
@@ -313,7 +315,9 @@ def test_a_refused_key_after_other_input_does_not_say_that_nothing_was_done(step
         def holding(self, _keys: object, _sleep: object) -> AbstractContextManager[None]:
             return nullcontext()
 
-        def press(self, _combo: str, _sleep: Callable[[float], None]) -> None:
+        def press(
+            self, _combo: str, _sleep: Callable[[float], None], _seconds: float = 0.0
+        ) -> None:
             raise NotTypedError("no layout")
 
     vm = RefusingVm()

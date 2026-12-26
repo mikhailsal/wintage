@@ -12,12 +12,12 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from wintage.acting import Step, perform
+from wintage.acting import LONGEST_HOLD_S, Step, perform
 from wintage.clicking import BUTTONS
 from wintage.health import verdict
 from wintage.journal import recording, step_fields
 from wintage.mcp_server import Cancel, JsonObject, Server, Tool, text
-from wintage.mcp_view import View, click_of, string, strings, wait_spec
+from wintage.mcp_view import View, click_of, number, string, strings, wait_spec
 from wintage.playing import play
 from wintage.qemu import LaunchError
 from wintage.qmp import QmpError
@@ -71,6 +71,63 @@ after a click wait for a text that only the new page has.
 _MACHINE: JsonObject = {
     "type": "string",
     "description": 'A throwaway run, "win98se@some-name", or a base machine, "win98se"',
+}
+_ACT: dict[str, JsonObject] = {
+    "machine": _MACHINE,
+    "click": {
+        "type": "string",
+        "description": "Click first on the text this regular expression matches (one line "
+        "of the screen, case matters). Of several places the only whole line is taken, "
+        "else the same is asked of the active window alone. NOT CLICKED if that leaves "
+        "no single place, or the text is not there",
+    },
+    "click_at": {"type": "string", "description": "Or click at this place: x,y"},
+    "button": {
+        "type": "string",
+        "enum": list(BUTTONS),
+        "description": "left if not given; with none the pointer only goes there: for a tooltip, "
+        "a menu that opens under it, a game",
+    },
+    "double": {"type": "boolean", "description": "A double click: opens an icon"},
+    "drop": {
+        "type": "string",
+        "description": "Drag: hold the button from the place of the click to this text "
+        "(a regular expression), and let go there",
+    },
+    "drop_at": {
+        "type": "string",
+        "description": "Or let go at x,y, or so far from the start: +100,-20",
+    },
+    "hold": {
+        "type": "string",
+        "enum": ["ctrl", "shift", "ctrl-shift"],
+        "description": "Keys held during the click or the drag: ctrl adds to what is "
+        "chosen in a list, shift goes up to there; a drag with ctrl copies",
+    },
+    "wheel": {
+        "type": "integer",
+        "description": "Then turn the mouse wheel by so many notches: 3 down, -3 up. "
+        "Windows 98 scrolls what has the focus; Internet Explorer only with the pointer "
+        "over the page, so click there first",
+    },
+    "type": {
+        "type": "string",
+        "description": "Then type this text, Latin or Russian; \\n is Enter. The keyboard "
+        "layout is changed as the letters need it. NOT TYPED if it cannot be",
+    },
+    "keys": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": 'Then press these, one after another: "ret", "esc", "tab", "down", '
+        '"ctrl-esc", "alt-f4", "ctrl-alt-delete"; "alt-ф" for a menu with that hot key',
+    },
+    "hold_seconds": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": LONGEST_HOLD_S,
+        "description": 'Keep each of the keys down for so long, as a game wants it: "right", or '
+        '"right-spc" for two at once. Without it a key is only pressed',
+    },
 }
 _WAIT: dict[str, JsonObject] = {
     "until_text": {
@@ -188,7 +245,8 @@ class Toolbox:
         keys, click = strings(arguments, "keys"), click_of(arguments)
         wheel = arguments.get("wheel")
         turned = wheel if isinstance(wheel, int) else 0
-        step = Step(typed, keys, wait_spec(arguments), click, turned)
+        held = number(arguments, "hold_seconds", 0.0)
+        step = Step(typed, keys, wait_spec(arguments), click, turned, held)
         with running(self._workspace, str(arguments["machine"])) as vm:
             with recording(vm, step_fields(step)) as result:
                 outcome = perform(vm, step, cancel.sleep)
@@ -264,51 +322,6 @@ class Toolbox:
         return [*self._driving_tools(), *self._recipe_tools(), *self._managing_tools()]
 
     def _driving_tools(self) -> list[Tool]:
-        act: dict[str, JsonObject] = {
-            "machine": _MACHINE,
-            "click": {
-                "type": "string",
-                "description": "Click first on the text this regular expression matches (one line "
-                "of the screen, case matters). Of several places the only whole line is taken, "
-                "else the same is asked of the active window alone. NOT CLICKED if that leaves "
-                "no single place, or the text is not there",
-            },
-            "click_at": {"type": "string", "description": "Or click at this place: x,y"},
-            "button": {"type": "string", "enum": list(BUTTONS), "description": "left if not given"},
-            "double": {"type": "boolean", "description": "A double click: opens an icon"},
-            "drop": {
-                "type": "string",
-                "description": "Drag: hold the button from the place of the click to this text "
-                "(a regular expression), and let go there",
-            },
-            "drop_at": {
-                "type": "string",
-                "description": "Or let go at x,y, or so far from the start: +100,-20",
-            },
-            "hold": {
-                "type": "string",
-                "enum": ["ctrl", "shift", "ctrl-shift"],
-                "description": "Keys held during the click or the drag: ctrl adds to what is "
-                "chosen in a list, shift goes up to there; a drag with ctrl copies",
-            },
-            "wheel": {
-                "type": "integer",
-                "description": "Then turn the mouse wheel by so many notches: 3 down, -3 up. "
-                "Windows 98 scrolls what has the focus; Internet Explorer only with the pointer "
-                "over the page, so click there first",
-            },
-            "type": {
-                "type": "string",
-                "description": "Then type this text, Latin or Russian; \\n is Enter. The keyboard "
-                "layout is changed as the letters need it. NOT TYPED if it cannot be",
-            },
-            "keys": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": 'Then press these, one after another: "ret", "esc", "tab", "down", '
-                '"ctrl-esc", "alt-f4", "ctrl-alt-delete"; "alt-ф" for a menu with that hot key',
-            },
-        }
         look = "Look at the screen without touching the machine; can wait first."
         return [
             Tool(
@@ -317,7 +330,7 @@ class Toolbox:
                 "what the screen shows then. Without a wait it waits until the screen reacts "
                 "and comes to rest, and says so if nothing changed. On a timeout the "
                 "result begins with TIMEOUT and shows the screen.",
-                {**act, **_WAIT, **_SHOW, "save_to": _SAVE_TO},
+                {**_ACT, **_WAIT, **_SHOW, "save_to": _SAVE_TO},
                 ("machine",),
                 self.act,
                 {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False},
