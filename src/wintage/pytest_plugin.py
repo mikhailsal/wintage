@@ -45,7 +45,7 @@ def wintage_workspace() -> Workspace:
     return Workspace(default_root())
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def wintage_host(wintage_workspace: Workspace) -> Host | None:
     """Return the other computer that the machines are on, or None: they are on this one."""
     name = os.environ.get(HOST_ENV)
@@ -89,10 +89,12 @@ def wintage_proxy(wintage_host: Host | None) -> Iterator[WebProxy]:
 @pytest.fixture
 def wintage_site(wintage_host: Host | None) -> Iterator[SiteAddress]:
     """Return a function: the port of a site on this computer -> its address for the guest."""
+    tunnelled = set()
     with ExitStack() as stack:
 
         def address(port: int) -> str:
-            if wintage_host is not None:
+            if wintage_host is not None and port not in tunnelled:
+                tunnelled.add(port)
                 stack.enter_context(tunnel(wintage_host, (port,)))
             return f"http://10.0.2.2:{port}"
 
