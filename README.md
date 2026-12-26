@@ -80,8 +80,8 @@ their own tests.
 - Recipes: steps with a machine in a TOML file, each with what it waits for. `wintage play`, a
   test (`vm.play`) and an AI agent play the same file, and a failure tells the step, the text on
   the screen and leaves a picture. `wintage draft` makes a recipe out of what was done by hand
-  with a throwaway run. Four for Windows 98 are here: the first start of Internet Explorer,
-  its proxy, opening a page in it, and 24 bits of colour a pixel. See [docs/recipes.md](docs/recipes.md).
+  with a throwaway run. Five for Windows 98 are here: the first start of Internet Explorer,
+  its proxy, opening a page in it, waiting for all of the page, and 24 bits of colour a pixel. See [docs/recipes.md](docs/recipes.md).
 - Files for the guest: `wintage put win98se@try1 game.exe data/` makes a CD image of files and
   folders and changes the CD in the drive. Nothing in the guest has to download or unpack them.
 - A web proxy for old browsers, `wintage proxy`: a site under test keeps its own name, today's HTTPS

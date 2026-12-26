@@ -106,6 +106,28 @@ def test_a_short_or_a_covered_text_alone_on_the_screen(reader: Reader) -> None:
     assert read(reader, canvas) == ["ДО\N{REPLACEMENT CHARACTER}КА"]
 
 
+def test_a_line_of_which_a_letter_is_known_now_and_then_is_not_text(reader: Reader) -> None:
+    canvas = Canvas()
+    canvas.write((5, 3), "ДОСКА ДОСКА", FONT)
+    canvas.write((5, 20), "ДОСКА ДОСКА", FONT)
+    (line, _under) = reader.read(canvas.image()).lines
+    for letter in (1, 3, 7, 9):  # as another font has them that is much like this one
+        canvas.box((line.starts[letter], 5, 4, 3), BLACK)
+    assert read(reader, canvas) == ["ДОСКА ДОСКА"]
+    twice = Canvas()
+    twice.write((5, 3), "ДОСКА ДОСКАДОСКА", FONT)
+    for letter in (1, 8):  # two things lie over it
+        twice.box((line.starts[letter], 5, 4, 3), BLACK)
+    assert read(reader, twice) == [
+        "Д\N{REPLACEMENT CHARACTER}СКА ДО\N{REPLACEMENT CHARACTER}КАДОСКА"
+    ]
+    short = Canvas()
+    short.write((60, 20), "ДОСКА", FONT)
+    short.write((5, 3), "ДОС", FONT)
+    short.box((line.starts[1], 5, 4, 3), BLACK)
+    assert read(reader, short) == ["ДОСКА"]
+
+
 def test_strokes_before_a_text_are_read_once(reader: Reader) -> None:
     canvas = Canvas()
     text = "HYDPA" + "l" * 13 + "OK"

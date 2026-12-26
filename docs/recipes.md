@@ -20,6 +20,9 @@ def test_home_page(wintage_run):
     vm.play("ie-open", url="http://10.0.2.2:8000/", title="Home")
 ```
 
+`ie-open` ends when the title of the page shows, `ie-loaded` when the browser says that all of the page
+is there. To wait for a still screen does not do for that: the sign of the browser turns while it loads.
+
 An AI agent has the MCP tool `play` with `recipe` (a name or an absolute path) and `params`.
 
 The first step that fails ends the recipe. The command prints the number of the step, what it

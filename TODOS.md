@@ -94,6 +94,18 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
+### Click on a picture
+
+**What:** `click --image button.png` (also in recipes, `act` and tests): the place where a template is on the screen.
+
+**Why:** Buttons without text (toolbars, games) can only be clicked by their pixel, which moves with the window.
+
+**Context:** `wait --image` finds templates already (`image.py`); `Click` in `src/wintage/clicking.py` needs a third way to say what is meant, and the journal and the draft must keep the file. Until then: look at the screen, `click --at`.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
+
 ### Put the pointer in its place by writing to memory
 
 **What:** A second way to move the pointer, for special cases: write the place into the guest's memory instead of moving the mouse there. Moving stays the usual way.
@@ -127,6 +139,30 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Context:** At a fixed size without smoothing the letters are fixed pictures too, but the rasterizer with its hinting makes them. A way: draw each needed face and size once in the guest and cut the glyphs from the screen (kept in `var/`, like the fonts). `Reader` takes any `Font`, so only the glyphs are missing.
 
 **Effort:** M
+**Priority:** P4
+**Depends on:** None
+
+### Text of the CRT terminal window is not read
+
+**What:** Find out with which font the terminal program CRT draws its window, and read it.
+
+**Why:** An agent that worked in it had to look at pictures only.
+
+**Context:** Seen when programs from an old collection were tried on Windows 98. Its menus and dialogs are read. The font was not found out: it may be a bitmap font of its own that the setup puts into `C:\WINDOWS\FONTS`, where a base machine's `wintage fonts` does not see it, for the program is installed only in a run.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
+### Letters found in TrueType text
+
+**What:** Leave out the last lines that are no text on a page drawn with TrueType fonts.
+
+**Why:** They stand among the real lines and cost an agent time.
+
+**Context:** `without_scraps` in `src/wintage/found.py` drops lines with few letters in a row between the holes. On a screenshot of one home page 59 lines are left of 159, 8 of them with holes; a stricter rule began to drop real lines with a letter under the mouse pointer.
+
+**Effort:** S
 **Priority:** P4
 **Depends on:** None
 
@@ -223,6 +259,32 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Context:** The proxy would answer `CONNECT` with a certificate signed by our own root, which is installed in the guest (a recipe); this computer's OpenSSL may refuse protocols and ciphers that old. Not tried. The root's private key must never go into git. Only if a project needs it.
 
 **Effort:** L
+**Priority:** P4
+**Depends on:** None
+
+## Files
+
+### Files out of the guest
+
+**What:** `wintage take win98se@try1 'C:\work\a.txt'`: a file from the disk of a run.
+
+**Why:** What a program in the guest has made (a build, a log, a saved picture) can only be looked at on the screen.
+
+**Context:** `put` goes the other way. The disk of a stopped run can be read with mtools through `fat.py`, as `fonts` does; a running guest keeps written data in memory for some seconds. Another way: a small server on the host that the guest's browser or `ftp` sends to.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
+
+### Gaps of `put`
+
+**What:** Refuse names with `;` and folders deeper than a CD allows; delete the CD images of a base machine at `down`.
+
+**Why:** Windows may show such a name cut off, and the images of a base machine stay in `var/` until somebody deletes them.
+
+**Context:** Left out of PR #39 on purpose: nobody has met it, and runs delete their images themselves.
+
+**Effort:** S
 **Priority:** P4
 **Depends on:** None
 
