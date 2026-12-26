@@ -9,8 +9,6 @@ import pytest
 
 from wintage.pagetext import WHOLE, PageText, Piece, answer_question, read_pages, script, script_tag
 
-PART = 50  # letters
-
 
 def escape(text: str) -> str:
     """Do what JavaScript's function does."""
@@ -34,33 +32,26 @@ class Told:
     top: bool = True
     corner: int = 100
 
-    def requests(self) -> list[str]:
-        """Return what the browser asks for, in several parts."""
+    def words(self) -> str:
+        """Return what the browser sends."""
         rows = [f"page\t{self.top:d}\t0\t{self.corner}\tTitle\thttp://a.test/"]
         for at, line in enumerate(self.lines):
             rows.append(f"text\t10\t{self.corner + 20 * at}\t100\t20\t{line}")
         whole = escape("\n".join(rows))
-        parts = [whole[at : at + PART] for at in range(0, len(whole), PART)]
-        head = f"/page?s={self.mark}&n={self.count}&of={len(parts)}"
-        return [f"{head}&i={at}&d={part}" for at, part in enumerate(parts)]
+        return f"s={self.mark}&n={self.count}&d={whole}"
 
 
 def show(page: PageText, *lines: str, mark: str = "1000.5", count: int = 1) -> None:
-    for url in Told(lines, mark, count).requests():
-        page.take(url)
+    page.take(Told(lines, mark, count).words())
 
 
 def texts(page: PageText) -> list[str]:
     return [piece.text for piece in page.pieces()]
 
 
-def test_a_page_is_there_once_all_its_parts_are_in_any_order() -> None:
+def test_a_page_tells_its_lines_in_any_letters() -> None:
     page = PageText()
-    first, *others = Told(("Привет, «ёлка» 100%", "b")).requests()
-    for url in reversed(others):
-        page.take(url)
-    assert texts(page) == []
-    page.take(first)
+    show(page, "Привет, «ёлка» 100%", "b")
     assert [str(piece) for piece in page.pieces()] == [
         "10,100,100,20\ttext\tПривет, «ёлка» 100%",
         "10,120,100,20\ttext\tb",
@@ -69,8 +60,7 @@ def test_a_page_is_there_once_all_its_parts_are_in_any_order() -> None:
 
 def test_a_newer_state_of_a_page_takes_the_place_of_the_one_before() -> None:
     page = PageText()
-    late = Told(("half told",)).requests()
-    page.take(late[0])
+    show(page, "the first of it")
     show(page, "new", count=2)
     assert texts(page) == ["new"]
 
@@ -85,27 +75,19 @@ def test_an_older_state_that_comes_late_is_left_out() -> None:
 def test_a_page_that_moves_is_told_of_until_its_new_places_come() -> None:
     page = PageText()
     show(page, "a")
-    page.take("/page?s=1000.5&n=2&moved=1")
-    page.take("/page?s=1000.5&n=1&moved=1")  # of a move before
+    page.take("s=1000.5&n=2&moved=1")
+    page.take("s=1000.5&n=1&moved=1")  # of a move before
     assert [each.moved for each in read_pages(answer_question(page, WHOLE)[1])] == [True]
     show(page, "a", count=2)
-    page.take("/page?s=1000.5&n=2&moved=1")  # late
+    page.take("s=1000.5&n=2&moved=1")  # late
     assert [each.moved for each in page.pages()] == [False]
 
 
 def test_a_frame_that_moves_is_there_once() -> None:
     page = PageText()
     for corner in (100, 300):
-        for url in Told(("a",), count=corner, top=False, corner=corner).requests():
-            page.take(url)
+        page.take(Told(("a",), count=corner, top=False, corner=corner).words())
     assert [piece.region.y for piece in page.pieces()] == [300]
-
-
-def test_parts_that_do_not_belong_together_are_left_out() -> None:
-    page = PageText()
-    for number, total in ((1, 2), (2, 3), (1, 2)):
-        page.take(f"/page?s=1.1&n=1&i={number}&of={total}&d=x")
-    assert texts(page) == []
 
 
 def test_news_without_end_do_not_put_off_the_end_of_a_wait(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -149,33 +131,31 @@ def test_frames_are_added_to_their_page_and_go_with_it() -> None:
         Told((name,), f"1001.{at}", top=False, corner=100 + 50 * at) for at, name in enumerate("ab")
     ]
     for told in (frames[0], Told((), "1000.1"), frames[1]):  # a page may be told after its frame
-        for url in told.requests():
-            page.take(url)
+        page.take(told.words())
     assert texts(page) == ["a", "b"]
-    for url in Told(("c",), "1002.1", top=False, corner=150).requests():
-        page.take(url)
+    page.take(Told(("c",), "1002.1", top=False, corner=150).words())
     assert texts(page) == ["a", "c"]
     show(page, "next", mark="1003.1")
     assert texts(page) == ["next"]
 
 
 @pytest.mark.parametrize(
-    "url",
+    "told",
     [
-        "/page",
-        "/page?s=1000.5&n=1&i=0&of=1",
-        "/page?s=x&n=1&i=0&of=1&d=page%091%090%090%09%09",
-        "/page?s=1.5&n=1&i=1&of=1&d=page%091%090%090%09%09",
-        "/page?s=1.5&n=1&i=0&of=99999&d=page%091%090%090%09%09",
-        "/page?s=1.5&n=1&i=0&of=1&d=page%091%090%090%09%09%0Atext%09x",
-        "/page?s=1.5&n=1&i=0&of=1&d=page%091%090%090%09%09%0Atext%09x%091%091%091%09a",
-        "/page?s=1.5&n=1&i=0&of=1&d=page%091%090%090%09%09%0Atext%091%091%091%091%09a%090%2C1%2C2",
+        "",
+        "s=1000.5&n=2",
+        "s=x&n=1&d=page%091%090%090%09%09",
+        "s=1.5&n=x&d=page%091%090%090%09%09",
+        "s=1.5&n=9999999999&d=page%091%090%090%09%09",
+        "s=1.5&n=1&d=page%091%090%090%09%09%0Atext%09x",
+        "s=1.5&n=1&d=page%091%090%090%09%09%0Atext%09x%091%091%091%09a",
+        "s=1.5&n=1&d=page%091%090%090%09%09%0Atext%091%091%091%091%09a%090%2C1%2C2",
     ],
 )
-def test_nonsense_from_a_page_changes_nothing(url: str) -> None:
+def test_nonsense_from_a_page_changes_nothing(told: str) -> None:
     page = PageText()
     show(page, "as it was")
-    page.take(url)
+    page.take(told)
     assert texts(page) == ["as it was"]
 
 
@@ -183,7 +163,7 @@ def one_line(page: PageText) -> None:
     """Show "Go to the shop" at 10,100, with the places of its words, and a piece off the screen."""
     row = "text\t10\t100\t140\t20\tGo to the shop\t0,10,3,40,6,60,10,90"
     rows = f"page\t1\t0\t100\tT\thttp://a.test/\n{row}\ntext\t-50\t0\t40\t20\tGo away"
-    page.take(f"/page?s=1.1&n=1&i=0&of=1&d={escape(rows)}")
+    page.take(f"s=1.1&n=1&d={escape(rows)}")
 
 
 @pytest.mark.parametrize(
@@ -217,6 +197,6 @@ def test_a_question_without_its_words_is_refused() -> None:
 
 
 def test_the_script_is_plain_ascii_and_knows_whom_to_tell() -> None:
-    assert b"http://a.test/page?" in script("a.test")
+    assert b'"/a.test/page"' in script("a.test")
     assert b"{host}" not in script("a.test")
     assert 'src="http://a.test/page.js"' in script_tag("a.test")

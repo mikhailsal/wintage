@@ -35,6 +35,7 @@ pytest_plugins = ["wintage.pytest_plugin"]
 pytestmark = pytest.mark.integration
 INK = (0x33, 0x66, 0x99)  # no 16-bit mode shows it exactly
 SLOW_S = 4  # a recipe that takes the page before for the new one ends sooner
+LATE_S = 25  # a picture that comes long after the text of its page
 MENU = """
 about = "Open the boot menu"
 params = ["title"]
@@ -99,8 +100,15 @@ FORM = """<title>Form</title><input name=who><p><input type=checkbox name=sure>
 <p id=out>nothing yet<p style="position:absolute;left:370;top:150">under it"""
 
 
+HEAVY = """<title>Heavy</title><body onload="end.innerText='all is there'"><p>first words
+<script src="http://ads.test/x.js"></script><iframe src="http://ads.test/"></iframe>
+<img src="http://ads.test/a.gif"><img src="/late.gif"><p id=end>not yet"""
+
+
 class _Quiet(http.server.SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
+        if self.path == "/late.gif":
+            time.sleep(LATE_S)
         if self.path == "/slow.html":
             time.sleep(SLOW_S)
         if self.path == "/gone.html":  # so short that Internet Explorer shows its own page
@@ -128,6 +136,7 @@ def site(tmp_path: Path) -> Iterator[str]:
     long = f"{kind}<title>Long</title>{rows}{scroll}"
     (tmp_path / "long.html").write_text(long, encoding="cp1251")
     (tmp_path / "form.html").write_text(FORM, encoding="ascii")
+    (tmp_path / "heavy.html").write_text(HEAVY, encoding="ascii")
     page = "<title>Ink</title><body bgcolor=#{:02x}{:02x}{:02x}>".format(*INK)
     (tmp_path / "ink.html").write_text(page, encoding="ascii")
     handler = functools.partial(_Quiet, directory=str(tmp_path))
@@ -179,6 +188,19 @@ def test_a_link_on_a_scrolled_page_is_found_by_its_text_and_clicked(
     browser.click(at=link.region.center)
     browser.wait(WaitSpec(window="^Second page", text="^two$", timeout=30))
     assert [piece.text for piece in wintage_proxy.page.pieces()] == ["two"]
+
+
+def test_a_page_tells_its_text_before_it_is_complete(
+    browser: Vm, wintage_proxy: WebProxy, site: str
+) -> None:
+    wintage_proxy.hosts["old.test"] = site.replace("http://10.0.2.2", "127.0.0.1")
+    wintage_proxy.only = ("old.test",)
+    browser.play("ie-proxy", port=str(wintage_proxy.port))
+    browser.play("ie-open", url="http://old.test/heavy.html", title="Heavy")
+    wintage_proxy.page.wait_for("^first words", timeout=LATE_S)
+    assert not wintage_proxy.requests("/late.gif"), "told only with the last picture"
+    wintage_proxy.page.wait_for("^all is there$", timeout=2 * LATE_S)
+    assert {each.status for each in wintage_proxy.requests("ads.test")} == {403}
 
 
 def test_a_form_on_a_web_page_is_filled_in_by_what_the_screen_says(
