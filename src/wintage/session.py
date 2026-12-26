@@ -10,7 +10,6 @@ from __future__ import annotations
 import os
 import queue
 import signal
-import tarfile
 import tempfile
 import threading
 from dataclasses import dataclass, field
@@ -19,7 +18,7 @@ from typing import TYPE_CHECKING, BinaryIO
 
 from wintage.carried import Carried, carrying
 from wintage.parcel import pack, receive
-from wintage.serving import INTERRUPTED
+from wintage.serving import INTERRUPTED, unload
 from wintage.streams import own_streams
 from wintage.throwaway import RunOptions, throwaway
 
@@ -29,8 +28,6 @@ if TYPE_CHECKING:
 
     from wintage.vm import Vm
     from wintage.workspace import Workspace
-
-COPY = 1 << 20
 
 
 @dataclass(frozen=True)
@@ -91,7 +88,7 @@ class _Calls:
                     raise TypeError(f"not a call: {call!r}")
                 folder = self._folder / str(number)
                 if call.cargo:
-                    self._unload(call.cargo, folder)
+                    unload(self._reader, call.cargo, folder)
                 self._waiting.put((call, folder))
         except EOFError:
             pass  # the test is over
@@ -101,18 +98,6 @@ class _Calls:
                 if self._busy:  # nobody waits for its answer
                     os.kill(os.getpid(), signal.SIGINT)
             self._waiting.put(None)
-
-    def _unload(self, size: int, folder: Path) -> None:
-        with tempfile.TemporaryFile(dir=self._folder) as file:
-            while size:
-                part = self._reader.read(min(size, COPY))
-                if not part:
-                    raise EOFError
-                file.write(part)
-                size -= len(part)
-            file.seek(0)
-            with tarfile.open(fileobj=file, mode="r:") as archive:
-                archive.extractall(folder, filter="data")  # nothing outside of the folder
 
     def busy(self, *, now: bool) -> None:
         """Say whether something is being done that the end of the input is to interrupt."""

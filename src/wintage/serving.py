@@ -21,7 +21,7 @@ import tarfile
 import tempfile
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, cast
 
 from wintage.carried import Carried, carrying
 from wintage.streams import own_streams
@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from _typeshed import ReadableBuffer as Buffer
 
 PROTOCOL = 1
+COPY = 1 << 20
 INTERRUPTED = 130  # the exit code after Ctrl+C, as shells have it
 
 
@@ -74,6 +75,25 @@ def _text_to(answer: Answer, kind: str) -> io.TextIOWrapper:
     """Return an output for texts, whose lines go out as they come."""
     raw = io.BufferedWriter(Told(answer, kind))
     return io.TextIOWrapper(raw, "utf-8", "surrogateescape", line_buffering=True)
+
+
+def copy_bytes(reader: BinaryIO, to: BinaryIO, size: int) -> None:
+    """Copy so many bytes; EOFError if there are fewer."""
+    while size:
+        part = reader.read(min(size, COPY))
+        if not part:
+            raise EOFError
+        to.write(part)
+        size -= len(part)
+
+
+def unload(reader: BinaryIO, size: int, folder: Path) -> None:
+    """Unpack an archive of so many bytes into a folder."""
+    with tempfile.TemporaryFile(dir=folder.parent) as file:
+        copy_bytes(reader, cast("BinaryIO", file), size)
+        file.seek(0)
+        with tarfile.open(fileobj=file, mode="r:") as archive:
+            archive.extractall(folder, filter="data")  # nothing outside of the folder
 
 
 def _take_files(reader: BinaryIO, folder: Path) -> None:

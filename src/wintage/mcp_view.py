@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.carried import here
 from wintage.clicking import FIELDS, Click
 from wintage.fontfiles import FontsMissingError
 from wintage.highlight import in_text, in_windows
@@ -89,7 +90,7 @@ def wait_spec(arguments: JsonObject) -> WaitSpec | None:
         text=said["text"],
         window=said["window"],
         highlighted=said["highlighted"],
-        image=read_png(template) if template else None,
+        image=read_png(here(template)) if template else None,
         change=change,
         stable=stable,
         region=region,
@@ -113,9 +114,9 @@ class View:
         """Read the options of a call."""
         show = strings(arguments, "show") if "show" in arguments else None
         save_to = _png_path(arguments, "save_to")
-        if save_to is not None and os.path.lexists(save_to):
+        if save_to is not None and os.path.lexists(here(save_to)):
             raise UsageError(f"{save_to} exists already: give a new name")
-        if save_to is not None and not save_to.parent.is_dir():
+        if save_to is not None and not here(save_to).parent.is_dir():
             raise UsageError(f"no folder {save_to.parent}")
         return cls(show, _region(arguments, "crop"), save_to, arguments.get("active") is True)
 
@@ -157,13 +158,13 @@ def _save(picture: RgbImage, path: Path) -> str:
     """Save to a new file. A failure is only told: the input is done, the screen matters more."""
     data = encode_png(picture)
     try:
-        with path.open("xb") as file:  # never over another file, nor through a link
+        with here(path).open("xb") as file:  # never over another file, nor through a link
             try:
                 file.write(data)
                 file.flush()
             except OSError:  # a part of a picture would only be in the way
-                if os.path.samestat(os.fstat(file.fileno()), path.lstat()):  # still this file
-                    path.unlink()
+                if os.path.samestat(os.fstat(file.fileno()), here(path).lstat()):  # still this file
+                    here(path).unlink()
                 raise
     except OSError as error:
         return f"NOT saved: {error}"

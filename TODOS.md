@@ -328,16 +328,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P2
 **Depends on:** None
 
-### Machines on another computer: the files of MCP
-
-**What:** With `wintage --host NAME mcp`, `save_to`, `until_image`, `put` and recipes of one's own take files of the agent's computer.
-
-**Why:** The commands do all that with `--host` (docs/other-computer.md). The MCP server of the other computer sees the paths there.
-
-**Effort:** M
-**Priority:** P2
-**Depends on:** None
-
 ### A connection that dies without a word leaves the command running there
 
 **What:** A sign of life from the client every 20 s, and `serve` interrupts its command when none comes for 90 s.
@@ -374,6 +364,9 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### MCP of another computer with the files of this one
+**Completed:** 2026-12-26. With `wintage --host NAME mcp` the paths of `save_to`, `until_image`, `put` and of a recipe of one's own are those of the agent's computer (`mcp_relay.py`, `mcp_carried.py`).
 
 ### Tests with machines on another computer
 **Completed:** 2026-12-26. With `WINTAGE_HOST` the fixture `wintage_run` starts its machine there and the test stays here (`farvm.py`, `session.py`); `wintage_site` and `wintage_proxy` make their own tunnels.

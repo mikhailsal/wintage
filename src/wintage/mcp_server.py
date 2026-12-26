@@ -16,6 +16,7 @@ import json
 import logging
 import threading
 from collections import deque
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -23,6 +24,7 @@ from wintage import __version__
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
+    from contextlib import AbstractContextManager
 
 JsonObject = dict[str, object]
 
@@ -216,12 +218,17 @@ class Server:
         instructions: str,
         send: Callable[[JsonObject], None],
         expected: tuple[type[Exception], ...] = (ValueError,),
+        around: Callable[[str | int], AbstractContextManager[object]] = nullcontext,
     ) -> None:
-        """Take the tools; an ``expected`` error of theirs is told without a traceback."""
+        """Take the tools; an ``expected`` error of theirs is told without a traceback.
+
+        A call runs within ``around(its id)``, whose errors are those of the tool.
+        """
         self._tools = {tool.name: tool for tool in tools}
         self._instructions = instructions
         self._send = send
         self._expected = expected
+        self._around = around
         self._sending = threading.Lock()
         self._initialized = False
         self._calls: dict[str | int, Cancel] = {}
@@ -329,7 +336,7 @@ class Server:
 
         def work() -> None:
             try:
-                result = self._run(tool, arguments, cancel)
+                result = self._run(tool, arguments, cancel, key)
             except CancelledCallError:
                 return
             finally:
@@ -344,12 +351,14 @@ class Server:
             del self._calls[key]
             raise RpcError(INTERNAL_ERROR, f"the call was not begun: {error}") from error
 
-    def _run(self, tool: Tool, arguments: JsonObject, cancel: Cancel) -> JsonObject:
+    def _run(self, tool: Tool, arguments: JsonObject, cancel: Cancel, key: str | int) -> JsonObject:
         """Run a tool; its failure is a result too, for the agent to read."""
-        cancel.sleep(0)  # given up while it stood in line
         try:
-            tool.check(arguments)
-            return {"content": tool.run(arguments, cancel), "isError": False}
+            with self._around(key):
+                cancel.sleep(0)  # given up while it stood in line
+                tool.check(arguments)
+                content = tool.run(arguments, cancel)
+            return {"content": content, "isError": False}  # noqa: TRY300 - `else` reads worse here
         except CancelledCallError:
             raise
         except self._expected as error:

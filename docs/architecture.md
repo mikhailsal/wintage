@@ -128,7 +128,8 @@
   there reaches a site or the proxy here. A test holds a living machine, so for it one connection stays open:
   `farvm.py` is a `Vm` that sends each call to `session.py` there (`wintage serve --session`), which holds
   the run and deletes it when the connection ends. `parcel.py` packs calls, answers and errors: only
-  data and wintage's own classes, never code.
+  data and wintage's own classes, never code. For an AI agent `mcp_relay.py` passes the lines of MCP on, each with
+  the files that its call names; `mcp_carried.py` is the server there.
 - **Mouse** (`Vm.click`, `wintage click`, `click` of `act` and of a recipe):
   - `pointer.py` brings the pointer to a pixel. The guest has a plain PS/2 mouse, which can only
     be moved by so much, and Windows makes of that what it likes. So the pointer is moved, looked

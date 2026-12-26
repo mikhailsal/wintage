@@ -27,7 +27,7 @@ interface.
   (makes the CD), `shownwords.py` (what its screens said),
   `installing.py` (a guest from its CD, no human), `iso9660.py` (reads the CD), `fat.py` (mtools),
   `mcp_server.py` (protocol), `mcp_tools.py` (tools),
-  `mcp_view.py` (screens as answers), `webproxy.py` (a proxy for the guest's browser),
+  `mcp_view.py` (screens as answers), `mcp_relay.py` (MCP of another computer with the files of this one), `mcp_carried.py` (its other end), `webproxy.py` (a proxy for the guest's browser),
   `remote.py` (`--host`: a command for another computer), `serving.py` (its other end), `carried.py` (files that go along),
   `hosts.py` (SSH, tunnels), `streams.py`, `farvm.py` (a `Vm` of another computer, for tests), `session.py` (its other end),
   `parcel.py` (calls and answers between them), `memoryfile.py` (the memory of a machine in a file),
@@ -116,7 +116,8 @@ uv run wintage down win98se
 Machines on another computer (docs/other-computer.md): `uv run wintage --host NAME <any command>`, or `WINTAGE_HOST=NAME`. Files go
 along and come back by themselves. For a site of this computer: `--host NAME tunnel 8000`, or `--host NAME proxy --host site.ru=127.0.0.1:8000`
 (the proxy runs here). Tests too: `WINTAGE_HOST=NAME uv run pytest ...`; `wintage_site(port)` gives the address of a test's own site for
-the guest, a whole step is `vm.perform(step)`, and `vm.paths` cannot be opened there. Both computers need the same version. Only MCP and `up --cdrom` still take paths of the other computer.
+the guest, a whole step is `vm.perform(step)`, and `vm.paths` cannot be opened there. MCP too: `wintage --host NAME mcp`.
+Both computers need the same version. Only `up --cdrom` takes a path of the other computer.
 
 Throwaway runs: use these for tests and experiments. Every command above but `fonts` takes `name@run`.
 ```sh
