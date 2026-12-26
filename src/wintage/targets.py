@@ -11,8 +11,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from wintage.carried import here
-from wintage.cddrive import put, put_back
 from wintage.draft import draft
 from wintage.fontfiles import COPY_PREFIX
 from wintage.journal import recording
@@ -197,11 +195,7 @@ def freeze(workspace: Workspace, target: str, tag: str, *, replace: bool) -> str
 def put_files(workspace: Workspace, target: str, files: Sequence[Path]) -> str:
     """Give the guest files on a CD, or with none, its own CD back; return what is in the drive."""
     with running(workspace, target) as vm, recording(vm, {"put": [str(f) for f in files]}) as done:
-        said = (
-            str(put(vm, [here(file) for file in files]))
-            if files
-            else f"in the CD drive: {put_back(vm) or 'nothing'}"
-        )
+        said = str(vm.put(*files)) if files else f"in the CD drive: {vm.put_back() or 'nothing'}"
         done.ok, done.message = True, said
     return said
 

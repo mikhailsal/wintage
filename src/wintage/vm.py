@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from wintage.acting import perform
 from wintage.carried import here
-from wintage.cddrive import Put, put
+from wintage.cddrive import Put, put, put_back
 from wintage.clicking import Click, Drop, press, ready
 from wintage.fontfiles import FontsMissingError
 from wintage.fonts import load_fonts
@@ -402,6 +402,10 @@ class Vm:
     def put(self, *files: Path) -> Put:
         """Give the guest files and folders of this computer, on a CD (see wintage.cddrive)."""
         return put(self, [here(file) for file in files])
+
+    def put_back(self) -> str | None:
+        """Take that CD out, put in the one from before; return its file."""
+        return put_back(self)
 
     def set_boot_order(self, drives: str) -> None:
         """Boot from these drives (``d``: the CD, ``c``: the disk) from the next reset on.

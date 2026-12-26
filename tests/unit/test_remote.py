@@ -40,7 +40,7 @@ OTHER = """
 import contextlib, sys, time
 from pathlib import Path
 from types import SimpleNamespace
-from wintage import cli, cli_recipe, targets
+from wintage import cli, cli_recipe, targets, vm
 from wintage.image import find
 from wintage.png import RgbImage
 from wintage.waiting import WaitResult, WaitTimeoutError
@@ -52,6 +52,7 @@ class Paths:
     base = None
 
 class FakeVm:
+    put = vm.Vm.put
     paths = Paths()
     def frame(self):
         return SEEN
@@ -90,7 +91,7 @@ def play(vm, recipe, values, tell):
     return SimpleNamespace(ok=ok, outcome=outcome, end="")
 
 cli.running = targets.running = cli_recipe.running = running
-targets.put, cli_recipe.play = put, play
+vm.put, cli_recipe.play = put, play
 cli_recipe.words_on_screen = lambda vm, outcome: "a menu"
 sys.exit(cli.main())
 """

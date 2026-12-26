@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 import pytest
 from windows import start_windows
 
-from wintage.cddrive import put_back
 from wintage.waiting import WaitSpec
 
 if TYPE_CHECKING:
@@ -49,4 +48,4 @@ def test_windows_reads_the_files_that_are_put(wintage_run: StartRun, tmp_path: P
     vm.put(later)
     run_program(vm, r"notepad d:\second.txt", "Блокнот$")
     vm.wait(WaitSpec(text="^written later$"))
-    put_back(vm)
+    vm.put_back()

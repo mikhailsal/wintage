@@ -50,6 +50,7 @@ AT_ONCE = (
     "click",
     "perform",
     "go_through",
+    "put_back",
     "save_memory",
     "go_on",
 )

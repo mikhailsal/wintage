@@ -125,7 +125,10 @@
   prints, the files it wrote and its exit code. There the command goes by the user's own names for
   their files; `carried.py` gives the copy where one is read or written, so messages, journal and drafts are
   right for the user. `hosts.py` has the command lines of SSH and the tunnel by which a guest
-  there reaches a site or the proxy here.
+  there reaches a site or the proxy here. A test holds a living machine, so for it one connection stays open:
+  `farvm.py` is a `Vm` that sends each call to `session.py` there (`wintage serve --session`), which holds
+  the run and deletes it when the connection ends. `parcel.py` packs calls, answers and errors: only
+  data and wintage's own classes, never code.
 - **Mouse** (`Vm.click`, `wintage click`, `click` of `act` and of a recipe):
   - `pointer.py` brings the pointer to a pixel. The guest has a plain PS/2 mouse, which can only
     be moved by so much, and Windows makes of that what it likes. So the pointer is moved, looked

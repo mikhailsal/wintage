@@ -328,11 +328,11 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P2
 **Depends on:** None
 
-### Machines on another computer: pytest and the files of MCP
+### Machines on another computer: the files of MCP
 
-**What:** `wintage_run` starts its machine on `WINTAGE_HOST`; `save_to`, `until_image`, `put` and recipes of one's own in MCP take files of the agent's computer.
+**What:** With `wintage --host NAME mcp`, `save_to`, `until_image`, `put` and recipes of one's own take files of the agent's computer.
 
-**Why:** The commands do all that with `--host` (docs/other-computer.md). A test holds a live `Vm` whose QEMU is on its own computer, and the MCP server of the other computer sees the paths there.
+**Why:** The commands do all that with `--host` (docs/other-computer.md). The MCP server of the other computer sees the paths there.
 
 **Effort:** M
 **Priority:** P2
@@ -362,6 +362,9 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### Tests with machines on another computer
+**Completed:** 2026-12-26. With `WINTAGE_HOST` the fixture `wintage_run` starts its machine there and the test stays here (`farvm.py`, `session.py`); `wintage_site` and `wintage_proxy` make their own tunnels.
 
 ### Commands for machines on another computer
 **Completed:** 2026-12-26. `wintage --host NAME ...` runs any command there over SSH, with its files, output and exit code; `tunnel` and `proxy` let the guests there reach the sites of this computer. Tried with Windows 98 on a server: `front` 4 s, a picture 1 s, a page of this computer opened in Internet Explorer both ways.
