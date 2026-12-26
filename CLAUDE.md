@@ -10,7 +10,7 @@ interface.
 - `src/wintage/`: the library and the `wintage` command (Python 3.11+, standard library only).
   `qmp.py` (QMP client), `qemu.py` (command line, start/stop), `vm.py` (screen, keys, states),
   `throwaway.py` (runs, ready points), `pruning.py` (what killed programs left), `pytest_plugin.py`, `textscreen.py`,
-  `reading.py` (text off a graphics screen), `strokes.py` ("I" before a text, dotted frames), `screentext.py` (its lines, search), `matching.py`
+  `reading.py` (text off a graphics screen), `found.py` (which finds are text), `strokes.py` ("I" before a text, dotted frames), `screentext.py` (its lines, search), `matching.py`
   (regular expressions with a time limit), `fonts.py`, `keys.py`, `png.py`,
   `layouts.py` (US and Russian), `typist.py` (the guest's layout: read, changed),
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
@@ -207,6 +207,8 @@ The web in the guest (docs/web-proxy.md):
   button). A page tells of a change 1-3 s late: after a click wait for a text that only the new page has.
 - `uv run wintage page "Log in"` asks the proxy itself, whatever lies over the browser: it waits for a text on the web page and prints where to click it (`x,y`, for `click --at`);
   with no pattern it prints all that the page shows. In a test: `wintage_proxy.page.wait_for("Log in")[0].region.center`.
+- `play win98se@try1 ie-loaded` after `ie-open` waits until all of the page is there, pictures too. `--stable` does not do:
+  the browser's sign turns while it loads.
 - After a script error Internet Explorer may show a window of its own over the page: `esc` closes it.
 Waiting (`wait`, and `click`/`key`/`type` with the same options):
 - Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys),
@@ -238,6 +240,8 @@ Text in graphics modes (`text`, `find`, `wait`):
   tools) leaves those of the active window and its menus; `wait` still looks at the whole screen.
 - One or two letters count as text only with nothing drawn next to them, unless their font also
   writes a longer word on the screen: icons are full of letter-like dots.
+- Left out as no text (letters found by chance in a TrueType font): a line with several "�" and never 4 letters in a row,
+  and one of two letters and a "�", unless it looks like a short label ("Н�т").
 - Exact letters or "�": a mouse pointer over a word hides a letter, and a pattern with that letter
   does not match. Letters that look the same (Latin and Cyrillic "C", "I" and "l") match each other.
 - `^` and `$` are the ends of a line in every pattern, for `wait` as for `click`: `^list$` is a whole line.

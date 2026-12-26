@@ -22,6 +22,7 @@ from itertools import compress
 from operator import ne
 from typing import TYPE_CHECKING, NamedTuple
 
+from wintage.found import Found, without_scraps, without_shadows
 from wintage.image import Region
 from wintage.screentext import UNKNOWN, ScreenText, TextLine, join_twins, resolve
 from wintage.strokes import stroke_before, without_dotted_lines
@@ -41,7 +42,6 @@ PEEK = 7  # rows of a word's first drawn column looked at before anything else
 PEEK_NEXT = 4  # and of the column after it
 HOLE_GAP = 3  # blank columns between a letter and what hides the next one
 MAX_HOLE = 24
-WORD_LETTERS = 4
 MARGIN = 5  # pixels
 
 
@@ -155,13 +155,13 @@ class Reader:
 
     def read(self, image: RgbImage) -> ScreenText:
         """Return the texts on the screen, top to bottom, then left to right."""
-        found: list[_Found] = []
+        found: list[Found] = []
         for colour, whole in _colour_columns(image):
             columns = without_dotted_lines(whole)
             for (font, y), chains in self._chains(columns, image.height).items():
                 lines = _lines(columns, (font, self.fonts[font]), self._last[font], y, chains)
                 found += [line._replace(colour=colour) for line in lines]
-        clear = _without_scraps([self._begun(image, one) for one in _without_shadows(found)])
+        clear = without_scraps([self._begun(image, one) for one in without_shadows(found)])
         texts = [
             TextLine(resolve(item.options), item.region, item.starts, self._twins_in(item.fonts))
             for item in clear
@@ -169,7 +169,7 @@ class Reader:
         texts.sort(key=lambda line: (line.region.y, line.region.x))
         return ScreenText(tuple(texts))
 
-    def _begun(self, image: RgbImage, text: _Found) -> _Found:
+    def _begun(self, image: RgbImage, text: Found) -> Found:
         """Add a first word of one stroke, which the text was read without."""
         if not text.letters or (text.letters == 1 and not all(text.clear)):
             return text  # it may be a part of a picture itself
@@ -336,21 +336,6 @@ def _score(chain: _Chain) -> tuple[int, int]:
     return chain.ink, -len(chain.hits)
 
 
-class _Found(NamedTuple):
-    fonts: tuple[int, ...]  # several if they draw this text alike
-    ink: int
-    options: tuple[str, ...]  # per character: what it may be
-    starts: tuple[int, ...]  # per character: its x
-    region: Region
-    clear: tuple[bool, bool]  # are there blank columns to the left, to the right
-    colour: bytes = b""
-
-    @property
-    def letters(self) -> int:
-        """How many letters and digits were read."""
-        return sum(1 for chars in self.options if chars[0].isalnum())
-
-
 def _colour_columns(image: RgbImage) -> Iterator[tuple[bytes, list[int]]]:
     """Yield the commonest colours and the screen's columns as integers (bit 0 is the top row).
 
@@ -391,10 +376,10 @@ def _lines(
     last: Mapping[tuple[int, ...], str],
     y: int,
     chains: list[_Chain],
-) -> list[_Found]:
+) -> list[Found]:
     """Turn the texts of one font on one row into lines: a covered letter does not split one."""
     height = face[1].height
-    result: list[_Found] = []
+    result: list[Found] = []
     line: list[_Hit] = []
     cells: list[tuple[int, str]] = []  # x of a character and what it may be
     for chain in chains:
@@ -420,7 +405,7 @@ def _found(
     line: list[_Hit],
     cells: list[tuple[int, str]],
     y: int,
-) -> _Found:
+) -> Found:
     index, font = face
     left, right = line[0].x, line[-1].x + line[-1].glyph.width
     mask = (1 << font.height) - 1
@@ -428,7 +413,7 @@ def _found(
     clear = not any(c >> y & mask for c in before), not any(c >> y & mask for c in after)
     region = Region(left, y, right - left, font.height)
     starts, options = zip(*cells, strict=True)
-    return _Found((index,), sum(hit.glyph.ink for hit in line), options, starts, region, clear)
+    return Found((index,), sum(hit.glyph.ink for hit in line), options, starts, region, clear)
 
 
 def _is_hole(columns: list[int], start: int, end: int, y: int, height: int) -> bool:
@@ -442,56 +427,3 @@ def _is_hole(columns: list[int], start: int, end: int, y: int, height: int) -> b
         if blank > HOLE_GAP:
             return False
     return True
-
-
-def _without_shadows(found: list[_Found]) -> list[_Found]:
-    """Drop a text lying over a better one: read by a similar font, or a disabled one's edge.
-
-    Of two fonts that explain the same pixels neither is better: one may have only the Latin
-    letters. What each of them says is kept.
-    """
-    kept: list[_Found] = []
-    for item in sorted(found, key=lambda one: one.ink, reverse=True):
-        over = [i for i, other in enumerate(kept) if _overlap(item.region, other.region)]
-        if not over:
-            kept.append(item)
-        elif _is_same(kept[over[0]], item):
-            kept[over[0]] = _joined(kept[over[0]], item)
-    return kept
-
-
-def _is_same(one: _Found, other: _Found) -> bool:
-    place = one.region.y, one.starts, one.ink
-    return place == (other.region.y, other.starts, other.ink)
-
-
-def _joined(one: _Found, other: _Found) -> _Found:
-    pairs = zip(one.options, other.options, strict=True)
-    options = tuple("".join(dict.fromkeys(mine + others)) for mine, others in pairs)
-    return one._replace(fonts=one.fonts + other.fonts, options=options)
-
-
-def _without_scraps(found: list[_Found]) -> list[_Found]:
-    """Drop bits of icons that look like a letter or two.
-
-    In a font that also writes a real word on this screen, two letters are enough, and one with
-    nothing of its colour next to it. In another font a short text ("OK") must be whole and
-    have nothing next to it.
-    """
-    fonts = {font for item in found if item.letters >= WORD_LETTERS for font in item.fonts}
-
-    def is_text(item: _Found) -> bool:
-        if fonts.intersection(item.fonts):
-            return item.letters > 1 or (item.letters == 1 and all(item.clear))
-        return item.letters > 1 and all(item.clear) and UNKNOWN not in item.options
-
-    return [item for item in found if is_text(item)]
-
-
-def _overlap(a: Region, b: Region) -> bool:
-    """Tell whether half of the smaller region or more lies in the other one."""
-    width = min(a.x + a.width, b.x + b.width) - max(a.x, b.x)
-    height = min(a.y + a.height, b.y + b.height) - max(a.y, b.y)
-    if width <= 0 or height <= 0:
-        return False
-    return 2 * width * height >= min(a.width * a.height, b.width * b.height)

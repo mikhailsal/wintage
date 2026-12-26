@@ -70,6 +70,18 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
+### A double click in a DOS program is missed now and then
+
+**What:** Find out why, and make it sure. `test_the_mouse_clicks_in_a_dos_program` fails of it and prints the screen.
+
+**Why:** An agent sees only that nothing has opened, and a test fails for no reason of its own.
+
+**Context:** 2026-12-26: the test failed 3 times of 34, each time beside the tests of recipes and never alone. EDIT takes the first click on ".." (the name becomes "..\*.*"), the second does not open the folder. In the one failure that was timed the four events went out evenly (0.29 s in all, QEMU answered each within 5 ms) and the computer was about 40-50% idle: no sign of a pause of the computer. Not seen again in 14 runs that also recorded the guest's screen and clock, in 48 runs of the same steps by a script, nor in 563 double clicks in a dialog that stayed open or was opened anew, with buttons held 0.03-0.1 s and 0.03-0.2 s between them. Next: record the guest without slowing it down, and look at what the mouse driver of the DOS window gives the program.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
+
 ### The number of lines in a DOS window with 43 or 50 of them
 
 **What:** Tell the right number of lines of a text mode under Windows 98.
@@ -92,6 +104,18 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 **Effort:** S
 **Priority:** P4
+**Depends on:** None
+
+### Click on a picture
+
+**What:** `click --image button.png` (also in recipes, `act` and tests): the place where a template is on the screen.
+
+**Why:** Buttons without text (toolbars, games) can only be clicked by their pixel, which moves with the window.
+
+**Context:** `wait --image` finds templates already (`image.py`); `Click` in `src/wintage/clicking.py` needs a third way to say what is meant, and the journal and the draft must keep the file. Until then: look at the screen, `click --at`.
+
+**Effort:** M
+**Priority:** P3
 **Depends on:** None
 
 ### Put the pointer in its place by writing to memory
@@ -127,6 +151,30 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Context:** At a fixed size without smoothing the letters are fixed pictures too, but the rasterizer with its hinting makes them. A way: draw each needed face and size once in the guest and cut the glyphs from the screen (kept in `var/`, like the fonts). `Reader` takes any `Font`, so only the glyphs are missing.
 
 **Effort:** M
+**Priority:** P4
+**Depends on:** None
+
+### Text of the CRT terminal window is not read
+
+**What:** Find out with which font the terminal program CRT draws its window, and read it.
+
+**Why:** An agent that worked in it had to look at pictures only.
+
+**Context:** Seen when programs from an old collection were tried on Windows 98. Its menus and dialogs are read. The font was not found out: it may be a bitmap font of its own that the setup puts into `C:\WINDOWS\FONTS`, where a base machine's `wintage fonts` does not see it, for the program is installed only in a run.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
+### Letters found in TrueType text
+
+**What:** Leave out the last lines that are no text on a page drawn with TrueType fonts.
+
+**Why:** They stand among the real lines and cost an agent time.
+
+**Context:** `without_scraps` in `src/wintage/found.py` drops lines with few letters in a row between the holes. On a screenshot of one home page 59 lines are left of 159, 8 of them with holes; a stricter rule began to drop real lines with a letter under the mouse pointer.
+
+**Effort:** S
 **Priority:** P4
 **Depends on:** None
 
@@ -223,6 +271,32 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Context:** The proxy would answer `CONNECT` with a certificate signed by our own root, which is installed in the guest (a recipe); this computer's OpenSSL may refuse protocols and ciphers that old. Not tried. The root's private key must never go into git. Only if a project needs it.
 
 **Effort:** L
+**Priority:** P4
+**Depends on:** None
+
+## Files
+
+### Files out of the guest
+
+**What:** `wintage take win98se@try1 'C:\work\a.txt'`: a file from the disk of a run.
+
+**Why:** What a program in the guest has made (a build, a log, a saved picture) can only be looked at on the screen.
+
+**Context:** `put` goes the other way. The disk of a stopped run can be read with mtools through `fat.py`, as `fonts` does; a running guest keeps written data in memory for some seconds. Another way: a small server on the host that the guest's browser or `ftp` sends to.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
+
+### Gaps of `put`
+
+**What:** Refuse names with `;` and folders deeper than a CD allows; delete the CD images of a base machine at `down`.
+
+**Why:** Windows may show such a name cut off, and the images of a base machine stay in `var/` until somebody deletes them.
+
+**Context:** Left out of PR #39 on purpose: nobody has met it, and runs delete their images themselves.
+
+**Effort:** S
 **Priority:** P4
 **Depends on:** None
 

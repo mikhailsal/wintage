@@ -54,6 +54,7 @@ new one by hand? `draft` writes it down as a recipe.
 - `click` takes a text on the screen (a regular expression), `click_at` a place; "Пуск" is the \
 Start button of a Russian Windows. The keyboard is quicker where it does the same (ctrl-esc opens \
 Start, alt-f4 closes, tab, arrows, alt-letter for menus). With `drop` or `drop_at` it drags.
+- `put` gives the guest files of the computer that QEMU runs on: they stand on a CD in D:.
 - Text of a graphics screen comes from all windows, top to bottom, each line after its x,y,w,h; \
 with `active`, only from the active one. Above it stand the active window and the control with the \
 focus, by their real titles, as Windows 95 and 98 keep them, and the highlighted line of a menu or \

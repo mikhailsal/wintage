@@ -1,0 +1,12 @@
+# Play it after `ie-open`, or after a click once the title of the new page shows: until the browser has
+# left the old page its status bar still says "Готово" of that one, and this would end at once.
+# It looks for the words of the status bar as a line of their own. So a page or another window with the line
+# "Готово" ends it too early, and a pointer that rests on a link keeps it waiting: the bar tells its address then.
+# To wait for a still screen (`--stable`) does not do: the browser's sign turns while anything loads,
+# and films on a page never stop. A page that waits for a server that is silent takes minutes: with the
+# proxy, `--only` leaves out the sites that are not under test.
+about = "Wait until the Internet Explorer in front has loaded all of the page, pictures too"
+
+[[step]]
+until_text = '^(Готово|Выполнено, но с ошибками на странице\.?|Ошибка на странице\.?)$'
+timeout = 100

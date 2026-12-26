@@ -112,14 +112,14 @@ def test_home_page(wintage_run, wintage_proxy):
     vm = wintage_run("win98se", ready="browser")
     vm.play("ie-proxy", port=str(wintage_proxy.port))
     vm.play("ie-open", url="http://site.ru/", title="Home")
-    assert wintage_proxy.wait_for_request("/last-picture.gif").status == 200
+    vm.play("ie-loaded")  # with all pictures
     assert not wintage_proxy.errors
     vm.wait_for_text("Log in")
     vm.click("Log in")
 ```
 
 `ie-open` ends when the title shows; the pictures, the scripts and their errors come after that. So
-wait for something that comes last before you say that there was no error, and use
+play `ie-loaded`, or wait for something that comes last (`wait_for_request("/last-picture.gif")`), before you say that there was no error, and use
 `wait_for_error()` for one that should come. `log`, `errors` and `requests(part)` tell what is there now. Outside pytest: `with WebProxy({"site.ru": "127.0.0.1:8000"}) as proxy:`.
 
 ## What it does not do
