@@ -70,16 +70,16 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
-### A double click in a DOS program was missed once
+### A double click in a DOS program is missed now and then
 
-**What:** Find out why, if it comes again: `test_the_mouse_clicks_in_a_dos_program` now shows the screen then.
+**What:** Find out why, and make it sure. `test_the_mouse_clicks_in_a_dos_program` fails of it and prints the screen.
 
 **Why:** An agent sees only that nothing has opened, and a test fails for no reason of its own.
 
-**Context:** 2026-12-26, one run on a computer with three machines at work: the double click on ".." in EDIT did nothing in 60 s. After it 87 of 87 went well, 48 of them with the very steps of the test on fresh machines, with the same load. The button goes down twice within 185 ms. A pause of the whole computer between the two would make two single clicks of it: a guess, not seen.
+**Context:** 2026-12-26: the test failed 3 times of 34, each time beside the tests of recipes and never alone. EDIT takes the first click on ".." (the name becomes "..\*.*"), the second does not open the folder. In the one failure that was timed the four events went out evenly (0.29 s in all, QEMU answered each within 5 ms) and the computer was about 40-50% idle: no sign of a pause of the computer. Not seen again in 14 runs that also recorded the guest's screen and clock, in 48 runs of the same steps by a script, nor in 563 double clicks in a dialog that stayed open or was opened anew, with buttons held 0.03-0.1 s and 0.03-0.2 s between them. Next: record the guest without slowing it down, and look at what the mouse driver of the DOS window gives the program.
 
-**Effort:** S
-**Priority:** P4
+**Effort:** M
+**Priority:** P3
 **Depends on:** None
 
 ### The number of lines in a DOS window with 43 or 50 of them
