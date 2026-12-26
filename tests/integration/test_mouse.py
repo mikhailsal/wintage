@@ -10,6 +10,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
+from startmenu import open_start
 from windows import start_windows
 
 from wintage.acting import Step
@@ -53,6 +54,16 @@ def test_the_mouse_hits_what_it_is_aimed_at(vm: Vm) -> None:
     vm.wait_for_text("Завершение работы")
     vm.click("Программы")
     vm.wait_for_text("Стандартные")
+
+
+def test_a_text_is_clicked_with_the_pointer_left_on_it(vm: Vm) -> None:
+    for _ in range(2):  # the second time the pointer lies where the first click has left it
+        open_start(vm)
+        vm.wait(WaitSpec(stable=1))
+        vm.click("Выполнить")
+        vm.wait(WaitSpec(window="^Запуск программы$", stable=1))
+        vm.press("esc")
+        vm.wait(WaitSpec(stable=1))
 
 
 def test_the_pointer_alone_opens_a_menu_and_a_key_held_repeats(vm: Vm) -> None:

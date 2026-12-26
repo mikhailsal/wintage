@@ -1,0 +1,172 @@
+"""A text with the mouse pointer over it: it is found all the same, or the message says why not."""
+
+from __future__ import annotations
+
+import contextlib
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+import pytest
+
+from wintage.acting import Step, perform
+from wintage.clicking import Click, Drop
+from wintage.covering import told_cover, uncover
+from wintage.image import Region
+from wintage.png import RgbImage
+from wintage.pointer import NotClickedError
+from wintage.qemu import MachinePaths
+from wintage.qmp import QmpError
+from wintage.screentext import ScreenText, TextLine
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from wintage.pagelink import PageView
+    from wintage.vm import Vm
+    from wintage.waiting import Screen
+
+FRAME = RgbImage(300, 100, bytes(90_000))
+
+
+def line(text: str, x: int, y: int) -> TextLine:
+    starts = tuple(x + 6 * i for i in range(len(text)))
+    return TextLine(text, Region(x, y, 6 * len(text), 13), starts)
+
+
+class Menu:
+    """A screen on which the pointer hides letters."""
+
+    def __init__(self, at: tuple[int, int] | None, *lines: TextLine) -> None:
+        self.at = at
+        self.lines = lines
+        self.paths = MachinePaths(Path("none"))
+        self.did: list[str] = []
+        self.stuck = False
+
+    def status(self) -> str:
+        return "running"
+
+    def frame(self) -> RgbImage:
+        return FRAME
+
+    def pointer_place(self) -> tuple[int, int] | None:
+        return self.at
+
+    def move_to(self, place: tuple[int, int], _sleep: object) -> None:
+        if self.stuck:
+            raise NotClickedError("the pointer does not come there")
+        self.at = place
+        self.did.append(f"to {place[0]},{place[1]}")
+
+    def read_screen(self, _frame: RgbImage, _page: PageView | None = None) -> ScreenText:
+        return ScreenText(tuple(self._seen()))
+
+    def _seen(self) -> Iterator[TextLine]:
+        for each in self.lines:
+            area, text = each.region, each.text
+            if self.at and area.y <= self.at[1] < area.y + area.height:
+                hidden = {i for i, x in enumerate(each.starts) if 0 <= x - self.at[0] + 5 < 12}
+                text = "".join("�" if i in hidden else char for i, char in enumerate(text))
+            if set(text) != {"�"}:
+                yield TextLine(text, area, each.starts)
+
+    def press_button(self, button: str, *, double: bool, sleep: object) -> None:
+        del double, sleep
+        self.did.append(button)
+
+    def drag_to(self, place: tuple[int, int], *_how: object) -> None:
+        self.did.append(f"dropped at {place[0]},{place[1]}")
+
+    def text_screen(self) -> None:
+        return None
+
+    @contextlib.contextmanager
+    def holding(self, *_how: object) -> Iterator[None]:
+        yield
+
+    def wait(self, *_how: object) -> None:
+        raise QmpError("not asked for here")
+
+
+def click(menu: Menu, what: Click) -> str:
+    try:
+        return perform(cast("Vm", menu), Step(click=what), lambda _seconds: None).message
+    except QmpError:  # clicked: the wait after it is no matter of these tests
+        return "clicked"
+
+
+RUN = line("Run...", 20, 40)
+
+
+@pytest.mark.parametrize(
+    ("at", "lines", "way"),
+    [
+        ((29, 52), (RUN,), 72),  # as a click on the same item has left it
+        ((25, 45), (line("OK", 20, 40),), 65),  # nothing of it can be read
+        ((280, 45), (line("Go on", 262, 40),), 230),  # no room on the right
+    ],
+)
+def test_a_text_under_the_pointer_is_clicked(
+    at: tuple[int, int], lines: tuple[TextLine, ...], way: int
+) -> None:
+    menu = Menu(at, *lines)
+    wanted = lines[0].text.rstrip(".")
+    assert click(menu, Click(wanted)) == "clicked"
+    assert menu.did[0] == f"to {way},{at[1]}"  # beside it, in the same item of the menu
+    assert menu.did[-1] == "left"
+    assert len(menu.did) == 3
+
+
+def test_a_drag_finds_a_covered_place_to_drop_on() -> None:
+    menu = Menu((29, 52), RUN, line("File", 20, 10))
+    assert click(menu, Click("File", drop=Drop("Run"))) == "clicked"
+    assert menu.did[-1] == "dropped at 29,52"
+
+
+def test_a_text_that_is_not_there_is_refused_after_one_more_look() -> None:
+    menu = Menu((29, 52), RUN)
+    assert click(menu, Click("Help")).startswith("NOT CLICKED: 'Help' is not on the screen")
+    assert menu.did == ["to 72,52"]
+
+
+@pytest.mark.parametrize("at", [None, (-1, 5), (300, 5), (5, 100)])
+def test_a_pointer_nobody_knows_is_left_alone(at: tuple[int, int] | None) -> None:
+    menu = Menu(at, RUN)
+    assert click(menu, Click("Help")).startswith("NOT CLICKED: 'Help'")
+    assert menu.did == []
+
+
+def test_a_pointer_that_cannot_be_moved_does_not_hide_the_reason() -> None:
+    menu = Menu((29, 52), RUN)
+    menu.stuck = True
+    assert click(menu, Click("Run")).startswith("NOT CLICKED: 'Run' is not on the screen")
+
+
+def test_on_a_tiny_screen_there_is_no_place_beside_a_text() -> None:
+    menu = Menu((29, 52), line("x" * 60, 0, 40))
+    frame, screen = menu.frame(), menu.read_screen(FRAME)
+    assert uncover(cast("Vm", menu), frame, screen, lambda _seconds: None) is None
+
+
+@pytest.mark.parametrize(
+    ("at", "told"),
+    [
+        ((29, 52), "; the mouse pointer lies over 'R��...': move it away"),
+        ((200, 10), ""),
+        (None, ""),
+    ],
+)
+def test_a_wait_tells_of_a_pointer_over_a_text(at: tuple[int, int] | None, told: str) -> None:
+    menu = Menu((29, 52), RUN)
+    screen = menu.read_screen(FRAME)
+    menu.at = at
+    assert told_cover(cast("Screen", menu), screen) == told
+
+
+def test_a_machine_that_has_gone_does_not_hide_the_timeout() -> None:
+    class Gone(Menu):
+        def pointer_place(self) -> tuple[int, int] | None:
+            raise QmpError("gone")
+
+    gone = Gone((29, 52), RUN)
+    assert told_cover(cast("Screen", gone), gone.read_screen(FRAME)) == ""

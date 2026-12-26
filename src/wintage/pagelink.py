@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from wintage.png import RgbImage
     from wintage.qemu import MachinePaths
     from wintage.vm import Vm
+    from wintage.waiting import AnyScreen
 
 PROXY = "proxy.json"  # in the machine's folder: the port of the proxy its browser goes through
 ANSWER_S = 5.0
@@ -134,6 +135,11 @@ class PageView:
             for part in _seen(_line(piece, moved=page.moved), shows)
         ]
         return merged(screen, lines, shows)
+
+
+def has_page(screen: AnyScreen | None) -> bool:
+    """Tell whether a web page has told a part of the text, a moment after the picture."""
+    return isinstance(screen, ScreenText) and any(line.on_page for line in screen.lines)
 
 
 def look_at_page(vm: Vm, frame: RgbImage) -> PageView:

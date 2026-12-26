@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from wintage.cells import on_pixels, text_mode
+from wintage.covering import DRAWN_S, uncover
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, crop, diff_box
 from wintage.keys import parse_combo
@@ -31,7 +32,6 @@ if TYPE_CHECKING:
 NO_BUTTON = "none"  # only point at it
 BUTTONS = ("left", "right", NO_BUTTON)
 HELD = ("ctrl", "shift")
-DRAWN_S = 0.15  # the pointer is drawn at its new place, and what it points at has lit up
 CARET_LOOKS, CARET_S = 12, 0.1  # a caret blinks each 0.5 s
 NEXT, AFTER = 16, 32  # pixels: a word so near after a text is of the same line
 PAGE_LAG_S = 1.0  # by then a web page has told that it was scrolled: it looks each 0.5 s
@@ -184,7 +184,9 @@ def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> Aim
         raise NotClickedError("the screen is in a text mode: nothing can be dragged there")
     for _ in range(AIMS):
         # Looked for first, for the last thing before the button is a look at the start.
-        end = None if drop.by else _target(vm, Click(drop.text, drop.at), frame)
+        end = None
+        if not drop.by:
+            frame, end = _first(vm, Click(drop.text, drop.at), frame, sleep)
         if end is not None and end.on_page:  # as for a click: told twice, for it may have moved
             sleep(PAGE_LAG_S)
             frame = vm.frame()
@@ -263,7 +265,7 @@ def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage,
     page may have been scrolled just before the first look. By the second it has said at least that
     it moves, and then its places are waited for.
     """
-    target = _target(vm, click, frame)
+    frame, target = _first(vm, click, frame, sleep)
     pointer: Place | None = None
     told: _Target | None = None  # by a web page, on the look before
     for _ in range(AIMS):
@@ -283,6 +285,20 @@ def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage,
             told = None  # the page may not know yet what is seen already
         frame, target = _uncovered(vm, click, (frame, target), now, sleep)
     raise NotClickedError(f"{click.text!r} does not stay in one place")
+
+
+def _first(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage, _Target]:
+    """Look for the target; if it is not there, once more with the pointer out of the way.
+
+    After a click it stays where it was, and the same item of a menu has a hidden letter then.
+    """
+    try:
+        return frame, _target(vm, click, frame)
+    except _GoneError as error:
+        now = uncover(vm, frame, error.screen, sleep)
+        if now is None:
+            raise
+    return now, _target(vm, click, now)
 
 
 def _uncovered(
@@ -314,7 +330,8 @@ def _meant_now(vm: Vm, click: Click, now: RgbImage, target: _Target) -> _Target:
     """Look for the target again; another place of the text, passed over before, is not it."""
     found = _target(vm, click, now)
     if found.line in target.others and target.line not in found.others:
-        raise _GoneError(f"{click.text!r} is no longer where it was, only in another place")
+        words = f"{click.text!r} is no longer where it was, only in another place"
+        raise _GoneError(words, ScreenText(()))
     return found
 
 
@@ -376,6 +393,10 @@ def _in_front(vm: Vm, frame: RgbImage, target: _Target) -> bool:
 class _GoneError(NotClickedError):
     """The text is nowhere on the screen."""
 
+    def __init__(self, reason: str, screen: ScreenText) -> None:
+        super().__init__(reason)
+        self.screen = screen  # what was read instead
+
 
 @dataclass(frozen=True)
 class _Target:
@@ -405,7 +426,7 @@ def _target(vm: Vm, click: Click, frame: RgbImage) -> _Target:
         if not matches:
             spread = any("\n" in text for text in screen.matching(pattern))
             across = " in one line, only across lines" if spread else ""
-            raise _GoneError(f"{pattern!r} is not on the screen{across}")
+            raise _GoneError(f"{pattern!r} is not on the screen{across}", screen)
     except (FontsMissingError, SlowPatternError) as error:
         raise NotClickedError(str(error)) from error
     match, chosen = _meant(vm, frame, matches, pattern)
