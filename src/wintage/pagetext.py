@@ -3,7 +3,9 @@
 Pages are drawn with TrueType fonts, which nothing here can read off the screen. But Internet
 Explorer 5 and later knows where it has drawn each word. So the proxy adds a script to every page
 that tells the visible words, form fields and pictures, each time what is to be seen changes. It
-asks for pictures whose addresses hold the words, in several parts if there are many.
+sends them to an address of the page's own site, which the proxy keeps to itself, with XMLHTTP: a
+picture that a script asks for has to wait until the browser has all those of the page. It begins
+with the page, for a deferred script would wait until the browser has read all of it.
 
 The script works in small portions, so that a slow machine stays usable meanwhile. Browsers that
 do not know a word's place (Netscape, Internet Explorer 4) say nothing.
@@ -29,23 +31,26 @@ SCRIPT_PATH = "/page.js"
 TOLD_PATH = "/page"
 ASK = "/page?"  # with no host: what `wintage page` asks
 WHOLE = ASK + "whole=1"  # all that is known, for a program
-MOST_PARTS = 400  # about half a megabyte
 _FIELDS = (6, 7)  # of a line that tells one piece: its kind, its place, its text and its words
 _HEAD_FIELDS = 6
 _MARK = re.compile(r"\d{1,15}\.\d{1,6}")
+_COUNT = re.compile(r"[0-9]{1,9}")
 ANSWERS = "X-Wintage"  # the header by which `wintage page` knows that it asked a proxy of ours
 NOT_FOUND = 408  # the status of an answer to `wintage page`: it was waited for in vain
 # No `try`: IE 4 takes it for a mistake. A range's `boundingTop` is wrong in IE 5 on a scrolled
 # page (the scrolling is taken off twice), its `getBoundingClientRect()` is right, but for a range
 # over several cells of a table it is that of the whole table: so only single words are asked.
 SCRIPT = """
-var wintage={start:wintageStart+"."+Math.floor(Math.random()*1e6),
-count:0,walk:0,walking:false,seen:null,told:"",sent:0,lie:null,moved:false,pictures:new Array()};
+var wintage={start:new Date().getTime()+"."+Math.floor(Math.random()*1e6),
+count:0,walk:0,walking:false,seen:null,told:"",sent:0,lie:null,moved:false,
+requests:new Array(),asked:0,many:0,busy:0};
+function wintageRun(walk){
+window.wintageOwn=1;if(walk)wintageWalk(walk);else wintageLook();window.wintageOwn=0;}
 function wintageLook(){
 var w=wintage,b=document.body,d=document,t=new Date().getTime(),all,i;
 if(w.walking&&t-w.busy<5000)return;
 if(w.walking){w.walking=false;w.seen=null;}
-if(!b||d.readyState=="loading")return;
+if(!b||(d.readyState!="complete"&&t<w.busy+3000))return;
 var now=[d.title,wintagePlace(),b.scrollHeight,wintageFields(false),b.innerText].join("|"),
 lie=wintageLie();
 if(now==w.seen&&t<w.again)return;
@@ -60,7 +65,7 @@ for(i=0;i<all.length;i++)w.lists[i]=all[i].getBoundingClientRect();
 w.range=b.createTextRange?b.createTextRange():null;
 if(w.range)w.range.collapse(true);
 w.walk++;w.walking=true;w.began=w.busy=t;
-setTimeout("wintageWalk("+w.walk+")",10);}
+setTimeout("wintageRun("+w.walk+")",10);}
 function wintagePlace(){
 var b=document.body;
 return [screenLeft,screenTop,b.clientWidth,b.clientHeight,b.scrollLeft,b.scrollTop].join("|");}
@@ -68,8 +73,7 @@ function wintageLie(){return wintagePlace()+"|"+document.body.scrollHeight;}
 function wintageMoved(){
 var w=wintage;
 if(w.moved)return;
-w.moved=true;w.note=new Image();
-w.note.src="http://{host}/page?s="+w.start+"&n="+(w.count+1)+"&moved=1";}
+w.moved=true;wintageTell("&n="+(w.count+1)+"&moved=1");}
 function wintageClean(s){return String(s).substring(0,1000).replace(/[\\r\\n\\t]/g," ");}
 function wintageRow(kind,left,top,right,bottom,text){
 var w=wintage;
@@ -115,13 +119,20 @@ if(wintageHidden(word.getBoundingClientRect())==side){r=w.range=far;w.steps=0;co
 w.steps--;
 if(!r.move("word",1))r=null;}
 w.busy=new Date().getTime();
-if(r){setTimeout("wintageWalk("+walk+")",20);return;}
+if(r){
+if(w.rows.length>(w.moved?1:w.many)&&w.busy>Math.max(w.began,w.sent)+3000){
+wintageTold();if(wintageLie()!=w.lie)wintageMoved();}
+setTimeout("wintageRun("+walk+")",20);return;}
 wintageEnd();
 word=w.rows.join("\\n")+wintageFields(true);
 w.walking=false;w.again=w.busy+Math.max(5000,5*(w.busy-w.began));
 if(word!=w.told||w.moved||w.busy>w.sent+30000){
-w.told=word;w.moved=false;w.sent=w.busy;wintageSend(word);}
+wintageTold();}
 if(wintageLie()!=w.lie){w.seen=null;wintageMoved();}}
+function wintageTold(){
+var w=wintage;
+w.told=w.rows.join("\\n")+wintageFields(true);w.many=w.rows.length;w.moved=false;w.sent=w.busy;
+wintageSend(w.told);}
 function wintageFields(whole){
 var out="",tags=["INPUT","BUTTON","TEXTAREA","SELECT","IMG"],i,j,all,e,p,kind,text,row;
 for(i=0;i<tags.length;i++){
@@ -130,7 +141,7 @@ for(j=0;j<all.length;j++){
 e=all[j];
 if(i==4){
 if(!whole)break;
-if(!e.alt&&e.parentElement.tagName!="A")continue;
+if(!e.alt&&!(e.parentElement&&e.parentElement.tagName=="A"))continue;
 kind="picture";text=e.alt||e.src.substring(e.src.lastIndexOf("/")+1);}
 else{
 kind=String(e.type).toLowerCase();text=e.value;
@@ -146,14 +157,12 @@ p=e.getBoundingClientRect();
 row=wintageRow(kind,p.left+screenLeft,p.top,p.right+screenLeft,p.bottom,text);
 if(row)out+="\\n"+row;}}
 return out;}
-function wintageSend(text){
-var w=wintage,size=1500,all=escape(text),of=Math.ceil(all.length/size),i,p;
-w.count++;
-for(i=0;i<of;i++){
-p=new Image();w.pictures[i]=p;
-p.src="http://{host}/page?s="+w.start+"&n="+w.count+"&i="+i+"&of="+of
-+"&d="+all.substring(i*size,(i+1)*size);}}
-if(window.screenLeft!=null)setInterval("wintageLook()",500);
+function wintageSend(text){wintage.count++;wintageTell("&n="+wintage.count+"&d="+escape(text));}
+function wintageTell(words){
+var w=wintage,r=new ActiveXObject("Microsoft.XMLHTTP");
+w.requests[w.asked++%8]=r;
+r.open("POST","http://"+location.host+"/{host}/page",true);r.send("s="+w.start+words);}
+if(window.screenLeft!=null)setInterval("wintageRun(0)",500);
 """
 
 
@@ -192,11 +201,7 @@ class Page:
 
 def script_tag(host: str) -> str:
     """Return what makes a page tell its text; other browsers do not run JScript."""
-    return (
-        '<script language="JScript">var wintageStart=new Date().getTime();</script>'  # a deferred
-        # script runs only after the frames of its page have begun
-        f'<script language="JScript" defer src="http://{host}{SCRIPT_PATH}"></script>'
-    )
+    return f'<script language="JScript" src="http://{host}{SCRIPT_PATH}"></script>'
 
 
 def script(host: str) -> bytes:
@@ -212,35 +217,21 @@ class PageText:
         self._pages: list[Page] = []
         self._known: dict[str, int] = {}  # the marks of all pages, and the last count of each
         self._moved: dict[str, int] = {}  # the count that tells the places after a move
-        self._parts: dict[tuple[str, int], dict[int, str]] = {}
         self._news = threading.Condition()  # guards all of it
         self._changes = 0
 
-    def take(self, url: str) -> None:
-        """Read one part of what a page tells."""
-        words = dict(pair.partition("=")[::2] for pair in urlsplit(url).query.split("&"))
-        try:
-            mark, count = words["s"], int(words["n"])
-            if "moved" in words and _MARK.fullmatch(mark):
-                with self._news:
-                    self._moved[mark] = max(count, self._moved.get(mark, 0))
-                return
-            number, total = int(words["i"]), int(words["of"])
-        except (KeyError, ValueError):
+    def take(self, told: str) -> None:
+        """Read what a page tells: all that it shows, or that it moves."""
+        words = dict(pair.partition("=")[::2] for pair in told.split("&"))
+        mark, number = words.get("s", ""), words.get("n", "")
+        if not _MARK.fullmatch(mark) or not _COUNT.fullmatch(number):
             return
-        if not _MARK.fullmatch(mark) or not 0 <= number < total <= MOST_PARTS:
-            return
+        count = int(number)
         with self._news:
-            for old in [key for key in self._parts if key[0] == mark and key[1] < count]:
-                del self._parts[old]  # the page has changed before it was all told
-            parts = self._parts.setdefault((mark, count), {})
-            parts[number] = words.get("d", "")
-            if len(parts) < total:
+            if "moved" in words:
+                self._moved[mark] = max(count, self._moved.get(mark, 0))
                 return
-            del self._parts[mark, count]
-            if set(parts) != set(range(total)):
-                return
-            page = _read("".join(parts[each] for each in range(total)), mark)
+            page = _read(words.get("d", ""), mark)
             if page is not None and count > self._known.get(mark, 0) and self._show(page):
                 self._known[mark] = count
                 self._changes += 1

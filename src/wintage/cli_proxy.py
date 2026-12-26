@@ -50,9 +50,11 @@ def cmd_proxy(_workspace: Workspace, args: argparse.Namespace) -> int:
     """Serve until Ctrl+C."""
     try:
         hosts = dict(read_hosts(args.host))
+        only, told = tuple(args.only), not args.unchanged
+        made = WebProxy(hosts, args.port, only, report_errors=told, tell=_tell)
     except ValueError as error:
         raise UsageError(str(error)) from error
-    with WebProxy(hosts, args.port, report_errors=not args.unchanged, tell=_tell) as proxy:
+    with made as proxy:
         print(f"proxy for the guest's browser: {proxy.address}", flush=True)
         try:
             signal.pause()
@@ -103,6 +105,13 @@ def add_proxy_command(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
         default=[],
         metavar="SITE=ADDRESS:PORT",
         help="ask this server for that site, as site.ru=127.0.0.1:8000 (more than once)",
+    )
+    proxy.add_argument(
+        "--only",
+        action="append",
+        default=[],
+        metavar="SITE",
+        help="this site, what is under it and those of --host; nothing of others (more than once)",
     )
     proxy.add_argument(
         "--unchanged", action="store_true", help="put no script into pages to report script errors"

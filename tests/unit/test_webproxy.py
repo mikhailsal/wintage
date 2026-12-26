@@ -6,7 +6,7 @@ import http.client
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -256,6 +256,46 @@ def test_a_test_can_wait_for_a_request_and_for_an_error(proxy: WebProxy) -> None
     assert proxy.wait_for_request("/late").status == 200
     ask(proxy, "http://wintage.invalid/error?l=3&m=oops&u=x&p=x")
     assert proxy.wait_for_error().message == "oops"
+
+
+def test_a_page_tells_its_text_at_an_address_of_its_own_site(proxy: WebProxy) -> None:
+    told = "s=1000.5&n=1&d=page%091%090%090%09T%09http%3A//site.ru/%0Atext%091%091%0950%0920%09Hi"
+    assert ask(proxy, "http://site.ru/wintage.invalid/page", "POST", told)[0] == 204
+    assert [piece.text for piece in proxy.page.pieces()] == ["Hi"]
+    assert ask(proxy, "http://site.ru/wintage.invalid/page", "POST", "\u00ff")[0] == 204
+    assert proxy.log == [], "the site is not asked"
+
+
+def test_with_only_other_sites_are_left_out(proxy: WebProxy, site: str) -> None:
+    proxy.hosts["test.other"] = site
+    proxy.only = ("Example.ru",)
+    for host in ("ads.test", "notexample.ru", "example.ru.ads.test"):
+        assert ask(proxy, f"http://{host}/x.js")[::2] == (403, "")
+    assert {each.note for each in proxy.log} == {"left out"}
+    assert ask(proxy, "http://test.other/")[0] == 200, "one of `hosts`"
+    assert not proxy.leaves_out("http://example.ru/")
+    assert not proxy.leaves_out("http://www.EXAMPLE.ru:81/")
+    assert not proxy.leaves_out("http://www.example.ru./")
+
+
+@pytest.mark.parametrize("name", ["http://site.ru", "site.ru:8000", "site.ru/", "", ".", "a b"])
+def test_a_site_that_would_leave_everything_out_is_refused(name: str) -> None:
+    with pytest.raises(ValueError, match="site alone"):
+        WebProxy(only=("ok.ru", name))
+
+
+def test_a_name_in_the_place_of_the_sites_is_refused() -> None:
+    with pytest.raises(TypeError, match="tuple"):
+        WebProxy(only=cast("tuple[str, ...]", "site.ru"))
+
+
+def test_an_error_in_the_script_of_the_proxy_is_told_but_is_not_one_of_the_page(site: str) -> None:
+    told: list[object] = []
+    with WebProxy({"site.ru": site}, tell=told.append) as proxy:
+        page = "http%3A//site.ru/"
+        ask(proxy, f"http://wintage.invalid/error?l=3&o=1&m=oops&u={page}&p={page}")
+        assert proxy.errors == []
+    assert str(told[0]) == "SCRIPT ERROR of wintage itself on http://site.ru/, line 3: oops"
 
 
 def test_nothing_is_written_down_after_the_end(site: str) -> None:

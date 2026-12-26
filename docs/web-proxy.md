@@ -4,7 +4,7 @@
 the guest sees that as 10.0.2.2.
 
 ```sh
-uv run wintage proxy --host site.ru=127.0.0.1:8000       # runs until Ctrl+C
+uv run wintage proxy --host site.ru=127.0.0.1:8000       # runs until Ctrl+C; [--only site.ru]
 uv run wintage up win98se@try1 --ready browser
 uv run wintage play win98se@try1 ie-proxy port=8118      # tell Internet Explorer, once a run
 uv run wintage play win98se@try1 ie-open url=http://site.ru/ title=Home
@@ -27,6 +27,9 @@ SCRIPT ERROR http://site.ru/, line 5: 'nothere' - определение отс�
   into `http://`. From then on that site is asked over HTTPS for everything, and so is a site that was
   linked to with `https://`. It takes `Secure` off cookies, or the browser would drop them. A site from
   `--host` is always asked over plain HTTP; if it answers only "go to https://", the page is an error.
+- **Other sites.** With `--only site.ru` (more than once) the browser gets that site, what is under it
+  (`www.site.ru`) and those of `--host`, and an empty 403 for all others, `left out` in the log. An old browser chews
+  on today's counters, videos and advertisements for a minute, and a test should not hang on them.
 - **Script errors.** An old browser says only "Error on page". The proxy puts a small script first
   into every HTML page; it reports errors with the page, the file, the line and the browser's own
   words. The lines keep their numbers. The browser still shows the error in its own way.
@@ -60,7 +63,7 @@ uv run wintage click win98se@try1 "\[____\]"                       # the only em
   a password stars, a picture its `alt` or, if it is a link, the name of its file.
 - A line counts only where the window on top has the title of the page: a message, a menu or an open list
   hides what is under it, and a page of the browser's own ("cannot be displayed") hides the page before.
-- A page tells of a change up to 1-3 s after it. A wait for a text that the page before had too is done at once:
+- A page tells of a change up to 1-3 s after it, and later while it still loads (below). A wait for a text that the page before had too is done at once:
   take one that only the new page has. Two pages with the same title cannot be told apart in that time.
 - A page that is scrolled says so within half a second, and its new places when it knows them. A click on a text of
   a page asks twice, 1 s apart, and waits for them. What has moved with no change of the page's height, by a script
@@ -88,7 +91,11 @@ uv run wintage click win98se@try1 --at 151,186
   1-3 s to come, so do not take the first answer after a click for the new page: give `wintage page` a text that
   only the new one has. It waits `--timeout` seconds (30) and then exits with 3.
 - The proxy knows one browser window: the page that began to load last, with its frames. Two guests at one proxy take turns: start a proxy for each (`--port`).
-- A page looks at itself twice a second for new text, and every 5 s (less often on a long page) for text that has only moved. While it scrolls
+- A page begins to tell while it loads, and a long one tells every 3 s what it has found so far: a line may be missing at
+  first. But Internet Explorer runs no scripts while it waits for one from the net or is busy with a large page: then the
+  text comes when that is over. `--only` helps most.
+- The words go to `/wintage.invalid/page` on the page's own site; the proxy keeps them, and the site is not asked.
+- A page looks at itself twice a second for new text (while it loads, 3 s after the last look has ended), and every 5 s (less often on a long page) for text that has only moved. While it scrolls
   it tells nothing.
 - Out of sight, the script skips 20 words at a time: a few words put on the screen by `position` in the middle of a long
   text that is out of sight may be missing. Text cut off by the edge of a frame or hidden under another element is
