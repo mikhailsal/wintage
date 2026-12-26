@@ -35,8 +35,13 @@ class FakeQmp:
     """Answers query-block: the drive holds this CD."""
 
     cdrom: str | None = None
+    unanswered = False
+    stopped = False
 
     def execute(self, command: str) -> object:
+        if command == "stop":
+            self.stopped = True
+            return {}
         assert command == "query-block"
         inserted = {"inserted": {"file": self.cdrom}} if self.cdrom else {}
         return [{"device": "ide1-cd0", **inserted}]
@@ -51,12 +56,15 @@ class FakeVm:
     def __init__(self, machine: Machine, paths: MachinePaths) -> None:
         self.machine, self.paths, self.qmp = machine, paths, FakeQmp()
         self.error: BaseException | None = None
-        self.went_on = False
+        self.went_on = self.still = False
 
     def save_memory(self, out: Path) -> None:
         out.write_bytes(self.paths.folder.name.encode())
         if self.error:
             raise self.error
+
+    def status(self) -> str:
+        return "paused" if self.still else "running"
 
     def go_on(self) -> None:
         self.went_on = True
@@ -136,16 +144,21 @@ def test_the_base_machine_cannot_be_frozen(machine: Machine, base: MachinePaths)
     assert base.disk("disk.qcow2").read_bytes() == b"base"
 
 
+@pytest.mark.parametrize("still", [False, True])
 @pytest.mark.parametrize("error", [QmpError("disk full"), KeyboardInterrupt(), TimeoutError()])
 def test_a_failed_save_keeps_the_run_and_the_old_point(
-    machine: Machine, base: MachinePaths, error: BaseException
+    machine: Machine,
+    base: MachinePaths,
+    error: BaseException,
+    still: bool,  # noqa: FBT001
 ) -> None:
     save(run(machine, base, "one"), base, "p")
     vm = run(machine, base, "two")
-    vm.error = error
+    vm.error, vm.still = error, still
     with pytest.raises(type(error)):
         save(vm, base, "p", replace=True)
     assert vm.went_on
+    assert vm.qmp.stopped == still  # between two turns it stands still again
     assert vm.paths.disk("disk.qcow2").read_bytes() == b"two"
     assert contents(base, "p") == (b"one", b"one")
     assert [p.name for p in (base.folder / "ready").iterdir()] == ["p"]

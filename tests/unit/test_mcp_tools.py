@@ -225,7 +225,7 @@ def test_a_file_that_took_the_place_of_a_failed_picture_stays(
 
 def test_only_act_writes_files(toolbox: Toolbox) -> None:
     writers = [tool.name for tool in toolbox.tools() if "save_to" in tool.properties]
-    assert writers == ["act"]
+    assert writers == ["act", "turn"]
 
 
 def test_the_outcome_survives_a_machine_that_dies_before_its_text_is_read() -> None:

@@ -33,6 +33,8 @@ wintage draft win98se@try2           # a recipe made of what was done with the r
 
 wintage put win98se@try2 game.exe data/   # files for the guest, on a CD; --back: its own CD
 
+wintage turn win98se@try2 up:0.5 ctrl --shot s.png   # a game: it stands still between turns
+
 wintage proxy --host site.ru=127.0.0.1:8000    # a web proxy for the browser in the guest
 wintage page "Log in"                          # x,y of a text on its web page, through that proxy
 
@@ -60,6 +62,7 @@ from wintage.cli_proxy import add_page_command, add_proxy_command
 from wintage.cli_put import add_put_command
 from wintage.cli_recipe import add_recipe_commands
 from wintage.cli_text import checked_pattern, cmd_fonts, print_front, print_places, print_text
+from wintage.cli_turn import add_turn_command
 from wintage.cli_wait import (
     EXIT_FAILED,
     EXIT_MACHINE,
@@ -91,6 +94,7 @@ from wintage.targets import (
     running,
     take_down,
 )
+from wintage.turns import awake, stands_still
 from wintage.vm import boot_order
 from wintage.waiting import FailureSeenError, MachineStateError, WaitTimeoutError
 from wintage.workspace import Workspace, default_root
@@ -202,7 +206,8 @@ def _do(workspace: Workspace, args: argparse.Namespace, step: Step) -> int:
         reference = vm.frame() if step.acts and step.wait else None
         with recording(vm, step_fields(step)) as result:
             if step.acts:
-                done, reference = give_input(vm, step, reference)
+                with awake(vm, still=stands_still(vm)):  # between turns it runs only for this
+                    done, reference = give_input(vm, step, reference)
             code = run_wait(vm, done.wait, args, reference)
             result.ok, result.message = True, "done"
         return code
@@ -433,6 +438,7 @@ def _add_input_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]
     wheel.add_argument("notches", type=int, help="3 is down, -3 is up")
     add_wait_options(wheel, after_action=True)
     wheel.set_defaults(handler=cmd_wheel)
+    add_turn_command(sub)
     wait = sub.add_parser("wait", help="wait for text, a window, a picture, a change, ...")
     wait.add_argument("machine")
     add_wait_options(wait, after_action=False)

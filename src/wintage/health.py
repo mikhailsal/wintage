@@ -190,6 +190,8 @@ def _looping(first: Probe, last: Probe) -> bool:
 
 def verdict(first: Probe, last: Probe) -> str:
     """Return ``ok``, ``not running (<state>)`` or ``hung: <why>`` for two probes."""
+    if last.status == "paused":
+        return "paused: it stands still between turns (`wintage turn NAME --go-on` lets it run)"
     if last.status != "running":
         return f"not running ({last.status})"
     if _looping(first, last):

@@ -6,6 +6,7 @@ machine needs the screen most of all then.
 
 from __future__ import annotations
 
+import contextlib
 import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
@@ -20,6 +21,7 @@ from wintage.matching import SlowPatternError
 from wintage.pagelink import look_at_page
 from wintage.pointer import NOT_CLICKED, NotClickedError
 from wintage.qmp import QmpError
+from wintage.turns import Turn, awake, stands_still, take
 from wintage.typist import (
     NOT_TYPED,
     NOTHING_DONE,
@@ -72,11 +74,17 @@ class Step:
     click: Click | None = None
     wheel: int = 0  # notches: down above 0, up below
     hold_seconds: float = 0.0  # how long each of the keys stays down; 0: only a press
+    turn: Turn | None = None  # instead of all that: a turn of a machine that then stands still
 
     @property
     def acts(self) -> bool:
         """Tell whether there is any input, or it only waits and looks."""
         return bool(self.click or self.wheel or self.text or self.keys)
+
+    @property
+    def takes_time(self) -> bool:
+        """Tell whether the guest must run for it; a mere look does not need that."""
+        return self.acts or self.wait is not None
 
     def __post_init__(self) -> None:
         """Refuse a key nobody has before the first one is pressed."""
@@ -87,11 +95,15 @@ class Step:
             raise ValueError(f"a key is held for 0 to {LONGEST_HOLD_S:g} seconds")
         if self.hold_seconds and not self.keys:
             raise ValueError("hold which keys? Seconds to hold go with `keys`")
+        if self.turn is not None and self.takes_time:
+            raise ValueError("a turn is a step of its own: no other input and no wait beside it")
         for combo in self.keys:
             parse_combo(combo)
 
     def describe(self) -> str:
         """Return the input in words, for messages."""
+        if self.turn is not None:
+            return self.turn.describe()
         clicked = [self.click.describe()] if self.click else []
         typed = [f"type {self.text!r}"] if self.text else []
         rolled = [f"wheel {self.wheel:+}"] if self.wheel else []
@@ -109,16 +121,49 @@ class Outcome:
     frame: RgbImage | None  # the last screen; None when QEMU is gone
     changed: Region | None = None  # what differs from the screen before the step
     screen: AnyScreen | None = None  # the text of the frame, if it was read and may be gone now
+    frames: tuple[RgbImage, ...] = ()  # of a turn: all its pictures, the last one is `frame`
 
 
 def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
-    """Do a step. ``sleep`` is called during input and waiting; it may raise to end it."""
+    """Do a step. ``sleep`` is called during input and waiting; it may raise to end it.
+
+    A machine that stands still between turns runs for as long as the step takes.
+    """
+    if step.turn is not None:
+        return _take_turn(vm, step.turn, sleep)
     try:
         with telling_loss():
             before = vm.frame()
+            still = step.takes_time and stands_still(vm)
     except MachineStateError as error:
         undone = NOTHING_DONE if step.acts else ""
         return Outcome(ok=False, message=f"MACHINE STOPPED OR HUNG: {error}{undone}", frame=None)
+    with awake(vm, still=still):
+        outcome = _perform(vm, step, before, sleep)
+    if not still or outcome.frame is None:
+        return outcome
+    with contextlib.suppress(QmpError, OSError):  # the picture of where it stands now
+        outcome = replace(outcome, frame=vm.frame())
+    return replace(outcome, message=f"{outcome.message}; the machine stands still again")
+
+
+def _take_turn(vm: Vm, turn: Turn, sleep: Sleep) -> Outcome:
+    try:
+        with telling_loss():
+            before = vm.frame()
+            frames = take(vm, turn, sleep)
+    except MachineStateError as error:
+        return Outcome(ok=False, message=f"MACHINE STOPPED OR HUNG: {error}", frame=None)
+    changed = diff_box(before, frames[-1])
+    seen = "" if changed or not turn.moves else "; nothing changed on the screen"
+    now = "runs on" if turn.go_on else "stands still until the next turn"
+    message = f"{turn.seconds:g} s of its time went by{seen}; the machine {now}"
+    return Outcome(
+        ok=True, message=message, frame=frames[-1], changed=changed, frames=tuple(frames)
+    )
+
+
+def _perform(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> Outcome:
     screen = None
     try:
         with telling_loss():

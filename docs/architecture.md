@@ -82,6 +82,11 @@
     a cursor-sized change counts only after it has lasted a second, so blinking cursors do not;
   - health (`health.py`): run state, CPU mode from `info registers`, the BIOS tick count at
     0x46C; a count standing still in real mode means interrupts no longer arrive (a hang);
+  - turns (`turns.py`): QEMU's `stop` and `cont` around the keys of a move, so a game stands still while an agent
+    looks at its picture. The guest's clock stands too: 40 turns of 0.1 s with pauses between them were 4.05 s
+    here and 4.01 s there. A machine is between turns when QEMU says `paused`, nothing else is kept; what needs
+    the guest to run (a click, a wait, another CD) lets it run meanwhile (`awake`). QEMU refuses keys while it is paused,
+    so none is lost unseen;
   - saved states: HMP `savevm`/`loadvm` inside the qcow2 disk.
 - **Throwaway runs** (`throwaway.py`): `var/<name>/runs/<run>/` holds a machine whose disk is a
   qcow2 overlay, so the base disk is only read. A ready point, `var/<name>/ready/<tag>/`, is a

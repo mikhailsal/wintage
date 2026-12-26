@@ -7,15 +7,21 @@ one pixel for pixel. Matching is exact; ``bytes.find`` does the scanning at C sp
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from wintage.png import RgbImage
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 _FIELDS = 4
 # A blinking cursor: the DOS underline or block (9x2 to 9x16 pixels in QEMU's text modes) or
 # the Windows caret (1-2 x 13-16 pixels). A change that fits in this box may be just a blink.
 CURSOR_WIDTH = 16
 CURSOR_HEIGHT = 20
+GAP = 4  # pixels between the pictures of a sheet
 
 
 @dataclass(frozen=True)
@@ -90,6 +96,33 @@ def crop(image: RgbImage, region: Region | None) -> RgbImage:
         for row in range(area.y, area.y + area.height)
     )
     return RgbImage(area.width, area.height, b"".join(rows))
+
+
+def sheet(pictures: Sequence[RgbImage]) -> RgbImage:
+    """Put pictures on one, in rows from left to right, with white lines between them."""
+    if len(pictures) == 1:
+        return pictures[0]
+    columns = math.ceil(math.sqrt(len(pictures)))
+    width = max(picture.width for picture in pictures)
+    height = max(picture.height for picture in pictures)
+    gap = b"\xff" * GAP * 3
+    rows = []
+    for first in range(0, len(pictures), columns):
+        row = pictures[first : first + columns]
+        for y in range(height):
+            parts = [_line(picture, y).ljust(width * 3, b"\0") for picture in row]
+            parts += [bytes(width * 3)] * (columns - len(row))
+            rows.append(gap.join(parts))
+        rows.append(b"\xff" * len(rows[-1]) * GAP)
+    rows.pop()
+    whole = b"".join(rows)
+    across = columns * (width + GAP) - GAP
+    return RgbImage(across, len(whole) // (across * 3), whole)
+
+
+def _line(picture: RgbImage, y: int) -> bytes:
+    stride = picture.width * 3
+    return picture.pixels[y * stride : (y + 1) * stride]
 
 
 def diff_box(first: RgbImage, second: RgbImage, region: Region | None = None) -> Region | None:

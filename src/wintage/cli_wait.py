@@ -21,12 +21,14 @@ from wintage.png import read_png, save_png
 from wintage.qmp import QmpError
 from wintage.screentext import ScreenText
 from wintage.targets import UsageError
+from wintage.turns import awake, stands_still
 from wintage.waiting import (
     FailureSeenError,
     MachineStateError,
     UnwatchedError,
     WaitSpec,
     WaitTimeoutError,
+    telling_loss,
 )
 
 if TYPE_CHECKING:
@@ -170,7 +172,10 @@ def run_wait(
         save_shot(vm, args.shot, None)
         return 0
     try:
-        result = vm.wait(spec, reference)
+        with telling_loss():
+            still = stands_still(vm)
+        with awake(vm, still=still):
+            result = vm.wait(spec, reference)
     except (WaitTimeoutError, FailureSeenError, UnwatchedError) as error:
         save_failure(vm, args.shot, error.frame)
         raise
@@ -178,7 +183,9 @@ def run_wait(
         save_failure(vm, args.shot, None)
         raise
     _report(spec, result)
-    save_shot(vm, args.shot, result.frame)
+    save_shot(vm, args.shot, None if still else result.frame)  # the picture it stands at
+    if still:
+        print("the machine stands still again")
     return 0
 
 

@@ -83,7 +83,7 @@ def client(root: Path) -> Iterator[Client]:
 
 def test_an_agent_starts_a_machine_acts_and_looks(client: Client, root: Path) -> None:
     names = [tool["name"] for tool in client.request("tools/list")["tools"]]
-    assert names[:2] == ["act", "look"]
+    assert names[:3] == ["act", "turn", "look"]
     assert "runs (pid" in client.call("up", machine=MACHINE)[0]
     said, pictures = client.call("look", machine=MACHINE, until_text="Press ESC for boot menu")
     assert "text mode:" in said

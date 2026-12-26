@@ -54,6 +54,8 @@ class Paths:
 class FakeVm:
     put = vm.Vm.put
     paths = Paths()
+    def status(self):
+        return "running"
     def frame(self):
         return SEEN
     def screenshot(self, out, region):

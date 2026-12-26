@@ -10,7 +10,7 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from wintage.acting import perform
+from wintage.acting import Step, perform
 from wintage.carried import here
 from wintage.cddrive import Put, put, put_back
 from wintage.clicking import Click, Drop, press, ready
@@ -41,6 +41,7 @@ from wintage.textscreen import (
     decode_text_buffer,
     parse_bios_data_area,
 )
+from wintage.turns import Turn, awake, stands_still
 from wintage.typist import HalfTypedError, NotTypedError, press_letter, strokes
 from wintage.uptake import Uptake, wait_read, wait_seen
 from wintage.waiting import WaitSpec, telling_loss, wait
@@ -51,7 +52,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
     from contextlib import AbstractContextManager
 
-    from wintage.acting import Outcome, Step
+    from wintage.acting import Outcome
     from wintage.front import Front
     from wintage.machine import Machine
     from wintage.playing import Played
@@ -392,6 +393,10 @@ class Vm:
         """Click, type, press, then wait, all in one step; how it ended is told, not raised."""
         return perform(self, step)
 
+    def turn(self, *moves: str, frames: int = 1, go_on: bool = False) -> Outcome:
+        """Make moves such as ``up:0.5``; then the machine stands still (see wintage.turns)."""
+        return self.perform(Step(turn=Turn(moves, frames, go_on)))
+
     def failure_picture(self, recipe: str) -> Path:
         """Return where to put the picture of a recipe that failed."""
         folder = self.pictures or self.paths.scratch
@@ -405,11 +410,13 @@ class Vm:
 
     def put(self, *files: Path) -> Put:
         """Give the guest files and folders of this computer, on a CD (see wintage.cddrive)."""
-        return put(self, [here(file) for file in files])
+        with awake(self, still=stands_still(self)):
+            return put(self, [here(file) for file in files])
 
     def put_back(self) -> str | None:
         """Take that CD out, put in the one from before; return its file."""
-        return put_back(self)
+        with awake(self, still=stands_still(self)):
+            return put_back(self)
 
     def set_boot_order(self, drives: str) -> None:
         """Boot from these drives (``d``: the CD, ``c``: the disk) from the next reset on.
@@ -439,7 +446,7 @@ class Vm:
         save_memory(self.qmp, out)
 
     def go_on(self) -> None:
-        """Run on after a memory save that failed or is not wanted, if QEMU is still there."""
+        """Run on after a turn, or a memory save that is not wanted, if QEMU is still there."""
         go_on(self.qmp)
 
 

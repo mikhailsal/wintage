@@ -64,6 +64,9 @@ class FakeVm:
         self.at = (-1, -1)
         self.reference: RgbImage | None = None
 
+    def status(self) -> str:
+        return "running"
+
     def frame(self) -> RgbImage:
         return (BEFORE, POINTED, AFTER)[min(len(self.did), 2)]
 
