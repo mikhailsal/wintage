@@ -338,6 +338,18 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P2
 **Depends on:** None
 
+### A connection that dies without a word leaves the command running there
+
+**What:** A sign of life from the client every 20 s, and `serve` interrupts its command when none comes for 90 s.
+
+**Why:** The end of the input is noticed at once, but with no FIN (a laptop falls asleep) sshd of the other computer finds out only by the keepalive of TCP, some two hours later. Till then a long `wait` holds the machine's QMP.
+
+**Context:** `serving._interrupt_at_end` reads the input to its end; the client (`remote.run_there`) sends nothing after the files.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ### Try LEMU in place of QEMU
 
 **What:** Run the integration tests and a copy of Windows 98 on LEMU (https://github.com/tenox7/lemu), a fork of QEMU for old machines.

@@ -3,7 +3,7 @@ name = "wintage"
 version = "0.1.0"
 description = "A test bench for vintage software: old systems and browsers in emulators, driven by scripts, tests and AI agents."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.11.4"  # tarfile with filter="data"
 dependencies = []
 
 [project.scripts]
