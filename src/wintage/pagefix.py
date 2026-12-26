@@ -25,11 +25,12 @@ _UNICODE = re.compile(r"%u([0-9A-Fa-f]{4})")
 _SCRIPT = """<script language="JavaScript">
 var wintageSent=new Array();
 window.onerror=function(m,u,l){{
+var o=window.wintageOwn?1:0;window.wintageOwn=0;
 if(wintageSent.length<20){{var i=new Image();wintageSent[wintageSent.length]=i;
-i.src="http://{host}/error?n="+wintageSent.length+"&t="+new Date().getTime()+"&l="+l
+i.src="http://{host}/error?n="+wintageSent.length+"&t="+new Date().getTime()+"&l="+l+"&o="+o
 +"&m="+escape(m).substring(0,{longest})+"&u="+escape(u).substring(0,{longest})
 +"&p="+escape(location.href).substring(0,{longest});}}
-return false;}}
+return o==1;}}
 </script>"""
 
 
@@ -41,10 +42,13 @@ class ScriptError:
     file: str
     line: int
     message: str
+    own: bool = False  # in the script that the proxy has put there
 
     def __str__(self) -> str:
         """Return one line for a log."""
         where = self.file if self.file == self.page else f"{self.file} on {self.page}"
+        if self.own:
+            where = f"of wintage itself on {self.page}"
         return f"SCRIPT ERROR {where}, line {self.line}: {self.message}"
 
 
@@ -63,6 +67,9 @@ def plain_links(text: bytes) -> tuple[bytes, list[str]]:
 
 def with_reporter(page: bytes, host: str, more: str = "") -> bytes:
     """Put the reporting script before every other one, and ``more`` after it.
+
+    The browser tells an error in a script from the net as one of the page. So a script of ours has
+    ``wintageOwn`` set while it runs, and its errors bring up no message over the page.
 
     It is all on one line, so the lines of the page keep the numbers that errors are told with.
     """
@@ -85,6 +92,7 @@ def read_report(url: str) -> ScriptError | None:
         file=unescape(words.get("u", "")),
         line=int(line) if line.isdecimal() else 0,
         message=unescape(words.get("m", "")),
+        own=words.get("o") == "1",
     )
 
 

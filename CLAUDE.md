@@ -200,7 +200,8 @@ Typing (`type`; `key` for combinations):
 The web in the guest (docs/web-proxy.md):
 - `uv run wintage proxy --host site.ru=127.0.0.1:8000` runs until it is stopped and prints each request and
   each script error; then `play win98se@try1 ie-proxy port=8118` once a run, and `ie-open` by the site's
-  own name, always `http://`. In a test: the fixture `wintage_proxy`.
+  own name, always `http://`. In a test: the fixture `wintage_proxy`. A page with counters, videos and advertisements loads for a
+  minute: `--only site.ru` leaves other sites out (`wintage_proxy.only = ("site.ru",)`).
 - After `ie-proxy` the text of a web page is a part of the screen's, while the proxy runs: `click "Log in"`, `wait "Welcome"`,
   `text`, recipes and MCP take it like any other (`[____]` an empty field, `[x]`/`[ ]` a checkbox, `(*)`/`( )` a radio
   button). A page tells of a change 1-3 s late: after a click wait for a text that only the new page has.

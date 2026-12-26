@@ -40,9 +40,27 @@ def test_it_tells_the_address_and_each_request_until_ctrl_c(
     assert "501 CONNECT site.test:443" in capsys.readouterr().out
 
 
+def test_only_some_sites_are_asked(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def a_guest_asks() -> None:
+        port = int(capsys.readouterr().out.rpartition(":")[2])
+        browser = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        browser.request("GET", "http://ads.test/")
+        browser.getresponse().read()
+        browser.close()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(signal, "pause", a_guest_asks)
+    assert cli.main(["proxy", "--port", "0", "--only", "a.test", "--only", "b.test"]) == 0
+    assert "403 GET http://ads.test/" in capsys.readouterr().out
+
+
 def test_a_host_without_a_port_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["proxy", "--port", "0", "--host", "site.test=127.0.0.1"]) == EXIT_USAGE
     assert "site.ru=127.0.0.1:8000" in capsys.readouterr().err
+    assert cli.main(["proxy", "--port", "0", "--only", "http://site.test"]) == EXIT_USAGE
+    assert "site alone" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("port", ["-1", "65536", "x"])
@@ -60,7 +78,7 @@ def test_the_text_of_the_page_is_asked_of_the_running_proxy(
     assert capsys.readouterr().out == ""
     head = "page%091%090%09100%09T%09http%3A//a.test/"
     told = f"{head}%0Atext%0910%09120%0980%0920%09Log%20in%20%u0434%u0430%090%2C10%2C4%2C50"
-    wintage_proxy.page.take(f"/page?s=5.1&n=1&i=0&of=1&d={told}")
+    wintage_proxy.page.take(f"s=5.1&n=1&d={told}")
     assert cli.main(["page", *port]) == 0
     assert capsys.readouterr().out == "10,120,80,20\ttext\tLog in да\n"
     assert cli.main(["page", "in д.", *port]) == 0

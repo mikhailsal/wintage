@@ -10,6 +10,8 @@ browser asks it for ``http://`` pages; for each it
 - puts a small script first into every HTML page (see :mod:`wintage.pagefix`). The page's script
   errors, which an old browser only calls "Error on page", come back as requests to ``REPORTS``;
 - adds a script that tells the text of the page and its places (see :mod:`wintage.pagetext`);
+- with ``only``, leaves all other sites out: counters, videos and advertisements, which an old
+  browser chews on for a minute and a test must not depend on;
 - writes down each request and each script error (:class:`Exchange`, :class:`ScriptError`).
 
 An encrypted connection of the browser's own (``CONNECT``) is refused, and written down as that.
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import http
 import http.client
+import re
 import ssl
 import threading
 import time
@@ -121,6 +124,7 @@ class WebProxy:
 
     hosts: dict[str, str] = field(default_factory=dict)  # "site.ru" -> "127.0.0.1:8000"
     port: int = 0  # 0: any free one
+    only: tuple[str, ...] = ()  # these sites, with those under them, and ``hosts``; all if empty
     report_errors: bool = True
     tell: Callable[[Exchange | ScriptError], None] | None = None  # called for each, as it comes
     log: list[Exchange] = field(default_factory=list)
@@ -130,6 +134,9 @@ class WebProxy:
     def __post_init__(self) -> None:
         """Check the names and addresses."""
         self.hosts = {name.lower(): _address(name, to) for name, to in self.hosts.items()}
+        if isinstance(self.only, str):
+            raise TypeError("`only` is a tuple of sites")
+        self.only = tuple(_site(name) for name in self.only)
         self._secure: set[str] = set()  # sites that sent us to https://, or were linked so
         self._news = threading.Condition()  # guards all that is written down
         self._closed = False
@@ -162,12 +169,14 @@ class WebProxy:
         """Return the proxy's address as the guest sees it."""
         return f"{GUEST_SEES}:{self.port}"
 
-    def note(self, what: Exchange | ScriptError) -> None:
-        """Write something down."""
+    def note(self, what: Exchange | ScriptError, *, keep: bool = True) -> None:
+        """Write something down, or only tell it, as an error in our own script."""
         with self._news:
             if self._closed:
                 return
-            if isinstance(what, Exchange):
+            if not keep:
+                pass
+            elif isinstance(what, Exchange):
                 self.log.append(what)
             else:
                 self.errors.append(what)
@@ -250,6 +259,13 @@ class WebProxy:
         context = ssl.create_default_context()
         return http.client.HTTPSConnection(address, timeout=TIMEOUT_S, context=context)
 
+    def leaves_out(self, url: str) -> bool:
+        """Tell whether the browser is not to have this address, for ``only`` has other sites."""
+        host = (urlsplit(url).hostname or "").rstrip(".")
+        sites = [site.lower().rstrip(".") for site in self.only]  # a test may set it later
+        known = any(host == site or host.endswith(f".{site}") for site in sites)
+        return bool(sites) and not known and self._target(url) is None
+
     def _target(self, url: str) -> str | None:
         """Tell the server on this computer that stands for the site, if there is one."""
         parts = urlsplit(url)
@@ -300,6 +316,9 @@ class _Handler(BaseHTTPRequestHandler):
         if host == REPORTS:
             self._take_report(url)
             return
+        if self.command == "POST" and urlsplit(url).path == f"/{REPORTS}{TOLD_PATH}":
+            self._take_page()
+            return
         if url.startswith(ASK):  # `wintage page` asks this proxy itself, not through it
             status, told = answer_question(self.owner.page, url)
             self._send(_Answer(status, "", [(ANSWERS, "page")], told.encode()))
@@ -331,6 +350,8 @@ class _Handler(BaseHTTPRequestHandler):
         if not host:
             raise ValueError("this is a proxy: ask it for a whole http:// address")
         body = self._body()
+        if self.owner.leaves_out(url):
+            return _Answer(403, "Left Out", [("Content-Type", "text/plain")], b"", "left out")
         return self.owner.fetch(self.command, url, self.headers.items(), body)
 
     def _body(self) -> bytes:
@@ -388,12 +409,18 @@ class _Handler(BaseHTTPRequestHandler):
         if path == SCRIPT_PATH:
             self._send(_Answer(200, "OK", [("Content-Type", "text/javascript")], script(REPORTS)))
             return
-        if path == TOLD_PATH:
-            self.owner.page.take(url)
         error = read_report(url)
-        if error is not None and error.file != f"http://{REPORTS}{SCRIPT_PATH}":  # not our own
-            self.owner.note(error)
+        if error is not None:
+            self.owner.note(error, keep=not error.own)
         self._send(_Answer(204, "No Content", [("Cache-Control", "no-cache")], b""))
+
+    def _take_page(self) -> None:
+        """Take the text of a page; it comes to an address of the page's own site."""
+        try:
+            self.owner.page.take(self._body().decode("ascii"))
+        except (OSError, ValueError):  # the browser has gone to another page
+            self.close_connection = True
+        self._send(_Answer(204, "No Content", [], b""))
 
     def _send(self, answer: _Answer) -> None:
         try:
@@ -443,6 +470,13 @@ def _address(name: str, to: str) -> str:
     if not name or "/" in name or not host or "/" in host or not port.isdecimal():
         raise ValueError(f"give a name and an address as site.ru=127.0.0.1:8000, not {name}={to}")
     return to
+
+
+def _site(name: str) -> str:
+    site = name.lower().rstrip(".")
+    if not re.fullmatch(r"[\w-]+(\.[\w-]+)*", site):
+        raise ValueError(f"give the name of a site alone, as site.ru, not {name!r}")
+    return site
 
 
 def _same_but_https(url: str, location: str) -> str | None:

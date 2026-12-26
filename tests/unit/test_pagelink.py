@@ -72,7 +72,7 @@ def proxy() -> Iterator[WebProxy]:
     with WebProxy() as running:
         head = "page\t1\t0\t50\tHome\thttp://a.test/"
         told = "%0A".join([head, *ROWS]).replace("\t", "%09").replace(" ", "%20")
-        running.page.take(f"/page?s=1000.5&n=1&i=0&of=1&d={told}")
+        running.page.take(f"s=1000.5&n=1&d={told}")
         yield running
 
 
@@ -121,7 +121,7 @@ def test_what_lies_over_the_edge_of_a_page_text_keeps_its_own(guest: Guest) -> N
 def test_a_wide_button_with_its_middle_covered_is_not_whole(guest: Guest, proxy: WebProxy) -> None:
     page = "page%091%090%0950%09Home%09http://a.test/"
     button = "submit%0950%09100%09200%0924%09OK"
-    proxy.page.take(f"/page?s=2000.5&n=1&i=0&of=1&d={page}%0A{button}")
+    proxy.page.take(f"s=2000.5&n=1&d={page}%0A{button}")
     assert guest.read().text().splitlines() == ["Home", "OK"]
     guest.layers = (Layer(Region(115, 90, 60, 40), None, active=True), BROWSER)
     assert guest.read().text() == "Home"
@@ -134,7 +134,7 @@ def test_lines_at_the_same_height_go_from_left_to_right(guest: Guest) -> None:
 
 def test_a_page_that_has_moved_says_so(guest: Guest, proxy: WebProxy) -> None:
     assert not guest.read().find("Help")[0].line.moved
-    proxy.page.take("/page?s=1000.5&n=2&moved=1")
+    proxy.page.take("s=1000.5&n=2&moved=1")
     assert guest.read().find("Help")[0].line.moved
 
 
