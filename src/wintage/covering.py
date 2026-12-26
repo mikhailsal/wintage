@@ -10,9 +10,9 @@ from wintage.qmp import QmpError
 from wintage.screentext import UNKNOWN, ScreenText
 
 if TYPE_CHECKING:
-    from wintage.image import Region
     from wintage.png import RgbImage
     from wintage.pointer import Place, Sleep
+    from wintage.screentext import TextLine
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen, Screen
 
@@ -23,17 +23,29 @@ GAP = 8  # pixels between a text and a pointer that was put beside it
 DRAWN_S = 0.15  # the pointer is drawn at its new place
 
 
-def text_under(screen: AnyScreen | None, pointer: Place | None) -> tuple[str, Region] | None:
-    """Return the line of a graphics screen that a pointer there makes unreadable, if any."""
+def texts_under(screen: AnyScreen | None, pointer: Place | None) -> list[TextLine]:
+    """Return the lines of a graphics screen with a letter that a pointer there may hide."""
     if not isinstance(screen, ScreenText) or pointer is None:
-        return None
+        return []
     x, y = pointer
+    found = []
     for line in screen.lines:
-        at = line.region
-        level = at.y < y + DOWN and y - UP < at.y + at.height
-        if level and at.x < x + RIGHT and x - LEFT < at.x + at.width and UNKNOWN in line.text:
-            return line.text, at
-    return None
+        area = line.region
+        ends = (*line.starts[1:], area.x + area.width)
+        letters = zip(line.text, line.starts, ends, strict=True)
+        if (area.y < y + DOWN and y - UP < area.y + area.height) and any(
+            char == UNKNOWN and left < x + RIGHT and x - LEFT < right
+            for char, left, right in letters
+        ):
+            found.append(line)
+    return found
+
+
+def covered(source: Screen, screen: AnyScreen | None) -> list[TextLine]:
+    """Return the lines the pointer may hide a letter of, as it lies now."""
+    if not isinstance(screen, ScreenText) or UNKNOWN not in screen.text():
+        return []  # nobody needs to ask for the pointer
+    return texts_under(screen, source.pointer_place())
 
 
 def uncover(vm: Vm, frame: RgbImage, screen: AnyScreen, sleep: Sleep) -> RgbImage | None:
@@ -45,10 +57,10 @@ def uncover(vm: Vm, frame: RgbImage, screen: AnyScreen, sleep: Sleep) -> RgbImag
     pointer = vm.pointer_place()
     if pointer is None or not (0 <= pointer[0] < frame.width and 0 <= pointer[1] < frame.height):
         return None
-    under = text_under(screen, pointer)
-    left, right = pointer[0] - LEFT, pointer[0] + RIGHT  # a short text may be hidden as a whole
-    if under is not None:
-        left, right = min(left, under[1].x), max(right, under[1].x + under[1].width)
+    under = [line.region for line in texts_under(screen, pointer)]
+    # A short text may be hidden as a whole: so what the pointer may cover counts too.
+    left = min(pointer[0] - LEFT, *(each.x for each in under), pointer[0])
+    right = max(pointer[0] + RIGHT, *(each.x + each.width for each in under), pointer[0])
     for x in (right + GAP + LEFT, left - GAP - RIGHT):
         if 0 <= x < frame.width:
             with contextlib.suppress(NotClickedError):
@@ -60,10 +72,7 @@ def uncover(vm: Vm, frame: RgbImage, screen: AnyScreen, sleep: Sleep) -> RgbImag
 
 def told_cover(source: Screen, screen: AnyScreen | None) -> str:
     """Say which line the pointer makes unreadable, for the message of a text that did not come."""
-    if not isinstance(screen, ScreenText) or UNKNOWN not in screen.text():
-        return ""  # nobody needs to ask for the pointer
     with contextlib.suppress(QmpError, OSError):
-        under = text_under(screen, source.pointer_place())
-        if under is not None:
-            return f"; the mouse pointer lies over {under[0]!r}: move it away"
+        lines = " and ".join(repr(line.text) for line in covered(source, screen))
+        return f"; the mouse pointer lies over {lines}: move it away" if lines else ""
     return ""

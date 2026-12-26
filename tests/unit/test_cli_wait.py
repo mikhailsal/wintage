@@ -325,4 +325,4 @@ def test_a_machine_that_stops_before_its_picture_is_told_with_the_picture_there_
     with pytest.raises(MachineStateError):
         rest_for_shot(as_vm(off), Step(keys=("ret",)), shot, BLACK)
     assert decode_png(shot.read_bytes()) == WHITE
-    rest_for_shot(as_vm(off), Step(keys=("ret",)), None, None)  # no picture: nothing to wait for
+    rest_for_shot(as_vm(off), Step(keys=("ret",)), None, BLACK)  # else the wait would raise

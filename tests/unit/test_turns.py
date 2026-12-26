@@ -422,15 +422,18 @@ def test_other_commands_let_it_run_meanwhile_and_show_where_it_stands(
     assert cli.main(words) == 0
     assert quick.log == ["cont 0.00", "ret while running", "stop 0.00"]
     words += ["--shot", str(shot)]
-    assert cli.main(words) == 0  # what the key does is waited for, and then that it is done
-    assert quick.log[3:] == ["cont 0.00", "ret while running", "stop 2.00"]
-    assert "came to rest" in capsys.readouterr().out
-    assert times((read_png(shot),)) == [200]
+    assert cli.main(words) == 0
+    assert quick.log[3:] == ["cont 0.00", "ret while running", "stop 0.00"]  # no game goes on
+    assert times((read_png(shot),)) == [0]
     assert cli.main([*words, "--change"]) == 0
     assert "stands still again" in capsys.readouterr().out
-    assert times((read_png(shot),)) == [300]
-    assert quick.log[-1] == "stop 3.00"
+    assert times((read_png(shot),)) == [100]
+    assert quick.log[-1] == "stop 1.00"
     assert quick.state == "paused"
+    quick.state = "running"
+    assert cli.main(words) == 0  # what the key does is waited for, and then that it is done
+    assert "came to rest" in capsys.readouterr().out
+    assert times((read_png(shot),)) == [300]
 
 
 def test_the_tool_returns_every_picture_in_order(quick: Game, tmp_path: Path) -> None:

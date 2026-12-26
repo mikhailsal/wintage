@@ -64,7 +64,7 @@ class Menu:
     def _seen(self) -> Iterator[TextLine]:
         for each in self.lines:
             area, text = each.region, each.text
-            if self.at and area.y <= self.at[1] < area.y + area.height:
+            if self.at and area.y - 21 < self.at[1] < area.y + area.height:  # an arrow hangs down
                 hidden = {i for i, x in enumerate(each.starts) if 0 <= x - self.at[0] + 5 < 12}
                 text = "".join("�" if i in hidden else char for i, char in enumerate(text))
             if set(text) != {"�"}:
@@ -115,6 +115,31 @@ def test_a_text_under_the_pointer_is_clicked(
     assert menu.did[0] == f"to {way},{at[1]}"  # beside it, in the same item of the menu
     assert menu.did[-1] == "left"
     assert len(menu.did) == 3
+
+
+def test_two_lines_under_the_pointer_are_both_uncovered() -> None:
+    menu = Menu((29, 52), RUN, line("Shut down the computer...", 20, 58))
+    assert click(menu, Click("Shut down")) == "clicked"
+    assert menu.did[0] == "to 186,52"
+
+
+def test_a_covered_text_is_not_taken_for_another_one_that_can_be_read() -> None:
+    menu = Menu((29, 52), line("Open", 20, 40), line("Open with", 120, 10))
+    assert click(menu, Click("Open")) == "clicked"
+    assert menu.did == ["to 69,52", "to 32,52", "left"]
+
+
+def test_a_text_that_was_found_is_clicked_though_the_pointer_has_nowhere_to_go() -> None:
+    menu = Menu((29, 52), line("x" * 50, 0, 40), line("OK", 200, 80))
+    assert click(menu, Click("OK")) == "clicked"
+    assert menu.did == ["to 206,92", "left"]
+
+
+def test_a_letter_unread_elsewhere_in_the_line_does_not_move_the_pointer() -> None:
+    menu = Menu((29, 30), line("Run it now, not l�ter", 20, 40), line("OK", 200, 80))
+    menu.at = (200, 52)
+    assert click(menu, Click("OK")) == "clicked"
+    assert menu.did == ["to 206,92", "left"]
 
 
 def test_a_drag_finds_a_covered_place_to_drop_on() -> None:

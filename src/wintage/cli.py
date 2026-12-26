@@ -209,7 +209,7 @@ def _do(workspace: Workspace, args: argparse.Namespace, step: Step) -> int:
             if step.acts:
                 with awake(vm, still=stands_still(vm)):  # between turns it runs only for this
                     done, reference = give_input(vm, step, reference)
-                    rest_for_shot(vm, done, args.shot, reference)
+                rest_for_shot(vm, done, args.shot, reference)
             code = run_wait(vm, done.wait, args, reference)
             result.ok, result.message = True, "done"
         return code

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from wintage.cells import on_pixels, text_mode
-from wintage.covering import DRAWN_S, uncover
+from wintage.covering import DRAWN_S, covered, uncover
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, crop, diff_box
 from wintage.keys import parse_combo
@@ -291,13 +291,19 @@ def _first(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImag
     """Look for the target; if it is not there, once more with the pointer out of the way.
 
     After a click it stays where it was, and the same item of a menu has a hidden letter then.
+    So too if a text was found: the one that is meant may be the one under the pointer.
     """
     try:
-        return frame, _target(vm, click, frame)
+        target = _target(vm, click, frame)
     except _GoneError as error:
         now = uncover(vm, frame, error.screen, sleep)
         if now is None:
             raise
+    else:
+        screen = target.screen
+        now = uncover(vm, frame, screen, sleep) if screen and covered(vm, screen) else None
+        if now is None:
+            return frame, target
     return now, _target(vm, click, now)
 
 
@@ -410,6 +416,7 @@ class _Target:
     text: str = ""
     in_cells: bool = False  # it is in a text mode, where the pointer changes a cell of the line
     others: tuple[Region, ...] = field(default=(), compare=False)  # passed over: the same text
+    screen: ScreenText | None = field(default=None, compare=False, repr=False)  # it was read off
 
 
 def _target(vm: Vm, click: Click, frame: RgbImage) -> _Target:
@@ -434,7 +441,7 @@ def _target(vm: Vm, click: Click, frame: RgbImage) -> _Target:
     line = _upper(told.region)
     others = tuple(_upper(each.line.region) for each in matches if each.line is not told)
     return _Target(
-        _spot(match), line, chosen, told.on_page, told.moved, told.text, in_cells, others
+        _spot(match), line, chosen, told.on_page, told.moved, told.text, in_cells, others, screen
     )
 
 

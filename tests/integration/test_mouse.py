@@ -57,9 +57,10 @@ def test_the_mouse_hits_what_it_is_aimed_at(vm: Vm) -> None:
 
 
 def test_a_text_is_clicked_with_the_pointer_left_on_it(vm: Vm) -> None:
-    for _ in range(2):  # the second time the pointer lies where the first click has left it
+    for covered in (False, True):  # the first click leaves the pointer there
         open_start(vm)
         vm.wait(WaitSpec(stable=1))
+        assert vm.read_screen().contains("Выполнить") is not covered
         vm.click("Выполнить")
         vm.wait(WaitSpec(window="^Запуск программы$", stable=1))
         vm.press("esc")

@@ -241,8 +241,8 @@ Waiting (`wait`, and `click`/`key`/`type` with the same options):
   (exact match; cut templates with `shot --region`, in the same video mode and colour depth),
   a text regex (any mode), `--window` and `--highlighted` (below), `--region` to look at one part
   of the picture (not text).
-  `--shot` saves the screen at the end (of `click`, `key` and `type` with no wait: once the screen has changed and stood
-  still for a second, as in `act`), also on a timeout or a hang; if the file cannot be written
+  `--shot` saves the screen at the end (after an input with no wait: once the screen has changed and stood still for
+  a second, as in `act`, but at once if the machine stands still between turns), also on a timeout or a hang; if the file cannot be written
   then, that is only a warning, and the exit code stays that of the failure. Blinking cursors are
   ignored.
 - A text that is already on the screen ends the wait at once, also after a click or keys: wait for one that only the new

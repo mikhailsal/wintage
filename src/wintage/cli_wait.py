@@ -199,11 +199,16 @@ def run_wait(
 
 
 def rest_for_shot(vm: Vm, step: Step, shot: Path | None, before: RgbImage | None) -> None:
-    """After an input with no wait of its own: a picture taken at once shows nothing of it yet."""
+    """After an input with no wait of its own: a picture taken at once shows nothing of it yet.
+
+    A machine that stands still between turns does not run on for it: a game would go on alone.
+    """
     if step.wait is not None or shot is None or before is None:
         return
     try:
         with telling_loss():
+            if stands_still(vm):
+                return
             print(come_to_rest(vm, step, before))
     except MachineStateError:
         save_failure(vm, shot, None)
