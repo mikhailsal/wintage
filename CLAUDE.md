@@ -16,7 +16,7 @@ interface.
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
   `waiting.py` (waits on the screen and on the active window), `image.py` (picture templates),
   `health.py` (hang check),
-  `pointer.py` (the mouse to a pixel), `cells.py` (to a cell of a text mode), `clicking.py` (what to click),
+  `pointer.py` (the mouse to a pixel), `cells.py` (to a cell of a text mode), `clicking.py` (what to click), `covering.py` (a text under the pointer),
   `win9x.py` (the active window and the focus, out of Windows' memory), `front.py` (what it
   tells), `uptake.py` (whether the guest has taken the keys), `holding.py` (keys and buttons kept down), `mouse.py` (drag, wheel, keys held meanwhile), `turns.py` (a machine that stands still between moves), `pagetables.py`,
   `dosmemory.py` (programs that DOS keeps in memory),
@@ -156,7 +156,8 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `drop`, `drop_at`, 
   lines, and either will do.
 - The first click takes about 5 s more: it looks for the pointer in the guest's memory. A ready
   point keeps what was found: click once before `ready`, and its runs click at once.
-- After a click the pointer stays there: a tooltip may come up, and a menu item under it lights up.
+- After a click the pointer stays there: a tooltip may come up, and a menu item under it lights up. A letter under it
+  cannot be read (`Выпо�нить`). `click` moves it aside and looks again; `find` and `wait` do not, a timeout of `wait` tells of it.
   A tip that covers what is to be clicked is waited out: a text that is really gone is told some 7 s later for it.
 - Drag: `click win98se@try1 "^drop.txt$" --drop "^Корзина$"`, or `--drop-at 400,300`, or so far from the start:
   `--drop-at=+100,-20` (with `=`). A window is dragged by its title: `--at` 10 pixels under its top (`front` tells
@@ -217,6 +218,9 @@ Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` 
   `vm.press` or `vm.wait_for_text`: call `vm.turn(go_on=True)` before those.
 - Keys only, 60 s a turn at most, no Russian letters. Some games miss a key that goes down again at once: write `:0.05` between two of the same.
 - What the last key did may show only in the next turn: end with `:0.2` to see it.
+- A turn may end in the middle of a program's drawing: a picture of two halves, old and new, is not a bug of the game. Take
+  another `:0.05`. A game that draws into a bitmap first and copies it with one `BitBlt` shows this seldom.
+- A slow game counts its own frames: at 10 a second the same turn moves it by a frame more or less. Look, do not reckon.
 - `health` says `paused` (exit 4) meanwhile: that is no hang. In a recipe: `turn = ["up:0.5"]`, with `go_on = true` for the last one.
 The web in the guest (docs/web-proxy.md):
 - `uv run wintage proxy --host site.ru=127.0.0.1:8000` runs until it is stopped and prints each request and
@@ -237,7 +241,8 @@ Waiting (`wait`, and `click`/`key`/`type` with the same options):
   (exact match; cut templates with `shot --region`, in the same video mode and colour depth),
   a text regex (any mode), `--window` and `--highlighted` (below), `--region` to look at one part
   of the picture (not text).
-  `--shot` saves the screen at the end, also on a timeout or a hang; if the file cannot be written
+  `--shot` saves the screen at the end (after an input with no wait: once the screen has changed and stood still for
+  a second, as in `act`, but at once if the machine stands still between turns), also on a timeout or a hang; if the file cannot be written
   then, that is only a warning, and the exit code stays that of the failure. Blinking cursors are
   ignored.
 - A text that is already on the screen ends the wait at once, also after a click or keys: wait for one that only the new
@@ -247,6 +252,7 @@ Waiting (`wait`, and `click`/`key`/`type` with the same options):
   Like a text, they are done at once if they held before the keys. A window is active before it is
   drawn: add `--stable 1` before you look for what is in it. Titles have their real letters: Latin
   and Cyrillic ones differ. On a timeout the message tells the window and the line that are there.
+- Join commands with `&&`, not `;`: after a `click` that was refused an Enter goes to whatever has the focus.
 - Keep `--timeout` (default 60 s) under the tool's own limit (Bash: 120 s) and call `wait`
   again if needed. Exit codes: 0 done, 1 error, 2 bad or contradictory options, 3 timeout (the
   message says what the screen shows), 4 the machine stopped or hung, 5 `--fail-text` showed or a

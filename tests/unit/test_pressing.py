@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from wintage.clicking import DRAWN_S, Click
+from wintage.clicking import Click
+from wintage.covering import DRAWN_S
 from wintage.holding import COMBO_HOLD_S, REPEAT_AFTER_S, REPEAT_S
 from wintage.machine import parse_machine
 from wintage.mouse import BUTTON_HOLD_S, DROP_S, NOTCH_S

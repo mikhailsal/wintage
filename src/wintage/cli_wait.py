@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.acting import come_to_rest
 from wintage.carried import here
 from wintage.health import ticks_between, verdict
 from wintage.image import Region, diff_box
@@ -32,6 +33,7 @@ from wintage.waiting import (
 )
 
 if TYPE_CHECKING:
+    from wintage.acting import Step
     from wintage.png import RgbImage
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen, WaitResult
@@ -101,7 +103,14 @@ def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> 
         metavar="S",
         help="fail when the BIOS timer stands still this long in real mode (0: never)",
     )
-    parser.add_argument("--shot", type=Path, metavar="PNG", help="save the screen at the end")
+    parser.add_argument(
+        "--shot",
+        type=Path,
+        metavar="PNG",
+        help="save the screen at the end; with no wait, once the input has shown and all is still"
+        if after_action
+        else "save the screen at the end",
+    )
 
 
 def spec_from_args(args: argparse.Namespace) -> WaitSpec | None:
@@ -187,6 +196,23 @@ def run_wait(
     if still:
         print("the machine stands still again")
     return 0
+
+
+def rest_for_shot(vm: Vm, step: Step, shot: Path | None, before: RgbImage | None) -> None:
+    """After an input with no wait of its own: a picture taken at once shows nothing of it yet.
+
+    A machine that stands still between turns does not run on for it: a game would go on alone.
+    """
+    if step.wait is not None or shot is None or before is None:
+        return
+    try:
+        with telling_loss():
+            if stands_still(vm):
+                return
+            print(come_to_rest(vm, step, before))
+    except MachineStateError:
+        save_failure(vm, shot, None)
+        raise
 
 
 def health(vm: Vm, seconds: float) -> int:

@@ -28,11 +28,13 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol
 
+from wintage.covering import told_cover
 from wintage.fontfiles import FontsMissingError
 from wintage.health import PASSING, Probe, hung, verdict
 from wintage.highlight import highlighted, is_highlighted
 from wintage.image import Region, crop, diff_box, find
 from wintage.matching import spans
+from wintage.pagelink import has_page
 from wintage.qmp import QmpClosedError, QmpError
 from wintage.screentext import ScreenText
 from wintage.win9x import WindowsUnreadError
@@ -117,6 +119,10 @@ class Screen(Protocol):
 
     def front(self, frame: RgbImage | None = None) -> Front:
         """Return the active window and the focus; WindowsUnreadError if there are none."""
+        ...
+
+    def pointer_place(self) -> tuple[int, int] | None:
+        """Return where the mouse pointer is; None if that is not known."""
         ...
 
     def probe(self) -> Probe:
@@ -294,7 +300,7 @@ class _Run:
                 self.screen, self.unread = self.source.read_screen(frame), None
             except FontsMissingError as error:  # may pass: a logo before a text screen
                 self.screen, self.unread = None, error
-            if with_picture and self.front is not None and _has_page(self.screen):
+            if with_picture and self.front is not None and has_page(self.screen):
                 self._check_page(frame)
             self._look_for_failure()
 
@@ -393,7 +399,7 @@ class _Run:
         if asked and self.screen is not None and not blind:
             lines = highlighted(self.screen, self.front, self.picture())
             told += [line.describe() for line in lines] or ["nothing is highlighted"]
-        return "".join(f"; {each}" for each in told)
+        return "".join(f"; {each}" for each in told) + told_cover(self.source, self.screen)
 
     def pause_or_fail(self) -> None:
         """Sleep one interval, or raise the timeout if the time is up."""
@@ -403,11 +409,6 @@ class _Run:
             reason += f"; QEMU is in the state {self.passing}" if self.passing else self._instead()
             raise WaitTimeoutError(reason, self.seen(), self.frame)
         self.sleep(min(self.spec.interval, left))
-
-
-def _has_page(screen: AnyScreen | None) -> bool:
-    """Tell whether a web page has told a part of the text, a moment after the picture."""
-    return isinstance(screen, ScreenText) and any(line.on_page for line in screen.lines)
 
 
 def _condition_met(run: _Run, reference: RgbImage | None) -> tuple[bool, tuple[int, int] | None]:

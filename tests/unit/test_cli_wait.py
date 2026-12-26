@@ -9,7 +9,15 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage import cli
-from wintage.cli_wait import EXIT_MACHINE, EXIT_USAGE, health, run_wait, spec_from_args
+from wintage.acting import Step
+from wintage.cli_wait import (
+    EXIT_MACHINE,
+    EXIT_USAGE,
+    health,
+    rest_for_shot,
+    run_wait,
+    spec_from_args,
+)
 from wintage.health import Probe, parse_registers
 from wintage.png import RgbImage, decode_png, save_png
 from wintage.qmp import QmpClosedError, QmpError
@@ -47,7 +55,9 @@ class FakeVm:
     def status(self) -> str:
         return "running"
 
-    def wait(self, _spec: WaitSpec, _reference: RgbImage | None = None) -> WaitResult:
+    def wait(
+        self, _spec: WaitSpec, _reference: RgbImage | None = None, *_how: object
+    ) -> WaitResult:
         if isinstance(self.outcome, Exception):
             raise self.outcome
         assert self.outcome is not None
@@ -306,3 +316,13 @@ def test_a_picture_cut_short_does_not_hide_the_failure(
     monkeypatch.setattr(fake, "frame", cut_short)
     with pytest.raises(MachineStateError, match="hung"):
         run_wait(as_vm(fake), WaitSpec(stable=1), args)
+
+
+def test_a_machine_that_stops_before_its_picture_is_told_with_the_picture_there_is(
+    tmp_path: Path,
+) -> None:
+    off, shot = FakeVm(MachineStateError("the machine stopped"), frames=[WHITE]), tmp_path / "s.png"
+    with pytest.raises(MachineStateError):
+        rest_for_shot(as_vm(off), Step(keys=("ret",)), shot, BLACK)
+    assert decode_png(shot.read_bytes()) == WHITE
+    rest_for_shot(as_vm(off), Step(keys=("ret",)), None, BLACK)  # else the wait would raise

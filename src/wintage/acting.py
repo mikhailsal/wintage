@@ -289,6 +289,11 @@ def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str
     return True, f"{spec.describe()}: seen{place} after {result.elapsed:.1f} s", result.frame
 
 
+def come_to_rest(vm: Vm, step: Step, before: RgbImage, sleep: Sleep = time.sleep) -> str:
+    """Wait for what an input does, and until it has done it; tell how it went."""
+    return _wait(vm, replace(step, wait=None), before, sleep)[1]
+
+
 def _only_stable(spec: WaitSpec | None) -> bool:
     """Tell whether nothing but stillness is waited for, asked for or not."""
     return spec is None or not spec.has_condition

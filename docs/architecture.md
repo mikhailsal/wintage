@@ -158,6 +158,8 @@
     down: another one may have taken its place;
   - the pointer shows in the picture, so for a click a change counts from the moment the pointer
     has arrived: a button that does nothing is not taken for one that did;
+  - a text that is not found may have the pointer on it, left there by the last click: `covering.py`
+    puts it beside the text, at the same height (in the same item of a menu), for one more look.
   - a drag (`Drop` in `clicking.py`) looks for its end before the button goes down, and once more if
     the end has changed while the pointer was on its way to the start. With the button down the
     pointer is only corrected, never sent to the corners, and it must have come to rest at the end.
