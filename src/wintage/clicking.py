@@ -32,7 +32,7 @@ BUTTONS = ("left", "right")
 HELD = ("ctrl", "shift")
 DRAWN_S = 0.15  # the pointer is drawn at its new place, and what it points at has lit up
 CARET_LOOKS, CARET_S = 12, 0.1  # a caret blinks each 0.5 s
-AFTER = 32  # pixels: a word so near after a text is of the same line
+AFTER = 16  # pixels: a word so near after a text is of the same line
 PAGE_LAG_S = 1.0  # by then a web page has told that it was scrolled: it looks each 0.5 s
 TIP_LOOKS, TIP_S = 14, 0.5  # Windows takes a tip away after 5 s
 AIMS = 8  # looks at a text that lights up under the pointer, or moves away
@@ -274,21 +274,32 @@ def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage,
             return now, target
         if not same:
             told = None  # the page may not know yet what is seen already
-        frame, target = _uncovered(vm, click, now, sleep)
+        frame, target = _uncovered(vm, click, (frame, target), now, sleep)
     raise NotClickedError(f"{click.text!r} does not stay in one place")
 
 
-def _uncovered(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage, _Target]:
+def _uncovered(
+    vm: Vm, click: Click, before: tuple[RgbImage, _Target], now: RgbImage, sleep: Sleep
+) -> tuple[RgbImage, _Target]:
     """Look for the target again; if it is not there, wait as long as a tip may lie over it.
 
     Windows shows one next to a pointer that rests, and the first way there takes some seconds.
+    When it goes, the pointer may still hide a part of a letter. So the text need not be read
+    again if its line looks as it did before. Of a web page the look says nothing.
     """
-    for _ in range(TIP_LOOKS):
-        with contextlib.suppress(NotClickedError):
-            return frame, _target(vm, click, frame)
-        sleep(TIP_S)
-        frame = vm.frame()
-    return frame, _target(vm, click, frame)
+    frame, target = before
+    for look in range(1 + TIP_LOOKS):
+        if look:
+            sleep(TIP_S)
+            now = vm.frame()
+            if not target.on_page and _same(vm, frame, now, target):
+                break
+        try:
+            return now, _target(vm, click, now)
+        except _GoneError:
+            if look == TIP_LOOKS:
+                raise
+    return now, target
 
 
 def _same(vm: Vm, frame: RgbImage, now: RgbImage, target: _Target) -> bool:
@@ -327,6 +338,10 @@ def _in_front(vm: Vm, frame: RgbImage, target: _Target) -> bool:
     return not target.chosen
 
 
+class _GoneError(NotClickedError):
+    """The text is nowhere on the screen."""
+
+
 @dataclass(frozen=True)
 class _Target:
     """The place to click on a frame."""
@@ -354,7 +369,7 @@ def _target(vm: Vm, click: Click, frame: RgbImage) -> _Target:
         if not matches:
             spread = any("\n" in text for text in screen.matching(pattern))
             across = " in one line, only across lines" if spread else ""
-            raise NotClickedError(f"{pattern!r} is not on the screen{across}")
+            raise _GoneError(f"{pattern!r} is not on the screen{across}")
     except (FontsMissingError, SlowPatternError) as error:
         raise NotClickedError(str(error)) from error
     match, chosen = _meant(vm, frame, matches, pattern)
