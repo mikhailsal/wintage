@@ -154,7 +154,9 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `drop`, `drop_at`, 
 - `wheel win98se@try1 3` turns the wheel down, `-3` up. It scrolls what has the focus; Internet Explorer only with the
   pointer over the page, and not within 0.5 s after a click (a step with both waits by itself).
 - In `act` and in recipes `move` is `button = "none"`, and `key --hold` is `hold_seconds` beside `keys`: the last key
-  comes again and again meanwhile, as from a keyboard. Whatever else is asked of the machine waits till it is up.
+  comes again and again meanwhile, as from a keyboard. Several combinations are held one after another, 60 s each at
+  most, and another command on that machine gives up after 30 s of waiting. After a `move` wait for a text:
+  what lights up at once under the pointer is no `--change`.
 - In a text mode (a DOS program on the full screen) `click`, `--at`, `--right`, `--double` and `find` work too: the pointer
   goes from the corner to the cell, 1-2 s each time. The program must show a mouse pointer of the usual kind (a cell with its colours
   exchanged), else `NOT CLICKED` after 5-8 s, as at the prompt of DOS. No drags there. With 50 lines under Windows

@@ -16,7 +16,7 @@ from wintage.clicking import Click, Drop, press, ready
 from wintage.fontfiles import FontsMissingError
 from wintage.fonts import load_fonts
 from wintage.health import BIOS_TICKS, Probe, fpu_loop, parse_registers
-from wintage.holding import held_down, keep_down
+from wintage.holding import COMBO_HOLD_S, held_down, keep_down
 from wintage.image import Region, crop
 from wintage.keys import (
     button_events,
@@ -25,7 +25,7 @@ from wintage.keys import (
     parse_combo,
 )
 from wintage.layouts import check_text
-from wintage.mouse import BUTTON_HOLD_S, COMBO_HOLD_S, drag, holding, move_to, pointer_place, roll
+from wintage.mouse import BUTTON_HOLD_S, drag, holding, move_to, pointer_place, roll
 from wintage.pagelink import PageView, look_at_page
 from wintage.playing import RecipeFailedError, play, words_on_screen
 from wintage.png import RgbImage, parse_ppm, save_png

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from wintage.keys import key_events
 from wintage.qmp import QmpError
+from wintage.typist import HalfTypedError, NotTypedError
 from wintage.uptake import unread, wait_read
 
 if TYPE_CHECKING:
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
     Events = dict[str, object]
 
 REPEAT_AFTER_S, REPEAT_S = 0.5, 0.1  # as a keyboard does
+COMBO_HOLD_S = 0.6  # where the guest does not tell when it has taken a combination
 
 
 @contextlib.contextmanager
@@ -96,12 +98,16 @@ def keep_down(vm: Vm, keys: tuple[str, ...], seconds: float, sleep: Sleep) -> No
 
     A game asks whether a key is down, an editor counts how often it comes. What the guest has not
     read yet is not added to: the keyboard drops what is too much, the end of the key as well.
+    A combination stays for at least as long as Windows may take to look whether ctrl is down.
     """
-    end = time.monotonic() + seconds
+    end = time.monotonic() + (seconds if len(keys) == 1 else max(seconds, COMBO_HOLD_S))
     with held_down(vm.qmp, key_events(keys, down=True), key_events(keys[::-1], down=False)):
-        sleep(min(seconds, REPEAT_AFTER_S))
+        sleep(min(end - time.monotonic(), REPEAT_AFTER_S))
         while (left := end - time.monotonic()) > 0:
             if not unread(vm):
                 vm.qmp.execute("input-send-event", key_events(keys[-1:], down=True))
             sleep(min(left, REPEAT_S))
-        wait_read(vm, sleep)
+        try:
+            wait_read(vm, sleep)
+        except NotTypedError as error:
+            raise HalfTypedError(f"{error} ({'-'.join(keys)} was held)") from error

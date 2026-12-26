@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage.clicking import DRAWN_S, Click
-from wintage.holding import REPEAT_AFTER_S, REPEAT_S
+from wintage.holding import COMBO_HOLD_S, REPEAT_AFTER_S, REPEAT_S
 from wintage.machine import parse_machine
-from wintage.mouse import BUTTON_HOLD_S, COMBO_HOLD_S, DROP_S, NOTCH_S
+from wintage.mouse import BUTTON_HOLD_S, DROP_S, NOTCH_S
 from wintage.png import RgbImage
 from wintage.pointer import NotClickedError
 from wintage.qemu import machine_paths
@@ -550,6 +550,21 @@ def test_a_busy_guest_gets_no_repeats_and_reads_all_before_the_keys_go_up(
     assert keyboard.log.count("+right") == 1
     assert keyboard.log[-2] == "-right"
     assert keyboard.unread == []
+
+
+def test_a_guest_that_stops_reading_is_told_with_the_key_that_was_held(
+    vm: Vm, keyboard: Keyboard
+) -> None:
+    keyboard.unread = [0, 9999]
+    with pytest.raises(HalfTypedError, match="right was held"):
+        vm.press("right", seconds=1)
+    assert keyboard.log[-1] == "-right"
+
+
+def test_a_combination_is_not_held_for_less_than_windows_needs(vm: Vm, keyboard: Keyboard) -> None:
+    vm.press("ctrl-esc", seconds=0.05)
+    assert keyboard.log[:4] == ["+ctrl", "+esc", REPEAT_AFTER_S, "+esc"]
+    assert keyboard.now >= COMBO_HOLD_S
 
 
 def test_a_key_held_goes_up_when_it_is_given_up(vm: Vm, keyboard: Keyboard) -> None:
