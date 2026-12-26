@@ -19,6 +19,12 @@ if TYPE_CHECKING:
 pytest_plugins = ["wintage.pytest_plugin"]
 
 
+@pytest.fixture(autouse=True)
+def _this_computer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Leave it to each test when the variable is read."""
+    monkeypatch.delenv(HOST_ENV, raising=False)
+
+
 @pytest.fixture
 def wintage_workspace(tmp_path: Path) -> Workspace:
     """Make one for each test, as a consumer may."""

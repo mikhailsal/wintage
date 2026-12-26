@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from wintage.farvm import FarVm
 from wintage.hosts import HOST_ENV
 from wintage.throwaway import ready_names
 from wintage.workspace import Workspace, default_root
@@ -25,4 +26,6 @@ def start_windows(start: StartRun, ready: str) -> Vm:
         base = workspace.paths(workspace.machine("win98se"))
         if ready not in ready_names(base) or not base.fonts.is_dir():
             pytest.skip(f"needs win98se with a ready point `{ready}` and its fonts")
-    return start("win98se", ready=ready)
+    vm = start("win98se", ready=ready)
+    assert isinstance(vm, FarVm) == FAR
+    return vm
