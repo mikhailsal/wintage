@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 
-from wintage import qemu
+from wintage import memoryfile, qemu
 from wintage.machine import parse_machine
 from wintage.qemu import LaunchError, build_argv, machine_paths
 from wintage.qmp import QmpClient, QmpClosedError, QmpError
@@ -75,11 +75,11 @@ def test_a_memory_file_that_gets_its_name_late_is_not_refused(
     qmp = FakeQmp(COMPLETED)
     late = threading.Timer(0.2, out.write_bytes, (MEMORY,))
 
-    def completed(_vm: Vm) -> str:
+    def completed(_qmp: object) -> str:
         late.start()
         return "completed"
 
-    monkeypatch.setattr(Vm, "_migration_status", completed)
+    monkeypatch.setattr(memoryfile, "migration_status", completed)
     vm_on(qmp, tmp_path).save_memory(out)
     late.join()
     assert "cont" not in qmp.sent
@@ -88,7 +88,7 @@ def test_a_memory_file_that_gets_its_name_late_is_not_refused(
 def test_a_memory_file_cut_off_by_a_full_disk_is_an_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("wintage.vm.WRITER_TIMEOUT", 0.0)
+    monkeypatch.setattr("wintage.memoryfile.WRITER_TIMEOUT", 0.0)
     out = tmp_path / "memory"
     out.write_bytes(b"an older one")
     # QEMU says "completed" also when `cat` could not write the end: here after 1 block.
@@ -121,7 +121,7 @@ def test_an_interrupted_save_goes_on_over_a_new_connection(
 def test_a_save_that_takes_too_long_is_an_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("wintage.vm.SAVE_MEMORY_TIMEOUT", -1.0)
+    monkeypatch.setattr("wintage.memoryfile.SAVE_MEMORY_TIMEOUT", -1.0)
     qmp = FakeQmp({"status": "active"})
     with pytest.raises(QmpError, match=r"saving the memory to .*: active"):
         vm_on(qmp, tmp_path).save_memory(tmp_path / "memory")

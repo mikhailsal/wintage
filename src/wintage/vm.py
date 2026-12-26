@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import contextlib
 import re
-import shlex
 import tempfile
 import time
 from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from wintage.cddrive import Put, put
+from wintage.acting import perform
+from wintage.carried import here
+from wintage.cddrive import Put, put, put_back
 from wintage.clicking import Click, Drop, press, ready
 from wintage.fontfiles import FontsMissingError
 from wintage.fonts import load_fonts
@@ -25,6 +26,7 @@ from wintage.keys import (
     parse_combo,
 )
 from wintage.layouts import check_text
+from wintage.memoryfile import go_on, save_memory
 from wintage.mouse import BUTTON_HOLD_S, drag, holding, move_to, pointer_place, roll
 from wintage.pagelink import PageView, look_at_page
 from wintage.playing import RecipeFailedError, play, words_on_screen
@@ -46,13 +48,15 @@ from wintage.win9x import TextModeError, read_front
 from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Mapping
     from contextlib import AbstractContextManager
 
-    from wintage.acting import Outcome
+    from wintage.acting import Outcome, Step
     from wintage.front import Front
     from wintage.machine import Machine
+    from wintage.playing import Played
     from wintage.qemu import MachinePaths
+    from wintage.recipe import Recipe
     from wintage.screentext import ScreenText
     from wintage.waiting import AnyScreen, WaitResult
 
@@ -63,8 +67,6 @@ PRESS_PAUSE_S = 0.04
 TYPE_HOLD_S = 0.04
 MEMORY_PART = 16 << 20
 DOUBLE_PAUSE_S = 0.08  # Windows takes two clicks within 0.5 s as a double one
-SAVE_MEMORY_TIMEOUT = 120.0
-WRITER_TIMEOUT = 10.0  # s for the last piece of the memory to reach the disk
 _STATE_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")  # it goes into a command line
 _BOOT_ORDER = re.compile(r"(?!.*(.).*\1)[acdn]{1,3}")
 _HMP_ERROR = re.compile(r"^(Error|error):|Could not|does not", re.MULTILINE)
@@ -307,10 +309,14 @@ class Vm:
         return holding(self, keys, sleep)
 
     def drag_to(
-        self, place: tuple[int, int], button: str, sleep: Sleep, held: tuple[str, ...] = ()
+        self,
+        place: tuple[int, int],
+        button: str = "left",
+        sleep: Sleep | None = None,
+        held: tuple[str, ...] = (),
     ) -> None:
         """Press a mouse button where the pointer is, and release it at another place."""
-        drag(self, place, button, sleep, held)
+        drag(self, place, button, sleep or time.sleep, held)
 
     def click(
         self,
@@ -364,7 +370,7 @@ class Vm:
         what it waited for and what the screen says, and names the file with its picture.
         """
         loaded = find_recipe(self.recipes / self.machine.name, recipe)
-        played = play(self, loaded, values)
+        played = self.go_through(loaded, values)
         if played.ok:
             return played.outcome
         frame, picture = played.outcome.frame, ""
@@ -377,6 +383,14 @@ class Vm:
                 picture = f"\nno picture: {error}"
         words = words_on_screen(self, played.outcome)
         raise RecipeFailedError(f"{played.end}{picture}\nscreen:\n{words}", played.outcome)
+
+    def go_through(self, recipe: Recipe, values: Mapping[str, str]) -> Played:
+        """Do the steps of a recipe; how it went is told, not raised."""
+        return play(self, recipe, values)
+
+    def perform(self, step: Step) -> Outcome:
+        """Click, type, press, then wait, all in one step; how it ended is told, not raised."""
+        return perform(self, step)
 
     def failure_picture(self, recipe: str) -> Path:
         """Return where to put the picture of a recipe that failed."""
@@ -391,7 +405,11 @@ class Vm:
 
     def put(self, *files: Path) -> Put:
         """Give the guest files and folders of this computer, on a CD (see wintage.cddrive)."""
-        return put(self, files)
+        return put(self, [here(file) for file in files])
+
+    def put_back(self) -> str | None:
+        """Take that CD out, put in the one from before; return its file."""
+        return put_back(self)
 
     def set_boot_order(self, drives: str) -> None:
         """Boot from these drives (``d``: the CD, ``c``: the disk) from the next reset on.
@@ -418,47 +436,11 @@ class Vm:
         The machine stays paused, so its disk keeps matching the file; if saving fails, it
         runs on. ``throwaway.save_ready`` keeps the two together.
         """
-        try:
-            self.qmp.execute("stop")
-            out.unlink(missing_ok=True)
-            self._write_memory(out)
-        except BaseException:  # also Ctrl+C: a machine left paused looks hung
-            self.go_on()
-            raise
+        save_memory(self.qmp, out)
 
     def go_on(self) -> None:
-        """Run on after a memory save that failed or is not wanted, if QEMU is still there.
-
-        The connection is a new one: an interrupted one may still get the answer to an old command.
-        """
-        self.qmp.close()
-        with contextlib.suppress(OSError, QmpError):
-            self.qmp.connect()
-            with contextlib.suppress(QmpError):  # nothing to cancel is no reason to stay paused
-                self.qmp.execute("migrate_cancel")
-            self.qmp.execute("cont")
-
-    def _write_memory(self, out: Path) -> None:
-        # QEMU does not look at how `cat` ended, and a full disk can cut off the last piece.
-        # So the file gets its name only when `cat` has written all of it.
-        part, done = shlex.quote(f"{out}.part"), shlex.quote(str(out))
-        self.qmp.execute("migrate", {"uri": f"exec:cat > {part} && mv {part} {done}"})
-        deadline = time.monotonic() + SAVE_MEMORY_TIMEOUT
-        while (status := self._migration_status()) != "completed":
-            if status in ("failed", "cancelled") or time.monotonic() > deadline:
-                raise QmpError(f"saving the memory to {out}: {status}")
-            time.sleep(0.05)
-        deadline = time.monotonic() + WRITER_TIMEOUT  # `cat` and `mv` may end after QEMU is done
-        while not out.is_file():
-            if time.monotonic() < deadline:
-                time.sleep(0.01)
-                continue
-            Path(f"{out}.part").unlink(missing_ok=True)
-            raise QmpError(f"saving the memory to {out}: not all of it was written (disk full?)")
-
-    def _migration_status(self) -> str:
-        result = self.qmp.execute("query-migrate")
-        return str(result.get("status")) if isinstance(result, dict) else "unknown"
+        """Run on after a memory save that failed or is not wanted, if QEMU is still there."""
+        go_on(self.qmp)
 
 
 def reader_of(machine: Machine, paths: MachinePaths) -> Reader:

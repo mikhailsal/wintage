@@ -64,6 +64,23 @@ wintage --host server proxy --host site.ru=127.0.0.1:8000
 those of your computer; `ie-proxy`, the text of the page and `page` work as ever ([web-proxy.md](web-proxy.md)).
 The port must be free on the other computer: with two people there, take another (`--port`).
 
+## Tests
+With `WINTAGE_HOST` set, the fixture `wintage_run` starts its machine there, and the test stays here:
+
+```sh
+WINTAGE_HOST=server uv run pytest tests/test_site.py
+```
+
+`click`, `wait`, `play`, `put`, `frame` and the rest of `Vm` work as ever, with files of this computer; errors come
+back as the same exceptions. One SSH connection holds the run, and when it ends, by Ctrl+C or `kill -9` too, the run is deleted.
+If the network is gone without a word, the other computer may take hours to notice: `wintage --host server down` the run then.
+- `wintage_proxy` is reached by the guest there with no more ado.
+- A server of your own: `address = wintage_site(port)` gives the address for the guest, `http://10.0.2.2:<port>`, and
+  makes the tunnel if one is needed.
+- For a whole step (`acting.Step`) call `vm.perform(step)`, not `perform(vm, step)`: it is done there in one go.
+- `vm.paths` names files of the other computer: a test cannot open them, and `vm.save_memory` is refused. `wintage_host` is None on this computer.
+- Both computers need the same version of wintage.
+
 ## AI agents
 `wintage --host server mcp` is the MCP server of the other computer. In `.mcp.json`:
 ```json

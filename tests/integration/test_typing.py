@@ -11,12 +11,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 from startmenu import open_start
+from windows import start_windows
 
 from wintage.layouts import RUSSIAN, US
-from wintage.throwaway import ready_names
 from wintage.typist import NotTypedError
 from wintage.waiting import WaitSpec
-from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
     from wintage.pytest_plugin import StartRun
@@ -28,11 +27,7 @@ FIRST, SECOND = 'Привет, "World"! Счёт №5: [a/b]; ёж.', "Цена 
 
 
 def test_text_comes_out_as_given_in_windows_and_in_dos(wintage_run: StartRun) -> None:
-    workspace = Workspace(default_root())
-    base = workspace.paths(workspace.machine("win98se"))
-    if "desktop" not in ready_names(base) or not base.fonts.is_dir():
-        pytest.skip("needs win98se with a ready point `desktop` and its fonts")
-    vm = wintage_run("win98se", ready="desktop")
+    vm = start_windows(wintage_run, "desktop")
     vm.press("meta_l-r")
     vm.wait(WaitSpec(window="^Запуск программы$", stable=1))
     vm.type_text("notepad\n")

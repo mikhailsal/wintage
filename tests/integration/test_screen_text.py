@@ -18,13 +18,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unit"))
 from letters import fnt, fon
 from startmenu import open_start
+from windows import start_windows
 
 from wintage.fontfiles import fetch_fonts
 from wintage.machine import Disk, load_machine
 from wintage.qemu import LaunchError, MachinePaths, machine_paths
 from wintage.screentext import ScreenText
-from wintage.throwaway import ready_names
-from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
     from wintage.pytest_plugin import StartRun
@@ -91,11 +90,7 @@ def test_fonts_come_from_the_disk_and_the_disk_stays_as_it_was(tmp_path: Path) -
 
 
 def test_a_windows_98_menu_is_found_by_its_words(wintage_run: StartRun) -> None:
-    workspace = Workspace(default_root())
-    base = workspace.paths(workspace.machine("win98se"))
-    if "desktop" not in ready_names(base) or not base.fonts.is_dir():
-        pytest.skip("needs win98se with a ready point `desktop` and its fonts")
-    vm = wintage_run("win98se", ready="desktop")
+    vm = start_windows(wintage_run, "desktop")
     screen = open_start(vm)
     assert isinstance(screen, ScreenText)
     assert screen.contains(r"Выполнить\.\.\.")
