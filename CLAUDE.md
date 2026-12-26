@@ -211,7 +211,7 @@ Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` 
 - `turn M up:0.5 :0.2 ctrl` lets the machine run only while these keys are down (`:0.2`: nothing pressed; no time: 0.1 s),
   then it stands still, its clock too, until the next turn. Look and think as long as you like: the program cannot
   tell. `turn M` alone stops it where it is, `turn M --go-on` lets it run on.
-- `--frames 4` takes so many pictures (9 at most), evenly over the turn, to see how something moves: all in one PNG, in rows. In MCP each is a picture.
+- `--frames 4` takes so many pictures (9 at most), evenly over the turn, to see how something moves: all in one PNG, in rows. In MCP each is a picture (`save_to`: all in one).
 - `text`, `find`, `front`, `shot` and a mere look work while it stands still. `click`, `key`, `type`, `wait`, `put` and recipes let
   it run for as long as they take, and then it stands still again. In a test so do `vm.perform` and `vm.put`, but not
   `vm.press` or `vm.wait_for_text`: call `vm.turn(go_on=True)` before those.

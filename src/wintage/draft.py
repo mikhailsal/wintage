@@ -65,6 +65,7 @@ class _Drafted:
     ok: bool
     then: Shown | None = None  # the screen when the next step began: a web page tells late
     notes: list[str] = field(default_factory=list)
+    over: bool = False  # of a turn: the guest ran on its own after it
 
     @property
     def sure(self) -> bool:
@@ -145,6 +146,7 @@ def _joined(entries: Sequence[Entry]) -> list[_Drafted | str]:
         last = items[-1] if items and isinstance(items[-1], _Drafted) else None
         if last is not None:
             last.then = entry.before or last.then
+            last.over |= bool(entry.did) and "turn" not in entry.did
         if _refused(entry):
             continue
         if "play" in entry.did or "put" in entry.did:
@@ -172,7 +174,7 @@ def _add_look(items: list[_Drafted | str], last: _Drafted | None, entry: Entry) 
 
 def _one_turn(last: _Drafted | None, entry: Entry) -> bool:
     """Add a turn to the one before it: the machine stood still between them."""
-    if last is None or not (last.ok and entry.ok) or "go_on" in last.fields:
+    if last is None or not (last.ok and entry.ok) or last.over or "go_on" in last.fields:
         return False
     before, moves = last.fields.get("turn"), entry.did.get("turn")
     if not isinstance(before, list) or not isinstance(moves, list):

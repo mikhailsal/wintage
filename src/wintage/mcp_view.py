@@ -12,7 +12,7 @@ from wintage.carried import here
 from wintage.clicking import FIELDS, Click
 from wintage.fontfiles import FontsMissingError
 from wintage.highlight import in_text, in_windows
-from wintage.image import Region, crop
+from wintage.image import Region, crop, sheet
 from wintage.mcp_server import JsonObject, text
 from wintage.png import encode_png, read_png
 from wintage.screentext import ScreenText
@@ -138,13 +138,14 @@ class View:
             active = self.active and outcome.screen is None
             words, notes = _read(vm, frame, outcome.screen, active=active)
             head += notes
-        if part and ((self.show is None and not words) or "image" in (self.show or ())):
-            earlier = (_part(each, self.crop) for each in outcome.frames[:-1])
-            pictures += [*(each for each in earlier if each), part]
+        earlier = (_part(each, self.crop) for each in outcome.frames[:-1])
+        taken = [*(each for each in earlier if each), part] if part else []
+        if (self.show is None and not words) or "image" in (self.show or ()):
+            pictures += taken
         if "changes" in (self.show or ()) and outcome.changed is not None:
             pictures.append(crop(frame, outcome.changed))
         if self.save_to is not None:
-            head.append(_save(part, self.save_to) if part else "NOT saved: no picture")
+            head.append(_save(sheet(taken), self.save_to) if taken else "NOT saved: no picture")
         said = "\n".join(head) + (f"\n{words}" if words else "")
         return [text(said), *(_image(picture) for picture in pictures)]
 

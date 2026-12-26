@@ -33,6 +33,7 @@ from wintage.pagelink import PROXY
 from wintage.pointer import KNOWN as POINTER_SPOTS
 from wintage.pruning import is_left, owned
 from wintage.qemu import LaunchError, MachinePaths, machine_paths, running_pid, start, stop
+from wintage.turns import stand_still, stands_still
 from wintage.vm import connect
 
 if TYPE_CHECKING:
@@ -400,6 +401,7 @@ def _freeze(vm: Vm, record: Record, point: ReadyPoint, new: ReadyPoint) -> Path 
     cdrom = cd_in_drive(vm)
     if is_ours(vm, cdrom):  # it goes with the run
         raise LaunchError("the CD in the drive is one of `put`: first `wintage put ... --back`")
+    still = stands_still(vm)
     shutil.rmtree(new.folder, ignore_errors=True)
     new.folder.parent.mkdir(exist_ok=True)
     new.folder.mkdir(mode=PRIVATE)
@@ -418,6 +420,8 @@ def _freeze(vm: Vm, record: Record, point: ReadyPoint, new: ReadyPoint) -> Path 
     except BaseException:
         shutil.rmtree(new.folder)
         vm.go_on()
+        if still:  # between two turns
+            stand_still(vm.qmp)
         raise
     return layer
 

@@ -201,7 +201,10 @@ def test_a_key_that_is_down_comes_again_as_from_a_keyboard(game: Game) -> None:
 
 
 def test_a_turn_without_moves_only_stops_it_and_go_on_lets_it_run(game: Game) -> None:
-    stopped = perform(cast("Vm", game), Step(turn=Turn()), game.sleep)
+    for _ in range(2):  # the second one does not let it run for a moment
+        stopped = perform(cast("Vm", game), Step(turn=Turn()), game.sleep)
+        assert game.log.pop() == "stop 0.00"
+        assert not game.log
     assert (game.state, stopped.message) == (
         "paused",
         "0 s of its time went by; the machine stands still until the next turn",
@@ -300,6 +303,8 @@ def test_turns_one_after_another_are_one_step_of_a_draft() -> None:
     assert len(drafted(entry(end), entry(up))) == 2
     assert len(drafted(entry(up, ok=False), entry(up))) == 2
     assert len(drafted(entry(Turn(("up:40",))), entry(Turn(("up:40",))))) == 2
+    late = Entry({"until_text": "Won"}, False, "TIMEOUT", None, None)  # noqa: FBT003
+    assert len(drafted(entry(up), late, entry(up))) == 2  # the guest ran on in between
     look = Entry({"until_text": "Won"}, True, "", None, None)  # noqa: FBT003
     assert drafted(entry(up), look) == [{"turn": ["up:0.5"]}, {"until_text": "Won"}]
 
@@ -349,6 +354,8 @@ def test_the_command_saves_all_pictures_as_one(
     assert cli.main(root + turn) == 0
     assert read_png(shot).width == 6
     assert "stands still" in capsys.readouterr().out
+    assert cli.main([*root, *turn, "--region", "5,5,9,9"]) == 0  # the moves are made
+    assert "NO PICTURE" in capsys.readouterr().err
     assert cli.main([*root, "turn", "m", "--go-on"]) == 0
     assert quick.state == "running"
     quick.state = "shutdown"
@@ -363,6 +370,27 @@ def test_the_command_saves_all_pictures_as_one(
         assert words in capsys.readouterr().err
 
 
+def test_other_commands_let_it_run_meanwhile_and_show_where_it_stands(
+    quick: Game, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def press(combo: str, _sleep: object, _seconds: float) -> None:
+        quick.log.append(f"{combo} while {quick.state}")
+
+    monkeypatch.setattr(quick, "press", press, raising=False)
+    monkeypatch.setattr(quick, "wait", lambda spec, reference: Game.wait(quick, spec, reference, 0))
+    monkeypatch.setattr(cli, "running", _Running(quick))
+    monkeypatch.setattr(cli, "recording", lambda _vm, _fields: _Recorded())
+    quick.state, shot = "paused", tmp_path / "s.png"
+    words = ["--root", str(tmp_path), "key", "m", "ret", "--shot", str(shot)]
+    assert cli.main(words) == 0
+    assert quick.log == ["cont 0.00", "ret while running", "stop 0.00"]
+    assert cli.main([*words, "--change"]) == 0
+    assert "stands still again" in capsys.readouterr().out
+    assert times((read_png(shot),)) == [100]
+    assert quick.log[-1] == "stop 1.00"
+    assert quick.state == "paused"
+
+
 def test_the_tool_returns_every_picture_in_order(quick: Game, tmp_path: Path) -> None:
     class Quick(Cancel):
         def sleep(self, seconds: float) -> None:
@@ -372,6 +400,10 @@ def test_the_tool_returns_every_picture_in_order(quick: Game, tmp_path: Path) ->
     told = toolbox.turn({"machine": "m", "moves": ["up:0.4"], "frames": 2}, Quick())
     assert [each["type"] for each in told] == ["text", "image", "image"]
     assert quick.state == "paused"
+    shot = tmp_path / "all.png"
+    asked = {"machine": "m", "moves": ["up"], "frames": 2, "save_to": str(shot)}
+    toolbox.turn(asked, Quick())
+    assert read_png(shot).width == 6  # all of them
 
 
 def test_the_tool_understands_its_arguments() -> None:

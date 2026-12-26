@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -36,7 +37,11 @@ def cmd_turn(workspace: Workspace, args: argparse.Namespace) -> int:
         if not outcome.ok:
             return EXIT_MACHINE
         if args.shot is not None:
-            picture = sheet([crop(frame, args.region) for frame in outcome.frames])
+            try:
+                picture = sheet([crop(frame, args.region) for frame in outcome.frames])
+            except ValueError as error:  # the moves are made: that is no failure of the turn
+                print(f"NO PICTURE: {error}", file=sys.stderr)
+                return 0
             width, height = save_png(picture, here(args.shot))
             print(f"{args.shot}: {width}x{height}")
     return 0

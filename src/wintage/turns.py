@@ -111,10 +111,10 @@ def awake(vm: Vm, *, still: bool) -> Iterator[None]:
         vm.qmp.execute("cont")
         yield
     finally:
-        _freeze(vm.qmp)
+        stand_still(vm.qmp)
 
 
-def _freeze(qmp: QmpClient) -> None:
+def stand_still(qmp: QmpClient) -> None:
     """Pause the machine whatever has happened. If it is gone, others will tell."""
     with contextlib.suppress(OSError, QmpError):
         if qmp.unanswered:  # the answer to an old command may be on its way: begin anew
@@ -131,10 +131,13 @@ def take(vm: Vm, turn: Turn, sleep: Sleep) -> list[RgbImage]:
     if (status := vm.status()) not in ("running", STILL):
         raise MachineStateError(f"no turn: the machine is not running ({status})")
     clock = _Clock(vm, sleep, turn)
-    with awake(vm, still=bool(turn.moves) or not turn.go_on):
-        clock.start()
-        for move in turn.parsed:
-            clock.make(move)
+    if turn.moves:
+        with awake(vm, still=True):
+            clock.start()
+            for move in turn.parsed:
+                clock.make(move)
+    else:  # not for a moment does it run
+        vm.qmp.execute("stop")
     pictures = [*clock.pictures, vm.frame()]
     if turn.go_on:
         vm.qmp.execute("cont")

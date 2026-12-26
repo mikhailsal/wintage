@@ -204,10 +204,10 @@ def _do(workspace: Workspace, args: argparse.Namespace, step: Step) -> int:
         done = step
         # Before the journal's entry: an input that never began does not belong in a draft.
         reference = vm.frame() if step.acts and step.wait else None
-        still = stands_still(vm)  # between turns: it runs only for this
-        with recording(vm, step_fields(step)) as result, awake(vm, still=still):
+        with recording(vm, step_fields(step)) as result:
             if step.acts:
-                done, reference = give_input(vm, step, reference)
+                with awake(vm, still=stands_still(vm)):  # between turns it runs only for this
+                    done, reference = give_input(vm, step, reference)
             code = run_wait(vm, done.wait, args, reference)
             result.ok, result.message = True, "done"
         return code

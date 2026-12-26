@@ -44,6 +44,9 @@ class FakeVm:
     probes: list[Probe] = field(default_factory=list)
     frames: list[RgbImage] = field(default_factory=lambda: [BLACK])
 
+    def status(self) -> str:
+        return "running"
+
     def wait(self, _spec: WaitSpec, _reference: RgbImage | None = None) -> WaitResult:
         if isinstance(self.outcome, Exception):
             raise self.outcome
@@ -248,6 +251,9 @@ def test_the_waits_own_timeout_stays_a_timeout() -> None:
 
 class GoneVm(FakeVm):
     """A machine whose QEMU has exited: there is no screen left to take."""
+
+    def status(self) -> str:
+        raise QmpClosedError("QEMU closed the QMP connection")
 
     def frame(self) -> RgbImage:
         raise QmpClosedError("QEMU closed the QMP connection")
