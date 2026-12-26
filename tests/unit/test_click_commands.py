@@ -86,14 +86,36 @@ def test_the_tool_clicks_first(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     monkeypatch.setattr(mcp_tools, "recording", recording)
     monkeypatch.setattr(mcp_tools, "perform", perform)
     given = {"machine": "m@r", "click": "OK", "button": "right", "double": True, "wheel": -2}
+    given |= {"keys": ["right"], "hold_seconds": 1.5}
     with pytest.raises(StoppedError):
         mcp_tools.Toolbox(Workspace(tmp_path)).act(given, Cancel())
-    assert steps == [Step(wheel=-2, click=Click("OK", button="right", double=True))]
+    click = Click("OK", button="right", double=True)
+    assert steps == [Step(keys=("right",), click=click, wheel=-2, hold_seconds=1.5)]
 
 
 def test_the_tool_drags() -> None:
     assert click_of({"click": "a", "drop": "b"}) == Click("a", drop=Drop("b"))
     assert click_of({"click_at": "1,2", "drop_at": "3,4"}) == Click(at=(1, 2), drop=Drop(at=(3, 4)))
+
+
+def test_commands_that_point_and_that_hold_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    steps: list[Step] = []
+
+    def do(_workspace: Workspace, _args: argparse.Namespace, step: Step) -> int:
+        steps.append(step)
+        return 0
+
+    monkeypatch.setattr(cli, "_do", do)
+    assert cli.main(["move", "m", "OK"]) == 0
+    assert cli.main(["move", "m", "--at", "3,4"]) == 0
+    assert cli.main(["key", "m", "right-spc", "--hold", "2"]) == 0
+    assert steps == [
+        Step(click=Click("OK", button="none")),
+        Step(click=Click(at=(3, 4), button="none")),
+        Step(keys=("right-spc",), hold_seconds=2),
+    ]
+    assert cli.main(["move", "m"]) == EXIT_USAGE
+    assert cli.main(["key", "m", "a", "--hold", "99"]) == EXIT_USAGE
 
 
 def test_the_command_turns_the_wheel(monkeypatch: pytest.MonkeyPatch) -> None:

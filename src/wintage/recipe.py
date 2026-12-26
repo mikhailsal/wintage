@@ -126,7 +126,8 @@ def _filled(step: Step, values: Mapping[str, str]) -> Step:
         click = replace(click, text=pattern(click.text))
     if click is not None and click.drop is not None and click.drop.text is not None:
         click = replace(click, drop=Drop(pattern(click.drop.text)))
-    return Step(_put(step.text, lambda name: values[name]), step.keys, spec, click, step.wheel)
+    typed = _put(step.text, lambda name: values[name])
+    return replace(step, text=typed, wait=spec, click=click)
 
 
 def _put(text: str, value: Callable[[str], str]) -> str:
@@ -196,6 +197,7 @@ def _read_step(table: Table, folder: Path) -> Step:
     stable, timeout = table.seconds("stable", 0.0), table.seconds("timeout", 60.0)
     clicked: dict[str, object] = {name: table.optional_text(name) for name in FIELDS}
     clicked["double"], wheel = table.boolean("double", default=False), table.integer("wheel", 0)
+    held = table.seconds("hold_seconds", 0.0)
     table.finish()
     if all(each is None for each in (text, window, line, image)) and not change and stable <= 0:
         raise table.fail("it waits for nothing: add until_text or until_window, or `stable = 1`")
@@ -213,7 +215,7 @@ def _read_step(table: Table, folder: Path) -> Step:
             fail_text=fail_text,
             image_file=file,
         )
-        return Step(typed, keys, spec, Click.of(clicked), wheel)
+        return Step(typed, keys, spec, Click.of(clicked), wheel, held)
     except (OSError, ValueError) as error:
         raise table.fail(str(error)) from error
 

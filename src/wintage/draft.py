@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from wintage.machine import Machine
     from wintage.qemu import MachinePaths
 
-INPUT = (*FIELDS, "double", "wheel", "type", "keys")
+INPUT = (*FIELDS, "double", "wheel", "type", "keys", "hold_seconds")
 SAID = ("until_text", "until_window", "until_highlighted")  # looked for on the whole screen
 PATTERNS = ("click", "drop", *SAID, "fail_text")
 WALKING = {"up", "down", "left", "right", "home", "end", "pgup", "pgdn"}  # through a menu

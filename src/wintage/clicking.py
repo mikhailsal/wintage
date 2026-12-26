@@ -28,7 +28,8 @@ if TYPE_CHECKING:
     from wintage.screentext import Match
     from wintage.vm import Vm
 
-BUTTONS = ("left", "right")
+NO_BUTTON = "none"  # only point at it
+BUTTONS = ("left", "right", NO_BUTTON)
 HELD = ("ctrl", "shift")
 DRAWN_S = 0.15  # the pointer is drawn at its new place, and what it points at has lit up
 CARET_LOOKS, CARET_S = 12, 0.1  # a caret blinks each 0.5 s
@@ -106,6 +107,8 @@ class Click:
             raise ValueError(f"no mouse button {self.button!r}: {' or '.join(BUTTONS)}")
         if self.drop is not None and self.double:
             raise ValueError("a double click drags nothing")
+        if self.button == NO_BUTTON and (self.drop is not None or self.double or self.hold):
+            raise ValueError("with no button there is no double click, no drag and nothing to hold")
         if set(self.hold) - set(HELD) or len(set(self.hold)) != len(self.hold):
             held = "-".join(self.hold)
             raise ValueError(f"hold ctrl, shift or ctrl-shift during a click, not {held!r}")
@@ -147,6 +150,8 @@ class Click:
         what = repr(self.text) if self.at is None else f"{self.at[0]},{self.at[1]}"
         if self.drop is not None:
             return f"{how} drag {what} {self.drop.describe()}".strip()
+        if self.button == NO_BUTTON:
+            return f"point at {what}"
         return f"{how} click {what}".strip()
 
 
@@ -211,7 +216,9 @@ def ready(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> Iterator[Aimed
 
 
 def press(vm: Vm, click: Click, aimed: Aimed, sleep: Sleep) -> None:
-    """Click where the pointer is, or drag from there."""
+    """Click where the pointer is, or drag from there; with no button leave it at that."""
+    if click.button == NO_BUTTON:
+        return
     if aimed.drop is None:
         vm.press_button(click.button, double=click.double, sleep=sleep)
     else:
