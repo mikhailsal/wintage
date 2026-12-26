@@ -422,8 +422,8 @@ class Toolbox:
             "files": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "Absolute paths of files and folders of the computer wintage runs "
-                "on; they stand in the root of the CD, those of an earlier put are gone",
+                "description": "Absolute paths of files and folders; "
+                "they stand in the root of the CD, those of an earlier put are gone",
             },
             "back": {"type": "boolean", "description": "Put the CD in that was there before"},
         }

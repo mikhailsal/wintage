@@ -27,11 +27,12 @@ from wintage.carried import Carried, carrying
 from wintage.streams import own_streams
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from _typeshed import ReadableBuffer as Buffer
 
 PROTOCOL = 1
+COPY = 1 << 20
 INTERRUPTED = 130  # the exit code after Ctrl+C, as shells have it
 
 
@@ -74,6 +75,39 @@ def _text_to(answer: Answer, kind: str) -> io.TextIOWrapper:
     """Return an output for texts, whose lines go out as they come."""
     raw = io.BufferedWriter(Told(answer, kind))
     return io.TextIOWrapper(raw, "utf-8", "surrogateescape", line_buffering=True)
+
+
+def _parts(reader: BinaryIO, size: int) -> Iterator[bytes]:
+    while size:
+        part = reader.read(min(size, COPY))
+        if not part:
+            raise EOFError
+        size -= len(part)
+        yield part
+
+
+def copy_bytes(reader: BinaryIO, to: BinaryIO, size: int) -> None:
+    """Copy so many bytes; EOFError if there are fewer."""
+    to.writelines(_parts(reader, size))
+
+
+def unload(reader: BinaryIO, size: int, folder: Path) -> None:
+    """Unpack an archive of so many bytes into a new folder.
+
+    After an OSError, as of a full disk, the reader stands behind the archive all the same.
+    """
+    parts = _parts(reader, size)
+    try:
+        with tempfile.TemporaryFile(dir=folder.parent) as file:
+            for part in parts:
+                file.write(part)
+            file.seek(0)
+            with tarfile.open(fileobj=file, mode="r:") as archive:
+                archive.extractall(folder, filter="data")  # nothing outside of the folder
+    except (OSError, tarfile.TarError) as error:
+        for _ in parts:
+            pass
+        raise OSError(f"the files did not get to the other computer: {error}") from error
 
 
 def _take_files(reader: BinaryIO, folder: Path) -> None:

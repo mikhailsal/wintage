@@ -19,7 +19,8 @@ from wintage.hosts import Host, HostError, no_answer
 from wintage.parcel import NoParcelError, pack, receive
 from wintage.qmp import QmpClient, QmpClosedError
 from wintage.remote import Cargo
-from wintage.session import COPY, Answer, Call, Wanted
+from wintage.serving import copy_bytes
+from wintage.session import Answer, Call, Wanted
 from wintage.vm import Vm
 
 if TYPE_CHECKING:
@@ -73,8 +74,8 @@ class Line:
         self._whole = False  # until the answer is here: Ctrl+C may come between
         try:
             self._to.write(data)
-            while cargo is not None and (part := cargo.read(COPY)):
-                self._to.write(part)
+            if cargo is not None and isinstance(wanted, Call):
+                copy_bytes(cargo, self._to, wanted.cargo)
             self._to.flush()
             answer = receive(self._from)
         except (EOFError, BrokenPipeError) as error:

@@ -57,6 +57,11 @@ from wintage.waiting import FailureSeenError, WaitTimeoutError
 
 SEEN = RgbImage(4, 2, bytes((1, 2, 3)) * 8)
 
+if Path("small-disk").exists():
+    import resource, signal
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 20, 1 << 20))
+
 class FakeQmp:
     def execute(self, command, arguments=None):
         if command == "human-monitor-command":
@@ -169,6 +174,16 @@ def test_files_and_folders_go_to_the_guest_there(vm: FarVm, tmp_path: Path) -> N
     assert vm.status() == "running", "the archive was not read to its end"
     with pytest.raises(DiscError, match="no such file"):
         vm.put(tmp_path / "nothing")
+
+
+def test_a_full_disk_there_is_told(host: Host, tmp_path: Path) -> None:
+    (tmp_path / "there" / "small-disk").write_text("")
+    big = tmp_path / "big.bin"
+    big.write_bytes(os.urandom(3 << 20))
+    with far_throwaway(host, "win98se") as vm:
+        with pytest.raises(OSError, match="did not get to the other computer"):
+            vm.put(big)
+        assert vm.status() == "running"
 
 
 def test_a_recipe_of_this_computer_is_played_there(vm: FarVm, tmp_path: Path) -> None:

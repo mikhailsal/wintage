@@ -16,6 +16,7 @@ import json
 import logging
 import threading
 from collections import deque
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -23,6 +24,7 @@ from wintage import __version__
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
+    from contextlib import AbstractContextManager
 
 JsonObject = dict[str, object]
 
@@ -216,12 +218,18 @@ class Server:
         instructions: str,
         send: Callable[[JsonObject], None],
         expected: tuple[type[Exception], ...] = (ValueError,),
+        around: Callable[[str | int], AbstractContextManager[object]] = nullcontext,
     ) -> None:
-        """Take the tools; an ``expected`` error of theirs is told without a traceback."""
+        """Take the tools; an ``expected`` error of theirs is told without a traceback.
+
+        ``around(its id)`` is asked for as soon as a call is taken on, and the call runs within
+        it: its errors are those of the tool.
+        """
         self._tools = {tool.name: tool for tool in tools}
         self._instructions = instructions
         self._send = send
         self._expected = expected
+        self._around = around
         self._sending = threading.Lock()
         self._initialized = False
         self._calls: dict[str | int, Cancel] = {}
@@ -326,10 +334,11 @@ class Server:
         if key in self._calls:
             raise RpcError(INVALID_REQUEST, f"a call with the id {key!r} still runs")
         cancel = self._calls[key] = Cancel()
+        around = self._around(key)
 
         def work() -> None:
             try:
-                result = self._run(tool, arguments, cancel)
+                result = self._run(tool, arguments, cancel, around)
             except CancelledCallError:
                 return
             finally:
@@ -342,14 +351,24 @@ class Server:
             self._lines.submit(machine if isinstance(machine, str) else "", work)
         except RuntimeError as error:
             del self._calls[key]
+            with suppress(*self._expected), around:
+                pass  # so that it clears up
             raise RpcError(INTERNAL_ERROR, f"the call was not begun: {error}") from error
 
-    def _run(self, tool: Tool, arguments: JsonObject, cancel: Cancel) -> JsonObject:
+    def _run(
+        self,
+        tool: Tool,
+        arguments: JsonObject,
+        cancel: Cancel,
+        around: AbstractContextManager[object],
+    ) -> JsonObject:
         """Run a tool; its failure is a result too, for the agent to read."""
-        cancel.sleep(0)  # given up while it stood in line
         try:
-            tool.check(arguments)
-            return {"content": tool.run(arguments, cancel), "isError": False}
+            with around:
+                cancel.sleep(0)  # given up while it stood in line
+                tool.check(arguments)
+                content = tool.run(arguments, cancel)
+            return {"content": content, "isError": False}  # noqa: TRY300 - `else` reads worse here
         except CancelledCallError:
             raise
         except self._expected as error:

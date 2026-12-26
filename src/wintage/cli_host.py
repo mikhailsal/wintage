@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 
 from wintage.cli_proxy import port_number
 from wintage.hosts import HOST_ENV, HostError, host_of, tunnel
-from wintage.remote import run_there, serve_agents_there
+from wintage.mcp_relay import serve_agents_there
+from wintage.remote import run_there
 from wintage.targets import UsageError
 
 if TYPE_CHECKING:

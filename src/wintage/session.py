@@ -10,7 +10,6 @@ from __future__ import annotations
 import os
 import queue
 import signal
-import tarfile
 import tempfile
 import threading
 from dataclasses import dataclass, field
@@ -19,7 +18,7 @@ from typing import TYPE_CHECKING, BinaryIO
 
 from wintage.carried import Carried, carrying
 from wintage.parcel import pack, receive
-from wintage.serving import INTERRUPTED
+from wintage.serving import INTERRUPTED, unload
 from wintage.streams import own_streams
 from wintage.throwaway import RunOptions, throwaway
 
@@ -29,8 +28,6 @@ if TYPE_CHECKING:
 
     from wintage.vm import Vm
     from wintage.workspace import Workspace
-
-COPY = 1 << 20
 
 
 @dataclass(frozen=True)
@@ -74,7 +71,7 @@ class _Calls:
 
     def __init__(self, reader: BinaryIO, folder: Path) -> None:
         self._reader, self._folder = reader, folder
-        self._waiting: queue.SimpleQueue[tuple[Call, Path] | None] = queue.SimpleQueue()
+        self._waiting: queue.SimpleQueue[tuple[Call, Path | OSError] | None] = queue.SimpleQueue()
         self._guard = threading.Lock()
         self._busy = False
         self._ended = False
@@ -90,9 +87,13 @@ class _Calls:
                 if not isinstance(call, Call):
                     raise TypeError(f"not a call: {call!r}")
                 folder = self._folder / str(number)
-                if call.cargo:
-                    self._unload(call.cargo, folder)
-                self._waiting.put((call, folder))
+                try:
+                    if call.cargo:
+                        unload(self._reader, call.cargo, folder)
+                except OSError as error:
+                    self._waiting.put((call, error))
+                else:
+                    self._waiting.put((call, folder))
         except EOFError:
             pass  # the test is over
         finally:
@@ -102,18 +103,6 @@ class _Calls:
                     os.kill(os.getpid(), signal.SIGINT)
             self._waiting.put(None)
 
-    def _unload(self, size: int, folder: Path) -> None:
-        with tempfile.TemporaryFile(dir=self._folder) as file:
-            while size:
-                part = self._reader.read(min(size, COPY))
-                if not part:
-                    raise EOFError
-                file.write(part)
-                size -= len(part)
-            file.seek(0)
-            with tarfile.open(fileobj=file, mode="r:") as archive:
-                archive.extractall(folder, filter="data")  # nothing outside of the folder
-
     def busy(self, *, now: bool) -> None:
         """Say whether something is being done that the end of the input is to interrupt."""
         with self._guard:
@@ -121,7 +110,7 @@ class _Calls:
                 raise KeyboardInterrupt
             self._busy = now
 
-    def __iter__(self) -> Iterator[tuple[Call, Path]]:
+    def __iter__(self) -> Iterator[tuple[Call, Path | OSError]]:
         """Return them one after another, until the end."""
         while (each := self._waiting.get()) is not None:
             yield each
@@ -137,10 +126,12 @@ def _method(vm: Vm, name: str) -> Callable[..., object]:
     return target
 
 
-def _do(vm: Vm, call: Call, folder: Path) -> bytes:
+def _do(vm: Vm, call: Call, folder: Path | OSError) -> bytes:
     """Call the method, return the parcel with what came of it."""
-    copies = {name: folder / place for name, place in call.places.items()}
+    if isinstance(folder, OSError):
+        return pack(Answer(error=folder))
     try:
+        copies = {name: folder / place for name, place in call.places.items()}
         with carrying(Carried(call.folder, copies)):
             return pack(Answer(_method(vm, call.method)(*call.args, **call.named)))
     except Exception as error:  # noqa: BLE001 - the test gets it, whatever it is

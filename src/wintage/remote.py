@@ -39,6 +39,13 @@ class Cargo:
         """Take a file along, or a folder with all that is in it."""
         self.reads[full_name(self.folder, path)] = path
 
+    def read_recipe(self, path: Path) -> None:
+        """Take a recipe along with its pictures."""
+        self.read(path)
+        for step in load_recipe(path).steps:
+            if step.wait is not None and step.wait.image_file is not None:
+                self.read(step.wait.image_file)
+
     def write(self, path: Path) -> None:
         """Bring a file back."""
         if not path.parent.is_dir():  # better told before the command does anything
@@ -50,6 +57,10 @@ class Cargo:
     def places(self) -> dict[str, str]:
         """Return where in the archive each file is that is read."""
         return {each: f"{n}/{name_of(path)}" for n, (each, path) in enumerate(self.reads.items())}
+
+    def outputs(self) -> dict[str, str]:
+        """Return a place for each file that is written, beside the archive."""
+        return {each: f"out{n}/{path.name}" for n, (each, path) in enumerate(self.writes.items())}
 
     def pack(self, to: IO[bytes], mode: Literal["w|", "w:"] = "w|") -> None:
         """Write the archive with them."""
@@ -65,10 +76,7 @@ def cargo_of(args: argparse.Namespace) -> Cargo:
     if named.get("image") is not None:
         cargo.read(args.image)
     if str(named.get("recipe", "")).endswith(SUFFIX):  # else the name of one that is there
-        cargo.read(Path(args.recipe))
-        for step in load_recipe(Path(args.recipe)).steps:
-            if step.wait is not None and step.wait.image_file is not None:
-                cargo.read(step.wait.image_file)
+        cargo.read_recipe(Path(args.recipe))
     if named.get("files"):
         check_sources(args.files)
         for file in args.files:
@@ -87,13 +95,12 @@ def _nameless(member: tarfile.TarInfo) -> tarfile.TarInfo:
 
 
 def _send(cargo: Cargo, words: list[str], to: IO[bytes]) -> None:
-    outputs = {each: f"out{n}/{path.name}" for n, (each, path) in enumerate(cargo.writes.items())}
     asked = {
         "protocol": PROTOCOL,
         "words": words,
         "folder": cargo.folder,
         "inputs": cargo.places(),
-        "outputs": outputs,
+        "outputs": cargo.outputs(),
     }
     to.write(json.dumps(asked).encode("ascii") + b"\n")
     cargo.pack(to)
@@ -155,8 +162,3 @@ def run_there(host: Host, args: argparse.Namespace, words: list[str]) -> int:
     if code is not None:
         return code
     raise no_answer(host, process.returncode, "serve")
-
-
-def serve_agents_there(host: Host) -> int:
-    """Pass the MCP server of that computer on: its input and output are ours."""
-    return subprocess.run(host.wintage("mcp"), check=False).returncode

@@ -82,15 +82,15 @@ If the network is gone without a word, the other computer may take hours to noti
 - Both computers need the same version of wintage.
 
 ## AI agents
-`wintage --host server mcp` is the MCP server of the other computer. In `.mcp.json`:
+`wintage --host server mcp` is the MCP server of the other computer for an agent on this one. In `.mcp.json`:
 ```json
 "wintage-remote": {
   "command": "uv",
   "args": ["run", "--project", "/path/to/wintage", "wintage", "--host", "<host>", "mcp"]
 }
 ```
-Here the paths (`save_to`, `until_image`, files of `put`, a recipe of your own) are still those of the other
-computer; the commands above carry them.
+The files are those of this computer: `until_image`, a recipe of your own with its pictures and the files of `put` go
+along with the call, and the picture of `save_to` comes back with the answer.
 
 The emulator's own socket is not carried: every look at the screen takes many commands and megabytes of
 pictures. It is read there, and only the answers cross the network.
