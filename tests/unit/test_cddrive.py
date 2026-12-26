@@ -1,0 +1,179 @@
+"""Files for the guest in the CD drive, with a stand-in for QEMU."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
+
+import pytest
+
+from wintage import cddrive, cli, targets
+from wintage.cddrive import NoCdError, put, put_back
+from wintage.iso9660 import open_iso
+from wintage.mcp_server import Cancel
+from wintage.mcp_tools import Toolbox
+from wintage.qemu import LaunchError, machine_paths
+from wintage.qmp import QmpError
+from wintage.workspace import Workspace
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from wintage.vm import Vm
+
+
+class Drive:
+    """QEMU's CD drive: which file is in, how often it was read, who holds the tray."""
+
+    def __init__(self, cdrom: str | None = None, *, looked_at: bool = True) -> None:
+        self.cdrom, self.looked_at = cdrom, looked_at
+        self.reads = 5
+        self.locked = 0  # tries that the guest still refuses
+        self.error = (
+            "Device 'ide1-cd0' is locked and force was not specified, wait for tray to open"
+        )
+
+    def execute(self, command: str, arguments: dict[str, str] | None = None) -> object:
+        if command == "query-block":
+            inserted = {"inserted": {"file": self.cdrom}} if self.cdrom else {}
+            return [{"device": "ide0-hd0"}, {"device": "ide1-cd0", **inserted}]
+        if command == "query-blockstats":
+            return [{"device": "ide1-cd0", "stats": {"rd_operations": self.reads}}]
+        assert arguments
+        assert arguments["device"] == "ide1-cd0"
+        if self.locked:
+            self.locked -= 1
+            raise QmpError(self.error)
+        assert command in ("eject", "blockdev-change-medium")
+        self.cdrom = arguments.get("filename")
+        self.reads += self.looked_at
+        return {}
+
+
+def machine_with(drive: Drive, tmp_path: Path) -> Vm:
+    paths = machine_paths(tmp_path / "var", "m")
+    paths.folder.mkdir(parents=True, exist_ok=True)
+    return cast("Vm", SimpleNamespace(qmp=drive, paths=paths))
+
+
+@pytest.fixture
+def note(tmp_path: Path) -> Path:
+    file = tmp_path / "note.txt"
+    file.write_text("hello")
+    return file
+
+
+@pytest.fixture(autouse=True)
+def quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cddrive, "SEEN_S", 0.02)
+    monkeypatch.setattr(cddrive, "LOOK_S", 0.001)
+
+
+def discs(vm: Vm) -> list[Path]:
+    return sorted(vm.paths.scratch.glob("*.iso"))
+
+
+def test_files_are_put_in_and_the_cd_comes_back(tmp_path: Path, note: Path) -> None:
+    own = tmp_path / "windows.iso"
+    own.touch()
+    drive = Drive(str(own))
+    vm = machine_with(drive, tmp_path)
+    given = put(vm, [note])
+    assert (given.names, given.seen) == (("note.txt",), True)
+    assert drive.cdrom == str(discs(vm)[0])
+    with open_iso(Path(drive.cdrom)) as image:
+        assert image.read(image.find("NOTE.TXT")) == b"hello"
+    first = drive.cdrom
+    put(vm, [note, own])  # the CD before is still the machine's own, and the first disc is gone
+    assert [str(disc) for disc in discs(vm)] == [drive.cdrom]
+    assert drive.cdrom != first
+    assert put_back(vm) == str(own)
+    assert drive.cdrom == str(own)
+    assert not discs(vm)
+    with pytest.raises(NoCdError, match="no CD of"):
+        put_back(vm)
+
+
+def test_an_empty_drive_is_empty_again(tmp_path: Path, note: Path) -> None:
+    drive = Drive()
+    vm = machine_with(drive, tmp_path)
+    put(vm, [note])
+    assert put_back(vm) is None
+    assert drive.cdrom is None
+
+
+def test_a_guest_that_does_not_look_yet_is_told(tmp_path: Path, note: Path) -> None:
+    given = put(machine_with(Drive(looked_at=False), tmp_path), [note])
+    assert not given.seen
+    assert "when the drive is opened" in str(given)
+
+
+def test_a_locked_tray_opens_or_is_told(
+    tmp_path: Path, note: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drive = Drive("/own.iso")
+    drive.locked = 2
+    vm = machine_with(drive, tmp_path)
+    put(vm, [note])
+    monkeypatch.setattr(cddrive, "LOCKED_S", 0.01)
+    before, drive.locked = drive.cdrom, 10_000
+    with pytest.raises(NoCdError, match="holds the CD"):
+        put(vm, [note])
+    assert drive.cdrom == before
+    assert [str(disc) for disc in discs(vm)] == [before]  # the new one is not left behind
+    drive.error, drive.locked = "no such device", 1
+    with pytest.raises(QmpError, match="no such device"):
+        put(vm, [note])
+
+
+def test_what_cannot_be_put_changes_nothing(tmp_path: Path) -> None:
+    drive = Drive("/own.iso")
+    vm = machine_with(drive, tmp_path)
+    for files in ([], [tmp_path / "none"]):
+        with pytest.raises(ValueError, match=r"which files|no such file"):
+            put(vm, files)
+    assert drive.cdrom == "/own.iso"
+    assert not discs(vm)
+
+
+def test_a_cd_that_is_gone_does_not_come_back(tmp_path: Path, note: Path) -> None:
+    drive = Drive(str(tmp_path / "gone.iso"))
+    vm = machine_with(drive, tmp_path)
+    put(vm, [note])
+    with pytest.raises(NoCdError, match="is gone"):
+        put_back(vm)
+    assert len(discs(vm)) == 1
+
+
+def test_the_command_and_the_tool_want_files_or_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asked: list[Sequence[Path]] = []
+
+    def fake(_workspace: Workspace, _target: str, files: Sequence[Path]) -> str:
+        asked.append(files)
+        return "done"
+
+    monkeypatch.setattr("wintage.cli_put.put_files", fake)
+    monkeypatch.setattr("wintage.mcp_tools.put_files", fake)
+    root = ["--root", str(tmp_path)]
+    assert cli.main([*root, "put", "m@a", "x", "y"]) == 0
+    assert cli.main([*root, "put", "m@a", "--back"]) == 0
+    assert cli.main([*root, "put", "m@a"]) == 2
+    assert cli.main([*root, "put", "m@a", "x", "--back"]) == 2
+    assert capsys.readouterr().out == "done\ndone\n"
+    box = Toolbox(Workspace(tmp_path))
+    assert "done" in str(box.put({"machine": "m@a", "files": ["/x"]}, Cancel()))
+    box.put({"machine": "m@a", "back": True}, Cancel())
+    assert asked == [[Path("x"), Path("y")], [], [Path("/x")], []]
+    for wrong in ({}, {"files": ["x"]}, {"files": ["/x"], "back": True}):
+        with pytest.raises(targets.UsageError):
+            box.put({"machine": "m@a", **wrong}, Cancel())
+
+
+def test_a_run_that_stopped_is_told(tmp_path: Path) -> None:
+    (tmp_path / "machines").mkdir()
+    (tmp_path / "machines" / "m.toml").write_text("[qemu]\nmemory_mb = 16\n")
+    with pytest.raises(LaunchError, match="not running"):
+        targets.put_files(Workspace(tmp_path), "m@a", [])

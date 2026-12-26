@@ -144,8 +144,8 @@ def _joined(entries: Sequence[Entry]) -> list[_Drafted | str]:
             items[-1].then = entry.before or items[-1].then
         if _refused(entry):
             continue
-        if "play" in entry.did:
-            items.append(_played(entry))
+        if "play" in entry.did or "put" in entry.did:
+            items.append(_played(entry) if "play" in entry.did else _put(entry))
             continue
         last = items[-1] if items and isinstance(items[-1], _Drafted) else None
         if any(name in entry.did for name in INPUT):
@@ -174,6 +174,15 @@ def _played(entry: Entry) -> str:
     how = "was played" if entry.ok else "failed"
     said = " ".join([str(entry.did["play"]), *values])
     return f"# Here {_comment(said)} {how}. A recipe cannot play another: play them in turn.\n"
+
+
+def _put(entry: Entry) -> str:
+    files = entry.did["put"]
+    names = " ".join(files) if isinstance(files, list) else ""
+    what = f"`wintage put` gave the guest {names}" if names else "`wintage put --back` was called"
+    return (
+        f"# Here {_comment(what)}{'' if entry.ok else ' in vain'}. No step of a recipe does it.\n"
+    )
 
 
 def _write_step(step: _Drafted, words: Callable[[Shown | None], Words]) -> str:

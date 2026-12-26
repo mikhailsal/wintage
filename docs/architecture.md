@@ -116,6 +116,10 @@
     Screens are read only here, so the journal costs a run two pictures and two looks at the windows for each step (some
     0.1 s each; where the lists of windows are not known yet, none is made: that would take
     seconds); with a proxy also a question to it.
+- **Files for the guest** (`Vm.put`, `wintage put`): `discmaking.py` writes a CD image, ISO 9660 for
+  DOS with Joliet for the real names, and `cddrive.py` changes the CD over QMP. The image lies in
+  the run's `tmp/` and goes with it, so `ready` refuses while it is in the drive. A CD needs no
+  driver, network or program in the guest, and no change of its disk under a running Windows.
 - **Mouse** (`Vm.click`, `wintage click`, `click` of `act` and of a recipe):
   - `pointer.py` brings the pointer to a pixel. The guest has a plain PS/2 mouse, which can only
     be moved by so much, and Windows makes of that what it likes. So the pointer is moved, looked
@@ -212,7 +216,6 @@
 
 ## Planned pieces (details in TODOS.md)
 
-- **File exchange**: ISO images built on the fly (`genisoimage`) and inserted through QMP; FAT
-  disk images read and written with mtools while the machine is off.
+- **Files out of the guest**: from its FAT disk with mtools while the machine is off, or by LPT1.
 - **More backends and machines**: VMware (the existing MS-DOS VM), MS-DOS 6.22, Windows 3.11,
   Windows 2000/XP with IE 6, old Linux.

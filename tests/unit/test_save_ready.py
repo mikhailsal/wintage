@@ -237,6 +237,17 @@ def test_a_cd_is_recorded_by_its_full_path(
     assert throwaway._load_ready(machine, base, "p")[1] == tmp_path / "cd.iso"
 
 
+def test_a_cd_of_put_is_refused_since_it_goes_with_the_run(
+    machine: Machine, base: MachinePaths
+) -> None:
+    vm = run(machine, base, "a")
+    vm.qmp.cdrom = str(vm.paths.scratch.resolve() / "put-1234.iso")
+    with pytest.raises(LaunchError, match="--back"):
+        save(vm, base, "desktop")
+    assert run_names(base) == ["a"]
+    assert not ready_names(base)
+
+
 def test_a_machine_without_a_disk_can_be_frozen(machine: Machine, base: MachinePaths) -> None:
     diskless = replace(machine, disk=None)
     save(run(diskless, base, "r"), base, "p")
