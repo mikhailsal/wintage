@@ -66,6 +66,16 @@ def _shared() -> tuple[str, ...]:
     return "-o", "ControlMaster=auto", "-o", f'ControlPath="{path}"', "-o", f"ControlPersist={KEPT}"
 
 
+def no_answer(host: Host, code: int, word: str) -> HostError:
+    """Say why a command for that computer ended with this code and no answer."""
+    if code == SSH_FAILED:
+        return HostError(f"no connection to {host.name}, or it was lost")
+    return HostError(
+        f"the wintage of {host.name} gave no answer (`{host.command} {word}`): "
+        "see docs/other-computer.md"
+    )
+
+
 def host_of(workspace: Workspace, name: str) -> Host:
     """Return the computer of this name with the command that local.toml gives it, if any."""
     if name.startswith("-"):

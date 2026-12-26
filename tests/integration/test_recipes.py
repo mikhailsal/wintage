@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import http.server
+import os
 import shutil
 import threading
 import time
@@ -11,23 +12,24 @@ import tomllib
 from typing import TYPE_CHECKING
 
 import pytest
+from windows import start_windows
 
 from wintage import cli
 from wintage.acting import Step, perform
 from wintage.clicking import Click
 from wintage.draft import draft
+from wintage.hosts import HOST_ENV
 from wintage.journal import recording, step_fields
 from wintage.playing import RecipeFailedError
 from wintage.recipe import parse_recipe
-from wintage.throwaway import ready_names
 from wintage.waiting import WaitSpec
-from wintage.workspace import Workspace, default_root
+from wintage.workspace import default_root
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from wintage.pytest_plugin import StartRun
+    from wintage.pytest_plugin import SiteAddress, StartRun
     from wintage.vm import Vm
     from wintage.webproxy import WebProxy
 
@@ -124,7 +126,7 @@ class _Quiet(http.server.SimpleHTTPRequestHandler):
 
 
 @pytest.fixture
-def site(tmp_path: Path) -> Iterator[str]:
+def site(tmp_path: Path, wintage_site: SiteAddress) -> Iterator[str]:
     """Pages on this computer, one of them slow; the address a guest sees them at."""
     for name, title in (("one", "First (1+1)?"), ("two", "Second page"), ("slow", "page")):
         (tmp_path / f"{name}.html").write_text(f"<title>{title}</title>{name}", encoding="ascii")
@@ -142,18 +144,14 @@ def site(tmp_path: Path) -> Iterator[str]:
     handler = functools.partial(_Quiet, directory=str(tmp_path))
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        yield f"http://10.0.2.2:{server.server_port}"
+        yield wintage_site(server.server_port)
         server.shutdown()
 
 
 @pytest.fixture
 def browser(wintage_run: StartRun) -> Vm:
     """Windows 98 with Internet Explorer open."""
-    workspace = Workspace(default_root())
-    base = workspace.paths(workspace.machine("win98se"))
-    if "browser" not in ready_names(base) or not base.fonts.is_dir():
-        pytest.skip("needs win98se with a ready point `browser` and its fonts")
-    return wintage_run("win98se", ready="browser")
+    return start_windows(wintage_run, "browser")
 
 
 def test_a_page_has_the_colours_of_its_css(browser: Vm, site: str) -> None:
@@ -224,6 +222,7 @@ def test_a_form_on_a_web_page_is_filled_in_by_what_the_screen_says(
     browser.wait_for_text("^under it$", timeout=30)
 
 
+@pytest.mark.skipif(bool(os.environ.get(HOST_ENV)), reason="the journal is on that computer")
 def test_a_draft_waits_for_a_text_of_the_web_page(
     browser: Vm, wintage_proxy: WebProxy, site: str
 ) -> None:

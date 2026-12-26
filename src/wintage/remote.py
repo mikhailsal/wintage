@@ -13,11 +13,11 @@ import sys
 import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO, TYPE_CHECKING
+from typing import IO, TYPE_CHECKING, Literal
 
 from wintage.carried import full_name
 from wintage.discmaking import check_sources, name_of
-from wintage.hosts import SSH_FAILED, Host, HostError
+from wintage.hosts import Host, HostError, no_answer
 from wintage.recipe import SUFFIX, load_recipe
 from wintage.serving import PROTOCOL
 from wintage.targets import UsageError
@@ -46,6 +46,17 @@ class Cargo:
         if path.is_dir():
             raise UsageError(f"a folder, not a file: {path}")
         self.writes[full_name(self.folder, path)] = path
+
+    def places(self) -> dict[str, str]:
+        """Return where in the archive each file is that is read."""
+        return {each: f"{n}/{name_of(path)}" for n, (each, path) in enumerate(self.reads.items())}
+
+    def pack(self, to: IO[bytes], mode: Literal["w|", "w:"] = "w|") -> None:
+        """Write the archive with them."""
+        places = self.places()
+        with tarfile.open(fileobj=to, mode=mode, dereference=True) as archive:
+            for each, path in self.reads.items():
+                archive.add(path, places[each], filter=_nameless)
 
 
 def cargo_of(args: argparse.Namespace) -> Cargo:
@@ -76,19 +87,16 @@ def _nameless(member: tarfile.TarInfo) -> tarfile.TarInfo:
 
 
 def _send(cargo: Cargo, words: list[str], to: IO[bytes]) -> None:
-    places = {each: f"{n}/{name_of(path)}" for n, (each, path) in enumerate(cargo.reads.items())}
     outputs = {each: f"out{n}/{path.name}" for n, (each, path) in enumerate(cargo.writes.items())}
     asked = {
         "protocol": PROTOCOL,
         "words": words,
         "folder": cargo.folder,
-        "inputs": places,
+        "inputs": cargo.places(),
         "outputs": outputs,
     }
     to.write(json.dumps(asked).encode("ascii") + b"\n")
-    with tarfile.open(fileobj=to, mode="w|", dereference=True) as archive:
-        for each, path in cargo.reads.items():
-            archive.add(path, places[each], filter=_nameless)
+    cargo.pack(to)
     to.flush()
 
 
@@ -146,12 +154,7 @@ def run_there(host: Host, args: argparse.Namespace, words: list[str]) -> int:
                 process.stdin.close()
     if code is not None:
         return code
-    if process.returncode == SSH_FAILED:
-        raise HostError(f"no connection to {host.name}, or it was lost")
-    raise HostError(
-        f"the wintage of {host.name} gave no answer (`{host.command} serve`): "
-        "see docs/other-computer.md"
-    )
+    raise no_answer(host, process.returncode, "serve")
 
 
 def serve_agents_there(host: Host) -> int:

@@ -10,11 +10,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 from startmenu import open_start
+from windows import start_windows
 
 from wintage.cli_text import print_front
-from wintage.throwaway import ready_names
 from wintage.waiting import WaitSpec, WaitTimeoutError
-from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
     from wintage.front import Window
@@ -40,11 +39,7 @@ def highlighted(vm: Vm, capsys: pytest.CaptureFixture[str]) -> list[str]:
 def test_windows_tells_what_is_in_front(
     wintage_run: StartRun, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    workspace = Workspace(default_root())
-    base = workspace.paths(workspace.machine("win98se"))
-    if "desktop" not in ready_names(base) or not base.fonts.is_dir():
-        pytest.skip("needs win98se with a ready point `desktop` and its fonts")
-    vm = wintage_run("win98se", ready="desktop")
+    vm = start_windows(wintage_run, "desktop")
     vm.wait(WaitSpec(stable=2))
     assert named(vm.front().active) == ("Progman", "Program Manager")
     assert highlighted(vm, capsys) == []

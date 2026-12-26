@@ -78,6 +78,7 @@ from wintage.mcp_tools import serve_stdio
 from wintage.qemu import LaunchError
 from wintage.qmp import QmpError
 from wintage.serving import serve
+from wintage.session import hold
 from wintage.tables import DefinitionError
 from wintage.targets import (
     StartOptions,
@@ -373,6 +374,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_build_command(sub)
     sub.add_parser("mcp", help="serve AI agents (MCP over stdio)").set_defaults(handler=cmd_mcp)
     serving = sub.add_parser("serve", help="the other end of --host; not for people")
+    serving.add_argument("--session", action="store_true", help="hold a machine for a test")
     serving.set_defaults(handler=cmd_serve)
     return parser
 
@@ -440,8 +442,10 @@ def _add_input_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]
         parser.set_defaults(handler=handler)
 
 
-def cmd_serve(workspace: Workspace, _args: argparse.Namespace) -> int:
+def cmd_serve(workspace: Workspace, args: argparse.Namespace) -> int:
     """Run one command for a ``wintage --host`` on another computer."""
+    if args.session:
+        return hold(workspace)
 
     def run(argv: list[str]) -> int:
         args = build_parser().parse_args(argv)

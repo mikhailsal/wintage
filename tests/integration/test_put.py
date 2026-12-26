@@ -9,11 +9,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
+from windows import start_windows
 
 from wintage.cddrive import put_back
-from wintage.throwaway import ready_names
 from wintage.waiting import WaitSpec
-from wintage.workspace import Workspace, default_root
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -33,17 +32,13 @@ def run_program(vm: Vm, command: str, window: str) -> None:
 
 
 def test_windows_reads_the_files_that_are_put(wintage_run: StartRun, tmp_path: Path) -> None:
-    workspace = Workspace(default_root())
-    base = workspace.paths(workspace.machine("win98se"))
-    if "desktop" not in ready_names(base) or not base.fonts.is_dir():
-        pytest.skip("needs win98se with a ready point `desktop` and its fonts")
     folder = tmp_path / "Папка с игрой"
     folder.mkdir()
     (folder / "Прочти меня.txt").write_bytes("Привет из файла".encode("cp1251"))
     later = tmp_path / "second.txt"
     later.write_text("written later")
 
-    vm = wintage_run("win98se", ready="desktop")
+    vm = start_windows(wintage_run, "desktop")
     vm.put(folder)
     run_program(vm, r"d:\Папка с игрой", r"Папка с игрой$")
     vm.wait(WaitSpec(text="^Прочти меня"))
