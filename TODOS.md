@@ -70,6 +70,18 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P4
 **Depends on:** None
 
+### A double click in a DOS program was missed once
+
+**What:** Find out why, if it comes again: `test_the_mouse_clicks_in_a_dos_program` now shows the screen then.
+
+**Why:** An agent sees only that nothing has opened, and a test fails for no reason of its own.
+
+**Context:** 2026-12-26, one run on a computer with three machines at work: the double click on ".." in EDIT did nothing in 60 s. After it 87 of 87 went well, 48 of them with the very steps of the test on fresh machines, with the same load. The button goes down twice within 185 ms. A pause of the whole computer between the two would make two single clicks of it: a guess, not seen.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
 ### The number of lines in a DOS window with 43 or 50 of them
 
 **What:** Tell the right number of lines of a text mode under Windows 98.

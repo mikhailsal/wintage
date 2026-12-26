@@ -121,7 +121,7 @@ def test_the_mouse_clicks_in_a_dos_program(vm: Vm) -> None:
     assert chosen.ok, chosen.message
     inside = Step(click=Click(r"\.\. ", double=True), wait=WaitSpec(text=r"C:\\WINDOWS +█"))
     entered = perform(vm, inside)  # up from the folder of the desktop
-    assert entered.ok, entered.message
+    assert entered.ok, (entered.message, vm.text_screen())  # missed once: see TODOS.md
     with pytest.raises(NotClickedError, match="nothing can be dragged"):
         vm.click(Click("Файлы:", drop=Drop("Папки:")))
 
