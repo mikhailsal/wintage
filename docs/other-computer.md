@@ -78,7 +78,7 @@ If the network is gone without a word, the other computer may take hours to noti
 - A server of your own: `address = wintage_site(port)` gives the address for the guest, `http://10.0.2.2:<port>`, and
   makes the tunnel if one is needed.
 - For a whole step (`acting.Step`) call `vm.perform(step)`, not `perform(vm, step)`: it is done there in one go.
-- `vm.paths` names files of the other computer: a test cannot open them. `wintage_host` is None on this computer.
+- `vm.paths` names files of the other computer: a test cannot open them, and `vm.save_memory` is refused. `wintage_host` is None on this computer.
 - Both computers need the same version of wintage.
 
 ## AI agents

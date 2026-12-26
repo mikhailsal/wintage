@@ -197,6 +197,12 @@ def test_a_recipe_of_this_computer_is_played_there(vm: FarVm, tmp_path: Path) ->
     assert read_png(tmp_path / "failed" / "go-failed.png") == SEEN
 
 
+def test_the_memory_is_not_saved_under_a_name_of_this_computer(vm: FarVm, tmp_path: Path) -> None:
+    with pytest.raises(HostError, match="only on its own computer"):
+        vm.save_memory(tmp_path / "memory")
+    assert vm.status() == "running"
+
+
 def test_the_machine_is_gone_when_the_test_ends(host: Host, tmp_path: Path) -> None:
     with far_throwaway(host, "win98se") as vm:
         assert not (tmp_path / "there" / "deleted").exists()

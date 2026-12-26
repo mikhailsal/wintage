@@ -52,7 +52,6 @@ AT_ONCE = (
     "perform",
     "go_through",
     "put_back",
-    "save_memory",
     "go_on",
 )
 
@@ -133,6 +132,13 @@ class FarVm(Vm):
             call = Call("put", files, {}, cargo.folder, cargo.places(), size)
             put: Put = self._line.ask(call, cast("BinaryIO", archive))
         return put
+
+    def save_memory(self, out: Path) -> None:
+        """Refuse: the memory is of use only beside the machine's disk, and that stays there."""
+        raise HostError(
+            f"{out}: the memory of a machine is saved only on its own computer, for a ready point: "
+            "use `wintage --host NAME ready` with a run of `wintage --host NAME up`"
+        )
 
 
 def _at_once(name: str) -> Callable[..., Any]:
