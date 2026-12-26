@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from wintage.png import RgbImage
 
 MAX_COLOURS = 32  # those that begin most often; a photo has thousands
-MIN_COLOUR_EDGES = 8
+MIN_COLOUR_EDGES = 5  # a lone small "E": a stroke a row
 MAX_WEAK = 12  # dots or dashes in a row; a longer row is a line of the picture
 MAX_SPACES = 3  # more than this between two words makes them separate texts
 MAX_GLYPH_WIDTH = 48
@@ -352,10 +352,10 @@ class _Found(NamedTuple):
 
 
 def _colour_columns(image: RgbImage) -> Iterator[tuple[bytes, list[int]]]:
-    """Yield each frequent colour and the screen's columns as integers (bit 0 is the top row).
+    """Yield the commonest colours and the screen's columns as integers (bit 0 is the top row).
 
     What counts is how often a colour begins from left to right, not its pixels: the stripes of a
-    shaded ground, as setup programs have it, are large, but only letters begin again and again.
+    shaded ground, as setup programs have it, are large, but begin once a row; letters do it often.
     """
     count = image.width * image.height
     packed = bytearray(count * 4)
