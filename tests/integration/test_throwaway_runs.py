@@ -206,6 +206,11 @@ def wintage_workspace(tmp_path: Path) -> Workspace:
     return Workspace(tmp_path)
 
 
+@pytest.fixture
+def wintage_host() -> None:
+    """Keep the machines here: the workspace above is on this computer."""
+
+
 @pytest.mark.usefixtures("machine")
 def test_the_fixture_gives_running_machines(
     wintage_run: StartRun, wintage_workspace: Workspace

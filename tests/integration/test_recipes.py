@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import functools
 import http.server
-import os
 import shutil
 import threading
 import time
@@ -12,13 +11,12 @@ import tomllib
 from typing import TYPE_CHECKING
 
 import pytest
-from windows import start_windows
+from windows import FAR, start_windows
 
 from wintage import cli
 from wintage.acting import Step, perform
 from wintage.clicking import Click
 from wintage.draft import draft
-from wintage.hosts import HOST_ENV
 from wintage.journal import recording, step_fields
 from wintage.playing import RecipeFailedError
 from wintage.recipe import parse_recipe
@@ -222,7 +220,7 @@ def test_a_form_on_a_web_page_is_filled_in_by_what_the_screen_says(
     browser.wait_for_text("^under it$", timeout=30)
 
 
-@pytest.mark.skipif(bool(os.environ.get(HOST_ENV)), reason="the journal is on that computer")
+@pytest.mark.skipif(FAR, reason="the journal is on that computer")
 def test_a_draft_waits_for_a_text_of_the_web_page(
     browser: Vm, wintage_proxy: WebProxy, site: str
 ) -> None:
