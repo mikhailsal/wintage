@@ -42,9 +42,8 @@ cd "$HOME/there" && exec sh -c "$last"
 OTHER = """
 import contextlib, sys, time
 from pathlib import Path
-from wintage import cli, session
+from wintage import cli, session, vm
 from wintage.acting import Outcome
-from wintage.carried import here
 from wintage.cddrive import Put
 from wintage.machine import load_machine
 from wintage.playing import Played
@@ -76,11 +75,7 @@ class FakeVm:
         if spec.text == "failure":
             raise FailureSeenError("it showed", "a menu", SEEN)
         raise WaitTimeoutError("not seen", f"{reference and reference.width}", SEEN)
-    def put(self, *files):
-        copies = [here(file) for file in files]
-        names = [each.name for copy in copies for each in [copy, *sorted(copy.rglob("*"))]]
-        size = sum(each.stat().st_size for each in copies if each.is_file())
-        return Put(tuple(names), size, True)
+    put = vm.Vm.put
     def go_through(self, recipe, values):
         said = f"{recipe.name} {values} {recipe.steps[0].wait.image.width}"
         return Played(ok=False, lines=(said,), outcome=Outcome(ok=False, message="", frame=SEEN))
@@ -92,6 +87,10 @@ class FakeVm:
 class UnknownError(Exception):
     pass
 
+def put(vm, files):
+    names = [each.name for file in files for each in [file, *sorted(file.rglob("*"))]]
+    return Put(tuple(names), sum(each.stat().st_size for each in files if each.is_file()), True)
+
 @contextlib.contextmanager
 def run_of(workspace, name, ready):
     if ready == "nowhere":
@@ -102,7 +101,7 @@ def run_of(workspace, name, ready):
         time.sleep(0.2)
         Path("deleted").write_text(str(sys.exc_info()[0]))
 
-session.run_of = run_of
+session.run_of, vm.put = run_of, put
 sys.exit(cli.main())
 """
 MACHINES = Path(__file__).resolve().parents[2] / "machines"
