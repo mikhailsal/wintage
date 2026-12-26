@@ -50,10 +50,11 @@ def cmd_proxy(_workspace: Workspace, args: argparse.Namespace) -> int:
     """Serve until Ctrl+C."""
     try:
         hosts = dict(read_hosts(args.host))
+        only, told = tuple(args.only), not args.unchanged
+        made = WebProxy(hosts, args.port, only, report_errors=told, tell=_tell)
     except ValueError as error:
         raise UsageError(str(error)) from error
-    only, told = tuple(args.only), not args.unchanged
-    with WebProxy(hosts, args.port, only, report_errors=told, tell=_tell) as proxy:
+    with made as proxy:
         print(f"proxy for the guest's browser: {proxy.address}", flush=True)
         try:
             signal.pause()

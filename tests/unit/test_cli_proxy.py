@@ -59,6 +59,8 @@ def test_only_some_sites_are_asked(
 def test_a_host_without_a_port_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["proxy", "--port", "0", "--host", "site.test=127.0.0.1"]) == EXIT_USAGE
     assert "site.ru=127.0.0.1:8000" in capsys.readouterr().err
+    assert cli.main(["proxy", "--port", "0", "--only", "http://site.test"]) == EXIT_USAGE
+    assert "site alone" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("port", ["-1", "65536", "x"])

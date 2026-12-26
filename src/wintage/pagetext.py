@@ -5,7 +5,7 @@ Explorer 5 and later knows where it has drawn each word. So the proxy adds a scr
 that tells the visible words, form fields and pictures, each time what is to be seen changes. It
 sends them to an address of the page's own site, which the proxy keeps to itself, with XMLHTTP: a
 picture that a script asks for has to wait until the browser has all those of the page. It begins
-with the page, for a deferred script would wait until all of it is there.
+with the page, for a deferred script would wait until the browser has read all of it.
 
 The script works in small portions, so that a slow machine stays usable meanwhile. Browsers that
 do not know a word's place (Netscape, Internet Explorer 4) say nothing.
@@ -44,6 +44,8 @@ SCRIPT = """
 var wintage={start:new Date().getTime()+"."+Math.floor(Math.random()*1e6),
 count:0,walk:0,walking:false,seen:null,told:"",sent:0,lie:null,moved:false,
 requests:new Array(),asked:0,many:0,busy:0};
+function wintageRun(walk){
+window.wintageOwn=1;if(walk)wintageWalk(walk);else wintageLook();window.wintageOwn=0;}
 function wintageLook(){
 var w=wintage,b=document.body,d=document,t=new Date().getTime(),all,i;
 if(w.walking&&t-w.busy<5000)return;
@@ -63,7 +65,7 @@ for(i=0;i<all.length;i++)w.lists[i]=all[i].getBoundingClientRect();
 w.range=b.createTextRange?b.createTextRange():null;
 if(w.range)w.range.collapse(true);
 w.walk++;w.walking=true;w.began=w.busy=t;
-setTimeout("wintageWalk("+w.walk+")",10);}
+setTimeout("wintageRun("+w.walk+")",10);}
 function wintagePlace(){
 var b=document.body;
 return [screenLeft,screenTop,b.clientWidth,b.clientHeight,b.scrollLeft,b.scrollTop].join("|");}
@@ -118,8 +120,9 @@ w.steps--;
 if(!r.move("word",1))r=null;}
 w.busy=new Date().getTime();
 if(r){
-if(w.rows.length>w.many&&w.busy>Math.max(w.began,w.sent)+3000)wintageTold();
-setTimeout("wintageWalk("+walk+")",20);return;}
+if(w.rows.length>(w.moved?1:w.many)&&w.busy>Math.max(w.began,w.sent)+3000){
+wintageTold();if(wintageLie()!=w.lie)wintageMoved();}
+setTimeout("wintageRun("+walk+")",20);return;}
 wintageEnd();
 word=w.rows.join("\\n")+wintageFields(true);
 w.walking=false;w.again=w.busy+Math.max(5000,5*(w.busy-w.began));
@@ -159,7 +162,7 @@ function wintageTell(words){
 var w=wintage,r=new ActiveXObject("Microsoft.XMLHTTP");
 w.requests[w.asked++%8]=r;
 r.open("POST","http://"+location.host+"/{host}/page",true);r.send("s="+w.start+words);}
-if(window.screenLeft!=null)setInterval("wintageLook()",500);
+if(window.screenLeft!=null)setInterval("wintageRun(0)",500);
 """
 
 

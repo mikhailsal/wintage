@@ -63,7 +63,7 @@ uv run wintage click win98se@try1 "\[____\]"                       # the only em
   a password stars, a picture its `alt` or, if it is a link, the name of its file.
 - A line counts only where the window on top has the title of the page: a message, a menu or an open list
   hides what is under it, and a page of the browser's own ("cannot be displayed") hides the page before.
-- A page tells of a change up to 1-3 s after it. A wait for a text that the page before had too is done at once:
+- A page tells of a change up to 1-3 s after it, and later while it still loads (below). A wait for a text that the page before had too is done at once:
   take one that only the new page has. Two pages with the same title cannot be told apart in that time.
 - A page that is scrolled says so within half a second, and its new places when it knows them. A click on a text of
   a page asks twice, 1 s apart, and waits for them. What has moved with no change of the page's height, by a script
@@ -95,7 +95,7 @@ uv run wintage click win98se@try1 --at 151,186
   first. But Internet Explorer runs no scripts while it waits for one from the net or is busy with a large page: then the
   text comes when that is over. `--only` helps most.
 - The words go to `/wintage.invalid/page` on the page's own site; the proxy keeps them, and the site is not asked.
-- A page looks at itself twice a second for new text, and every 5 s (less often on a long page) for text that has only moved. While it scrolls
+- A page looks at itself twice a second for new text (while it loads, 3 s after the last look has ended), and every 5 s (less often on a long page) for text that has only moved. While it scrolls
   it tells nothing.
 - Out of sight, the script skips 20 words at a time: a few words put on the screen by `position` in the middle of a long
   text that is out of sight may be missing. Text cut off by the edge of a frame or hidden under another element is

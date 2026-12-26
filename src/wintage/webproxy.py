@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import http
 import http.client
+import re
 import ssl
 import threading
 import time
@@ -133,6 +134,9 @@ class WebProxy:
     def __post_init__(self) -> None:
         """Check the names and addresses."""
         self.hosts = {name.lower(): _address(name, to) for name, to in self.hosts.items()}
+        if isinstance(self.only, str):
+            raise TypeError("`only` is a tuple of sites")
+        self.only = tuple(_site(name) for name in self.only)
         self._secure: set[str] = set()  # sites that sent us to https://, or were linked so
         self._news = threading.Condition()  # guards all that is written down
         self._closed = False
@@ -257,8 +261,8 @@ class WebProxy:
 
     def leaves_out(self, url: str) -> bool:
         """Tell whether the browser is not to have this address, for ``only`` has other sites."""
-        host = (urlsplit(url).hostname or "").lower()
-        sites = [site.lower() for site in self.only]
+        host = (urlsplit(url).hostname or "").rstrip(".")
+        sites = [site.lower().rstrip(".") for site in self.only]  # a test may set it later
         known = any(host == site or host.endswith(f".{site}") for site in sites)
         return bool(sites) and not known and self._target(url) is None
 
@@ -407,8 +411,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         error = read_report(url)
         if error is not None:
-            own = error.file == f"http://{REPORTS}{SCRIPT_PATH}"
-            self.owner.note(error, keep=not own)
+            self.owner.note(error, keep=not error.own)
         self._send(_Answer(204, "No Content", [("Cache-Control", "no-cache")], b""))
 
     def _take_page(self) -> None:
@@ -467,6 +470,13 @@ def _address(name: str, to: str) -> str:
     if not name or "/" in name or not host or "/" in host or not port.isdecimal():
         raise ValueError(f"give a name and an address as site.ru=127.0.0.1:8000, not {name}={to}")
     return to
+
+
+def _site(name: str) -> str:
+    site = name.lower().rstrip(".")
+    if not re.fullmatch(r"[\w-]+(\.[\w-]+)*", site):
+        raise ValueError(f"give the name of a site alone, as site.ru, not {name!r}")
+    return site
 
 
 def _same_but_https(url: str, location: str) -> str | None:
