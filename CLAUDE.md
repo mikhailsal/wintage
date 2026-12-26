@@ -175,6 +175,9 @@ Typing (`type`; `key` for combinations):
   In DOS, in a DOS window, in setup, while Windows boots and for `ctrl-alt-delete` it cannot be told
   that a key was taken: there the combination goes up 0.6 s after the guest has noted shift, ctrl or
   alt. The same happens, with no message, when a key is not taken within 10 s.
+- `\n` in a shell's quotes is two characters, not Enter: write `$'dir\n'`, or `key ret` after it. In recipes and MCP it is Enter.
+- `ctrl-a` selects nothing in many fields of Windows 98 (the address of Internet Explorer, a file's name when saving): the
+  text is added to the old one. Press `home`, `shift-end` first.
 - Not known: Caps Lock, and Russian left on in DOS by keys pressed by hand.
 - In Windows setup and while Windows boots the layout cannot be read: Latin only, as on a US keyboard.
   So it is in a text mode without `keyb ru` in the memory (a boot menu, a DOS from another disk),
@@ -198,6 +201,8 @@ Waiting (`wait`, and `click`/`key`/`type` with the same options):
   `--shot` saves the screen at the end, also on a timeout or a hang; if the file cannot be written
   then, that is only a warning, and the exit code stays that of the failure. Blinking cursors are
   ignored.
+- A text that is already on the screen ends the wait at once, also after a click or keys: wait for one that only the new
+  screen has.
 - `--window REGEX` is the title of the active window (Windows 95 and 98), `--highlighted REGEX` a
   highlighted line, each matched on its own. Both go with a text, and then all must hold at once.
   Like a text, they are done at once if they held before the keys. A window is active before it is

@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import sys
 from collections import Counter, defaultdict
+from itertools import compress
+from operator import ne
 from typing import TYPE_CHECKING, NamedTuple
 
 from wintage.image import Region
@@ -30,8 +32,8 @@ if TYPE_CHECKING:
     from wintage.fonts import Font, Glyph
     from wintage.png import RgbImage
 
-MAX_COLOURS = 32  # the most frequent ones; a photo has thousands
-MIN_COLOUR_PIXELS = 16
+MAX_COLOURS = 32  # those that begin most often; a photo has thousands
+MIN_COLOUR_EDGES = 5  # a lone small "E": a stroke a row
 MAX_WEAK = 12  # dots or dashes in a row; a longer row is a line of the picture
 MAX_SPACES = 3  # more than this between two words makes them separate texts
 MAX_GLYPH_WIDTH = 48
@@ -350,15 +352,20 @@ class _Found(NamedTuple):
 
 
 def _colour_columns(image: RgbImage) -> Iterator[tuple[bytes, list[int]]]:
-    """Yield each frequent colour and the screen's columns as integers (bit 0 is the top row)."""
+    """Yield the commonest colours and the screen's columns as integers (bit 0 is the top row).
+
+    What counts is how often a colour begins from left to right, not its pixels: the stripes of a
+    shaded ground, as setup programs have it, are large, but begin once a row; letters do it often.
+    """
     count = image.width * image.height
     packed = bytearray(count * 4)
     for channel in range(3):
         packed[channel::4] = image.pixels[channel::3]
-    colours = Counter(memoryview(packed).cast("I")).most_common(MAX_COLOURS)
+    dots = memoryview(packed).cast("I")
+    colours = Counter(compress(dots[1:], map(ne, dots, dots[1:]))).most_common(MAX_COLOURS)
     planes = [image.pixels[channel::3] for channel in range(3)]
-    for colour, pixels in colours:
-        if pixels < MIN_COLOUR_PIXELS:
+    for colour, edges in colours:
+        if edges < MIN_COLOUR_EDGES:
             return
         mask = -1
         dot = colour.to_bytes(4, sys.byteorder)[:3]
