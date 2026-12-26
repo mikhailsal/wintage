@@ -96,6 +96,35 @@ lets the machine run for as long as the pointer needs to get there, a second or 
 **Priority:** P3
 **Depends on:** None
 
+### Turns that end between two pictures of a game
+
+**What:** Let `turn` end when the program has finished drawing, or say that the picture may be half drawn.
+
+**Why:** A game that draws right into its window at 10 pictures a second is often stopped half-way: the picture shows
+the old view above and the new one below, and an agent takes it for a bug of the game.
+
+**Context:** Seen on 2026-12-27 while an agent wrote and played a game like Wolfenstein 3D. The guest does not tell when it
+has drawn. One way: after the turn let it run on by some 10 ms at a time until two looks are the same, for one frame at
+most; with a game that draws all the time that never comes. The beam of the VGA (port 0x3DA) helps only games that wait for it.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
+
+### Texts under the pointer in `find` and `wait`
+
+**What:** Read a text though the pointer covers a letter of it.
+
+**Why:** `click` moves the pointer aside (`covering.py`), but `find` and `wait` only look and must not move it. A text that is
+there is then not found; a timeout of `wait` names the line.
+
+**Context:** Windows 98 keeps the pixels under its pointer in the memory of the display driver to put them back. With them the
+picture would be whole, for every reader. Their place is not known yet; the pointer's place is (`pointer.py`).
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
+
 ### The same turns give the same game
 
 **What:** A mode in which the same moves from the same ready point end in the same picture, dot by dot.
