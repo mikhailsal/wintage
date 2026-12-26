@@ -7,9 +7,12 @@ machine a stand-in that answers as :class:`wintage.vm.Vm` would.
 from __future__ import annotations
 
 import inspect
+import io
 import os
+import pickle
 import sys
 import time
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -21,7 +24,7 @@ from wintage.discmaking import DiscError
 from wintage.farvm import AT_ONCE, FarVm, far_throwaway
 from wintage.fontfiles import FontsMissingError
 from wintage.hosts import Host, HostError
-from wintage.parcel import NoParcelError, pack, receive
+from wintage.parcel import SIGN, NoParcelError, pack, receive
 from wintage.playing import RecipeFailedError
 from wintage.png import RgbImage, read_png
 from wintage.qemu import LaunchError
@@ -81,6 +84,8 @@ class FakeVm:
         return Played(ok=False, lines=(said,), outcome=Outcome(ok=False, message="", frame=SEEN))
     def read_screen(self, frame=None, page=None):
         raise OSError(2, "no fonts", "here")
+    def drag_to(self, place):
+        assert place == (3, 4)
     def press(self, combo):
         raise ZeroDivisionError("a bug") if combo == "esc" else UnknownError("strange")
 
@@ -206,12 +211,15 @@ def test_a_call_nobody_waits_for_is_interrupted(
     assert "KeyboardInterrupt" in (tmp_path / "there" / "deleted").read_text()
 
 
-def test_a_machine_that_does_not_start_says_why(host: Host) -> None:
+def test_a_machine_that_does_not_start_says_why(
+    host: Host, capfd: pytest.CaptureFixture[str]
+) -> None:
     with (
         pytest.raises(LaunchError, match="no ready point 'nowhere'"),
         far_throwaway(host, "win98se", "nowhere"),
     ):
         pass
+    assert capfd.readouterr().err == ""  # the end of the test interrupts nothing there
 
 
 @pytest.mark.parametrize(
@@ -233,6 +241,9 @@ def test_a_computer_with_no_such_wintage_is_told(host: Host, command: str, messa
 def test_a_function_cannot_go(vm: FarVm) -> None:
     with pytest.raises(TypeError, match="a function cannot go to another computer: sleep"):
         vm.press("ret", time.sleep)
+    with pytest.raises(TypeError, match="cannot go to another computer: Foreign"):
+        vm.press(Foreign())  # type: ignore[arg-type]
+    vm.drag_to((3, 4))
     assert vm.status() == "running"
 
 
@@ -262,9 +273,31 @@ def test_only_plain_data_comes_out_of_a_parcel(tmp_path: Path) -> None:
     step = Step(keys=("ret",), wait=WaitSpec(image=SEEN, image_file=Path("a/b.png")))
     assert through([step, {"a": (1, 2.5, None, b"x")}]) == [step, {"a": (1, 2.5, None, b"x")}]
     assert isinstance(through(FontsMissingError("no fonts")), FontsMissingError)
-    for bad in (Foreign(), Foreign, os.stat_result):
-        with pytest.raises(Exception, match="has no place in a parcel"):
-            through(bad)
+    with pytest.raises(UnicodeEncodeError) as caught:
+        "\u20ac".encode("cp866")
+    assert str(through(caught.value)) == str(caught.value)
+
+
+@pytest.mark.parametrize("bad", [Foreign(), Foreign, Step, os.stat_result, range(3)])
+def test_what_the_other_end_would_refuse_does_not_go(bad: object) -> None:
+    with pytest.raises(TypeError, match="cannot go to another computer"):
+        pack(Call("wait", (bad,)))
+
+
+@pytest.mark.parametrize(
+    "crafted",
+    [
+        b"cos\nsystem\n(S'true'\ntR.",
+        b"cwintage.parcel\n_made\n(S'os'\nS'stat_result'\n}tR.",
+        b"cwintage.parcel\n_raised\n(S'builtins'\nS'eval'\n(S'1'\nt}tR.",
+        b"cwintage.waiting\nWaitSpec\n(N}S'timeout'\nI1\nstb.",  # would set it for the class
+    ],
+)
+def test_a_crafted_parcel_reaches_nothing_else(crafted: bytes) -> None:
+    data = zlib.compress(crafted)
+    parcel = io.BytesIO(SIGN + len(data).to_bytes(8) + data)
+    with pytest.raises(pickle.UnpicklingError, match="has no place in a parcel"):
+        receive(parcel)
 
 
 def test_a_parcel_cut_short_is_told(tmp_path: Path) -> None:

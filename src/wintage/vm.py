@@ -309,10 +309,14 @@ class Vm:
         return holding(self, keys, sleep)
 
     def drag_to(
-        self, place: tuple[int, int], button: str, sleep: Sleep, held: tuple[str, ...] = ()
+        self,
+        place: tuple[int, int],
+        button: str = "left",
+        sleep: Sleep | None = None,
+        held: tuple[str, ...] = (),
     ) -> None:
         """Press a mouse button where the pointer is, and release it at another place."""
-        drag(self, place, button, sleep, held)
+        drag(self, place, button, sleep or time.sleep, held)
 
     def click(
         self,

@@ -72,7 +72,8 @@ WINTAGE_HOST=server uv run pytest tests/test_site.py
 ```
 
 `click`, `wait`, `play`, `put`, `frame` and the rest of `Vm` work as ever, with files of this computer; errors come
-back as the same exceptions. One SSH connection holds the run, and when it ends, however that comes, the run is deleted.
+back as the same exceptions. One SSH connection holds the run, and when it ends, by Ctrl+C or `kill -9` too, the run is deleted.
+If the network is gone without a word, the other computer may take hours to notice: `wintage --host server down` the run then.
 - `wintage_proxy` is reached by the guest there with no more ado.
 - A server of your own: `address = wintage_site(port)` gives the address for the guest, `http://10.0.2.2:<port>`, and
   makes the tunnel if one is needed.

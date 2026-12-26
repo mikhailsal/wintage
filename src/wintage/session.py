@@ -129,7 +129,10 @@ def _do(vm: Vm, call: Call, folder: Path) -> bytes:
         with carrying(Carried(call.folder, copies)):
             return pack(Answer(_method(vm, call.method)(*call.args, **call.named)))
     except Exception as error:  # noqa: BLE001 - the test gets it, whatever it is
-        return pack(Answer(error=error))
+        try:
+            return pack(Answer(error=error))
+        except TypeError:  # it holds something that cannot go
+            return pack(Answer(error=RuntimeError(f"{type(error).__name__}: {error}")))
 
 
 def hold(workspace: Workspace) -> int:
@@ -155,17 +158,21 @@ def _hold(workspace: Workspace, wanted: Wanted, calls: _Calls, writer: BinaryIO)
     try:
         with run_of(workspace, wanted.machine, wanted.ready) as vm:
             started = True
-            writer.write(pack(Answer((vm.machine, vm.paths))))
-            writer.flush()
-            calls.busy(now=False)
-            for call, folder in calls:
-                calls.busy(now=True)
-                answer = _do(vm, call, folder)
-                writer.write(answer)
+            try:
+                writer.write(pack(Answer((vm.machine, vm.paths))))
                 writer.flush()
+                calls.busy(now=False)
+                for call, folder in calls:
+                    calls.busy(now=True)
+                    answer = _do(vm, call, folder)
+                    writer.write(answer)
+                    writer.flush()
+                    calls.busy(now=False)
+            finally:  # nothing is to interrupt what stops and deletes the machine
                 calls.busy(now=False)
     except Exception as error:
         if started:
             raise
+        calls.busy(now=False)  # the test ends as soon as it reads this
         writer.write(pack(Answer(error=error)))
         writer.flush()
