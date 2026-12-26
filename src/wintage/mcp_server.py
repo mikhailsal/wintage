@@ -16,7 +16,7 @@ import json
 import logging
 import threading
 from collections import deque
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -351,6 +351,8 @@ class Server:
             self._lines.submit(machine if isinstance(machine, str) else "", work)
         except RuntimeError as error:
             del self._calls[key]
+            with suppress(*self._expected), around:
+                pass  # so that it clears up
             raise RpcError(INTERNAL_ERROR, f"the call was not begun: {error}") from error
 
     def _run(

@@ -19,6 +19,7 @@ import pytest
 from wintage.carried import is_carrying
 from wintage.mcp_carried import Asked, CarriedFiles, Told
 from wintage.mcp_relay import Relay, files_of
+from wintage.mcp_server import Server, Tool
 from wintage.parcel import pack
 from wintage.png import RgbImage, encode_png, read_png
 
@@ -297,6 +298,27 @@ def test_every_call_knows_that_the_agent_is_elsewhere(tmp_path: Path) -> None:
         with files.of(1):
             assert is_carrying()
     assert not is_carrying()
+
+
+def test_a_call_that_is_not_begun_leaves_no_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("wintage.mcp_server.MAX_LINES", 0)
+    picture = tmp_path / "a.png"
+    picture.write_bytes(b"x")
+    call: dict[str, Any] = {"jsonrpc": "2.0", "id": 1, "method": "tools/call"}
+    call["params"] = {"name": "look", "arguments": {"until_image": str(picture)}}
+    came = io.BytesIO()
+    Relay().send_line(b'{"jsonrpc": "2.0", "id": 0, "method": "initialize"}', came)
+    Relay().send_line(json.dumps(call).encode(), came)
+    came.seek(0)
+    folder = tmp_path / "there"
+    folder.mkdir()
+    files, answers = CarriedFiles(folder), list[Any]()
+    tool = Tool("look", "", {}, (), lambda _arguments, _cancel: [])
+    Server([tool], "", answers.append, around=files.of).serve(files.lines(came))
+    assert "was not begun" in answers[-1]["error"]["message"]
+    assert list(folder.iterdir()) == []
 
 
 def test_only_what_was_asked_for_is_written(tmp_path: Path) -> None:
