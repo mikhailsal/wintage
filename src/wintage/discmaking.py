@@ -251,11 +251,20 @@ def name_of(source: Path) -> str:
     return source.name if source.name not in ("", "..") else source.resolve().name
 
 
-def make_disc(sources: Sequence[Path], out: Path) -> int:
-    """Write a CD image with these files and folders in its root; return its size in bytes."""
+def _root_of(sources: Sequence[Path]) -> _Node:
     root = _Node("", None, 0, time.time(), is_folder=True)
     root.inside = [_node(path, name_of(path)) for path in sources]
-    _named(root)
+    return _named(root)
+
+
+def check_sources(sources: Sequence[Path]) -> None:
+    """Refuse what no CD can be made of; as ``make_disc`` does, but without making one."""
+    _root_of(sources)
+
+
+def make_disc(sources: Sequence[Path], out: Path) -> int:
+    """Write a CD image with these files and folders in its root; return its size in bytes."""
+    root = _root_of(sources)
     trees = [_Tree(is_joliet, root) for is_joliet in (False, True)]
     if len(trees[0].folders) > MOST_FOLDERS:
         raise DiscError(f"over {MOST_FOLDERS} folders")

@@ -6,8 +6,6 @@ The main one is ``act``: click, type, press, wait and see the result, in one cal
 from __future__ import annotations
 
 import json
-import os
-import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,6 +20,7 @@ from wintage.playing import play
 from wintage.qemu import LaunchError
 from wintage.qmp import QmpError
 from wintage.recipe import find_recipe
+from wintage.streams import own_streams
 from wintage.tables import DefinitionError
 from wintage.targets import (
     StartOptions,
@@ -446,12 +445,7 @@ class Toolbox:
 
 def serve_stdio(workspace: Workspace) -> int:
     """Serve one client on standard input and output until it closes them."""
-    # The programs we start inherit the standard streams; the protocol's must stay ours alone.
-    incoming, outgoing = os.dup(sys.stdin.fileno()), os.dup(sys.stdout.fileno())
-    with Path(os.devnull).open("rb") as nothing:
-        os.dup2(nothing.fileno(), sys.stdin.fileno())
-    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
-    with os.fdopen(incoming, "rb") as reader, os.fdopen(outgoing, "wb") as writer:
+    with own_streams() as (reader, writer):
 
         def send(message: JsonObject) -> None:
             writer.write(json.dumps(message).encode("ascii") + b"\n")

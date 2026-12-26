@@ -37,6 +37,9 @@ wintage proxy --host site.ru=127.0.0.1:8000    # a web proxy for the browser in 
 wintage page "Log in"                          # x,y of a text on its web page, through that proxy
 
 wintage mcp                          # the same for AI agents: an MCP server on stdio
+
+wintage --host server shot win98se@try2 s.png  # any of these with the machines of another computer
+wintage --host server tunnel 8000              # a site of this computer for the guests there
 """
 
 from __future__ import annotations
@@ -45,11 +48,14 @@ import argparse
 import sys
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.acting import Step, give_input
+from wintage.carried import here
 from wintage.cli_build import add_build_command
+from wintage.cli_host import add_host_option, add_tunnel_command, cmd_there, goes_away
 from wintage.cli_proxy import add_page_command, add_proxy_command
 from wintage.cli_put import add_put_command
 from wintage.cli_recipe import add_recipe_commands
@@ -71,6 +77,7 @@ from wintage.journal import recording, step_fields
 from wintage.mcp_tools import serve_stdio
 from wintage.qemu import LaunchError
 from wintage.qmp import QmpError
+from wintage.serving import serve
 from wintage.tables import DefinitionError
 from wintage.targets import (
     StartOptions,
@@ -177,7 +184,7 @@ def cmd_shot(workspace: Workspace, args: argparse.Namespace) -> int:
     """Save a screenshot as PNG."""
 
     def shoot(vm: Vm) -> int:
-        width, height = vm.screenshot(Path(args.out), args.region)
+        width, height = vm.screenshot(here(Path(args.out)), args.region)
         print(f"{args.out}: {width}x{height}")
         return 0
 
@@ -311,6 +318,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build the argument parser: one subcommand per handler."""
     parser = argparse.ArgumentParser(prog="wintage", description="Drive vintage machines.")
     parser.add_argument("--root", type=Path, default=None, help="wintage checkout")
+    add_host_option(parser)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("machines", help="list machines").set_defaults(handler=cmd_machines)
     simple: list[tuple[str, Handler, str]] = [
@@ -358,9 +366,12 @@ def build_parser() -> argparse.ArgumentParser:
     add_put_command(sub)
     add_proxy_command(sub)
     add_page_command(sub)
+    add_tunnel_command(sub)
     _add_upkeep_commands(sub)
     add_build_command(sub)
     sub.add_parser("mcp", help="serve AI agents (MCP over stdio)").set_defaults(handler=cmd_mcp)
+    serving = sub.add_parser("serve", help="the other end of --host; not for people")
+    serving.set_defaults(handler=cmd_serve)
     return parser
 
 
@@ -427,11 +438,27 @@ def _add_input_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]
         parser.set_defaults(handler=handler)
 
 
+def cmd_serve(workspace: Workspace, _args: argparse.Namespace) -> int:
+    """Run one command for a ``wintage --host`` on another computer."""
+
+    def run(argv: list[str]) -> int:
+        args = build_parser().parse_args(argv)
+        return _run(args.handler, workspace, args)
+
+    return serve(run)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point of the ``wintage`` command."""
-    args = build_parser().parse_args(argv)
-    workspace = Workspace(args.root or default_root())
-    handler: Handler = args.handler
+    words = sys.argv[1:] if argv is None else argv
+    args = build_parser().parse_args(words)
+    away = goes_away(args)
+    handler: Handler = partial(cmd_there, argv=words) if away else args.handler
+    return _run(handler, Workspace(args.root or default_root()), args)
+
+
+def _run(handler: Handler, workspace: Workspace, args: argparse.Namespace) -> int:
+    """Do what a command says; every failure gets a line and its exit code."""
     try:
         return handler(workspace, args)
     except WaitTimeoutError as error:

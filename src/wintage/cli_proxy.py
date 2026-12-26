@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 from wintage.cli_wait import EXIT_TIMEOUT
+from wintage.hosts import HostError, host_of, tunnel
 from wintage.pagelink import HIGHEST_PORT, NoProxyError, ask_proxy
 from wintage.pagetext import ASK, NOT_FOUND
 from wintage.targets import UsageError
@@ -46,7 +47,21 @@ def _tell(what: Exchange | ScriptError) -> None:
     print(what, flush=True)
 
 
-def cmd_proxy(_workspace: Workspace, args: argparse.Namespace) -> int:
+def _until_stopped(workspace: Workspace, computer: str | None, port: int) -> int:
+    """Wait for Ctrl+C; with ``--host`` the guests there reach the proxy meanwhile."""
+    try:
+        if not computer:
+            signal.pause()
+            return 0
+        with tunnel(host_of(workspace, computer), [port]) as process:
+            print(f"the guests of {computer} reach it", flush=True)
+            process.wait()
+    except KeyboardInterrupt:
+        return 0
+    raise HostError(f"the connection to {computer} is lost")
+
+
+def cmd_proxy(workspace: Workspace, args: argparse.Namespace) -> int:
     """Serve until Ctrl+C."""
     try:
         hosts = dict(read_hosts(args.host))
@@ -56,11 +71,7 @@ def cmd_proxy(_workspace: Workspace, args: argparse.Namespace) -> int:
         raise UsageError(str(error)) from error
     with made as proxy:
         print(f"proxy for the guest's browser: {proxy.address}", flush=True)
-        try:
-            signal.pause()
-        except KeyboardInterrupt:
-            return 0
-    return 0
+        return _until_stopped(workspace, args.computer, proxy.port)
 
 
 def cmd_page(_workspace: Workspace, args: argparse.Namespace) -> int:
