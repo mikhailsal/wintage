@@ -120,6 +120,12 @@
   DOS with Joliet for the real names, and `cddrive.py` changes the CD over QMP. The image lies in
   the run's `tmp/` and goes with it, so `ready` refuses while it is in the drive. A CD needs no
   driver, network or program in the guest, and no change of its disk under a running Windows.
+- **Machines on another computer** ([other-computer.md](other-computer.md)): `remote.py` sends the words of a
+  command and the files it reads over SSH to `serving.py` (`wintage serve`), which runs it and sends back what it
+  prints, the files it wrote and its exit code. There the command goes by the user's own names for
+  their files; `carried.py` gives the copy where one is read or written, so messages, journal and drafts are
+  right for the user. `hosts.py` has the command lines of SSH and the tunnel by which a guest
+  there reaches a site or the proxy here.
 - **Mouse** (`Vm.click`, `wintage click`, `click` of `act` and of a recipe):
   - `pointer.py` brings the pointer to a pixel. The guest has a plain PS/2 mouse, which can only
     be moved by so much, and Windows makes of that what it likes. So the pointer is moved, looked

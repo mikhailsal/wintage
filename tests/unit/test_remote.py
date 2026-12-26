@@ -19,7 +19,7 @@ import pytest
 from wintage import cli
 from wintage.acting import Step
 from wintage.carried import Carried, carrying, here
-from wintage.cli_wait import EXIT_TIMEOUT, EXIT_USAGE
+from wintage.cli_wait import EXIT_FAILED, EXIT_TIMEOUT, EXIT_USAGE
 from wintage.hosts import KEPT, USUAL_COMMAND, Host, host_of
 from wintage.journal import step_fields
 from wintage.png import RgbImage, read_png, save_png
@@ -85,11 +85,13 @@ def put(vm, files):
 def play(vm, recipe, values, tell):
     waits = [step.wait for step in recipe.steps]
     tell(f"{recipe.name}: {[(str(w.image_file), w.image.width) for w in waits if w.image]}")
-    outcome = SimpleNamespace(ok=True, message="", frame=SEEN, screen=None)
-    return SimpleNamespace(ok=True, outcome=outcome, end="")
+    ok = recipe.name != "fails"
+    outcome = SimpleNamespace(ok=ok, message="", frame=SEEN, screen=None)
+    return SimpleNamespace(ok=ok, outcome=outcome, end="")
 
 cli.running = targets.running = cli_recipe.running = running
 targets.put, cli_recipe.play = put, play
+cli_recipe.words_on_screen = lambda vm, outcome: "a menu"
 sys.exit(cli.main())
 """
 
@@ -174,6 +176,9 @@ def test_a_recipe_goes_along_with_its_pictures(
     assert capsys.readouterr().out == f"own: {pictures}\ns.png: 4x2\n"
     assert call("play", "win98se@a", "true-color") == 0  # one that is there
     assert capsys.readouterr().out == "true-color: []\n"
+    Path("fails.toml").write_text('about = "Go"\n[[step]]\nstable = 1\n')
+    assert call("play", "win98se@a", "fails.toml") == EXIT_FAILED
+    assert "--shot PNG brings one" in capsys.readouterr().err
     Path("bad.toml").write_text('about = "Go"\n[[step]]\nuntil_image = "none.png"\n')
     assert call("play", "win98se@a", "bad.toml") == 1
     assert "none.png" in capsys.readouterr().err

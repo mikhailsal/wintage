@@ -1,10 +1,25 @@
 # Machines on another computer
 
-The agent stays on your computer; `wintage`, QEMU and the disks are on another one, reached by SSH. An
-MCP server speaks over its input and output, so SSH carries it as it is: no port is opened, and only
-the answers cross the network. (To carry QEMU's own socket instead would be slow: every look at
-the screen takes many commands and megabytes of pictures.)
+Emulated machines keep a processor busy. They may run on another computer, reached by SSH, while you, the
+agent, the tests' files and the sites under test stay on yours:
 
+```sh
+wintage --host server up win98se@try1 --ready desktop
+wintage --host server click win98se@try1 "Пуск" --text "Программы" --shot menu.png
+export WINTAGE_HOST=server      # from now on without --host; `--host ""` is this computer again
+wintage put win98se@try1 game.exe data/
+wintage play win98se@try1 my.toml --shot end.png
+```
+
+It is the same command with the same output and exit codes. SSH runs `wintage serve` there for each one,
+opens no port, and carries the files both ways: those the command reads (a picture for `--image`,
+a recipe of your own with its pictures, all of `put`) go along, those it writes (`shot`, `--shot`) come back
+under the names you gave. Nothing else is left there. Only `up --cdrom` names a file of the other computer.
+The connection stays open for 10 minutes, so that the next command need not log in again (a socket in `~/.ssh`).
+Ctrl+C, or a lost connection, interrupts the command there too: a `build` of an hour is better started on
+the other computer itself.
+
+## Setting it up
 On the other computer (Linux, with a login by key):
 1. Install what the README asks for. **For Windows 98 take QEMU 6.2, not 8.2** (below). Ubuntu 24.04
    has only 8.2. The program of Ubuntu 22.04 runs there too, from a folder of its own: beside it the
@@ -22,22 +37,44 @@ On the other computer (Linux, with a login by key):
    ```
 5. `uv run wintage fonts win98se`, then make the ready points there
    ([win98se-install.md](win98se-install.md)): they fit one version of QEMU and one set of files.
+6. Make `~/.local/bin/wintage` there: `--host` starts that one. It is the place for the `PATH` with QEMU 6.2 too:
+   ```sh
+   #!/bin/sh
+   PATH=$HOME/qemu-6.2/bin:$HOME/.local/bin:$PATH
+   export PATH
+   umask 077
+   exec "$HOME/wintage/.venv/bin/wintage" --root "$HOME/wintage" "$@"
+   ```
+   Or say in `local.toml` on your computer how it is started there, in the words of its shell:
+   ```toml
+   [hosts]
+   server = "cd wintage && .venv/bin/wintage"
+   ```
+The name is one that `ssh` knows. Keep both computers at the same version of wintage: `--host` needs it on both.
 
-On yours, one more server in `.mcp.json`, beside the local one:
+## Sites of your computer
+In the guest `10.0.2.2` is the other computer. So a site on yours needs a tunnel:
+```sh
+wintage --host server tunnel 8000       # until Ctrl+C: http://10.0.2.2:8000/ is port 8000 of your computer
+wintage --host server proxy --host site.ru=127.0.0.1:8000
+```
+`proxy` runs on your computer, with a tunnel of its own, so the addresses after its own `--host` are
+those of your computer; `ie-proxy`, the text of the page and `page` work as ever ([web-proxy.md](web-proxy.md)).
+The port must be free on the other computer: with two people there, take another (`--port`).
+
+## AI agents
+`wintage --host server mcp` is the MCP server of the other computer. In `.mcp.json`:
 ```json
 "wintage-remote": {
-  "command": "ssh",
-  "args": ["-T", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=30", "<host>",
-           "cd wintage && .venv/bin/wintage mcp"]
+  "command": "uv",
+  "args": ["run", "--project", "/path/to/wintage", "wintage", "--host", "<host>", "mcp"]
 }
 ```
-If QEMU 6.2 is only in `PATH`, set it here too: `cd wintage && PATH=$HOME/<folder>/bin:$PATH .venv/bin/wintage mcp`.
+Here the paths (`save_to`, `until_image`, files of `put`, a recipe of your own) are still those of the other
+computer; the commands above carry them.
 
-## What is different
-- Paths (`save_to`, a picture to wait for, a recipe of your own) are those of the other computer.
-- `10.0.2.2` in the guest is the other computer too, not yours. A site that runs on yours is reached
-  through a tunnel, `ssh -R 8000:127.0.0.1:8000 <host>`; `wintage proxy` runs beside the machine.
-- The other computer needs no `/dev/kvm`.
+The emulator's own socket is not carried: every look at the screen takes many commands and megabytes of
+pictures. It is read there, and only the answers cross the network.
 
 ## Windows 98 does not start reliably on QEMU 8.2
 Measured on 2026-12-25 on one server (Ubuntu 24.04, 3 cores): the same disk and definition, five

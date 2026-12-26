@@ -28,6 +28,8 @@ interface.
   `installing.py` (a guest from its CD, no human), `iso9660.py` (reads the CD), `fat.py` (mtools),
   `mcp_server.py` (protocol), `mcp_tools.py` (tools),
   `mcp_view.py` (screens as answers), `webproxy.py` (a proxy for the guest's browser),
+  `remote.py` (`--host`: a command for another computer), `serving.py` (its other end), `carried.py` (files that go along),
+  `hosts.py` (SSH, tunnels), `streams.py`,
   `pagefix.py` (what it changes in a page), `pagetext.py` (the text of the page and its places),
   `pagelink.py` (puts it among the text of the screen), `cli.py`, `cli_*.py`.
 - `recipes/<machine>/*.toml`: steps any project may need; format in `docs/recipes.md`. Those of
@@ -110,6 +112,10 @@ uv run wintage put win98se@try1 game.exe data/   # files for the guest: on a CD 
 uv run wintage save win98se tag; uv run wintage load win98se tag
 uv run wintage down win98se
 ```
+Machines on another computer (docs/other-computer.md): `uv run wintage --host NAME <any command>`, or `WINTAGE_HOST=NAME`. Files go
+along and come back by themselves. For a site of this computer: `--host NAME tunnel 8000`, or `--host NAME proxy --host site.ru=127.0.0.1:8000`
+(the proxy runs here). Both computers need the same version. Only MCP and `up --cdrom` still take paths of the other computer.
+
 Throwaway runs: use these for tests and experiments. Every command above but `fonts` takes `name@run`.
 ```sh
 uv run wintage up win98se@try1 --ready desktop [--vnc 7]   # goes on from a ready point

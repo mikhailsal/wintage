@@ -333,7 +333,9 @@ def build_parser() -> argparse.ArgumentParser:
         command.set_defaults(handler=handler)
     up = sub.add_parser("up", help="start a machine")
     up.add_argument("machine")
-    up.add_argument("--cdrom", help="ISO to insert instead of the definition's media")
+    up.add_argument(
+        "--cdrom", help="ISO to insert, not the definition's (with --host: of that computer)"
+    )
     up.add_argument("--boot-once", help="boot this drive letter once (d = CD)")
     up.add_argument("--ready", metavar="TAG", help="go on from a ready point (name@run only)")
     up.add_argument("--vnc", type=int, metavar="N", help="VNC display of the run (default: none)")
