@@ -11,6 +11,7 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wintage.cddrive import Put, put
 from wintage.clicking import Click, Drop, press, ready
 from wintage.fontfiles import FontsMissingError
 from wintage.fonts import load_fonts
@@ -27,7 +28,7 @@ from wintage.layouts import check_text
 from wintage.mouse import BUTTON_HOLD_S, COMBO_HOLD_S, drag, holding, move_to, pointer_place, roll
 from wintage.pagelink import PageView, look_at_page
 from wintage.playing import RecipeFailedError, play, words_on_screen
-from wintage.png import RgbImage, encode_png, parse_ppm
+from wintage.png import RgbImage, parse_ppm, save_png
 from wintage.qmp import QmpClient, QmpClosedError, QmpError
 from wintage.reading import Reader
 from wintage.recipe import find_recipe
@@ -386,6 +387,10 @@ class Vm:
         if answer and _HMP_ERROR.search(answer):
             raise QmpError(f"{command_line}: {answer}")
 
+    def put(self, *files: Path) -> Put:
+        """Give the guest files and folders of this computer, on a CD (see wintage.cddrive)."""
+        return put(self, files)
+
     def set_boot_order(self, drives: str) -> None:
         """Boot from these drives (``d``: the CD, ``c``: the disk) from the next reset on.
 
@@ -482,12 +487,6 @@ def _checked_tag(tag: str) -> str:
     if not _STATE_TAG.match(tag):
         raise ValueError(f"bad name of a saved state {tag!r}: letters, digits, dashes, dots")
     return tag
-
-
-def save_png(image: RgbImage, out: Path) -> tuple[int, int]:
-    """Write the image as PNG; returns (width, height)."""
-    out.write_bytes(encode_png(image))
-    return image.width, image.height
 
 
 @contextlib.contextmanager

@@ -82,6 +82,8 @@ their own tests.
   the screen and leaves a picture. `wintage draft` makes a recipe out of what was done by hand
   with a throwaway run. Four for Windows 98 are here: the first start of Internet Explorer,
   its proxy, opening a page in it, and 24 bits of colour a pixel. See [docs/recipes.md](docs/recipes.md).
+- Files for the guest: `wintage put win98se@try1 game.exe data/` makes a CD image of files and
+  folders and changes the CD in the drive. Nothing in the guest has to download or unpack them.
 - A web proxy for old browsers, `wintage proxy`: a site under test keeps its own name, today's HTTPS
   sites open in a browser that cannot speak to them, script errors come back as text, all
   requests are written down, and the text of a page becomes a part of the text on the screen: links, buttons and fields can be clicked by it. See [docs/web-proxy.md](docs/web-proxy.md).
@@ -89,8 +91,8 @@ their own tests.
 - An MCP server for AI agents, `wintage mcp`: copy `.mcp.example.json` to `.mcp.json`
   (gitignored) and set the paths. Its tool `act` clicks, types, presses keys, waits for a text, a
   window, a highlighted line, a picture, a change or stillness, and returns the screen as text or as an image, all in one call.
-  `play` and `draft` are for recipes; `look`, `health`, `machines`, `up`, `down`, `ready`, `save`
-  and `load` do the rest. It reaches
+  `play` and `draft` are for recipes; `look`, `health`, `machines`, `up`, `down`, `put`, `ready`,
+  `save` and `load` do the rest. It reaches
   every machine and run; the vnc-controller in the same file is for VMware machines.
 - Quality gates: ruff (all rules), mypy --strict, shellcheck, size limits, a leak check
   (installation media, binaries and product keys never reach git), unit tests. The pre-push
