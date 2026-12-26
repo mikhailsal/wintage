@@ -91,7 +91,7 @@ def test_files_are_put_in_and_the_cd_comes_back(tmp_path: Path, note: Path) -> N
     assert put_back(vm) == str(own)
     assert drive.cdrom == str(own)
     assert not discs(vm)
-    with pytest.raises(NoCdError, match="no files were put"):
+    with pytest.raises(NoCdError, match="no CD of"):
         put_back(vm)
 
 

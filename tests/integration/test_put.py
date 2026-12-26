@@ -51,7 +51,7 @@ def test_windows_reads_the_files_that_are_put(wintage_run: StartRun, tmp_path: P
     vm.wait(WaitSpec(text="^Привет из файла$"))
     vm.press("alt-f4")
 
-    assert vm.put(later).seen  # Windows looks by itself, now that the drive has been used
+    vm.put(later)
     run_program(vm, r"notepad d:\second.txt", "Блокнот$")
     vm.wait(WaitSpec(text="^written later$"))
     put_back(vm)

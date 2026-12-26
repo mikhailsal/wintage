@@ -93,8 +93,8 @@ def put(vm: Vm, files: Sequence[Path], sleep: Sleep = time.sleep) -> Put:
 
 def put_back(vm: Vm, sleep: Sleep = time.sleep) -> str | None:
     """Take the CD with files out, and put in the one that was there before; return its file."""
-    if not is_ours(vm, cd_in_drive(vm)):
-        raise NoCdError("no files were put into this machine: its own CD is in the drive")
+    if not is_ours(vm, now := cd_in_drive(vm)):
+        raise NoCdError(f"no CD of `put` is in the drive, but {now or 'nothing'}")
     before = json.loads((vm.paths.scratch / BEFORE).read_text(encoding="utf-8"))
     cdrom = None if before is None else Path(before)
     if cdrom is not None and not cdrom.is_file():

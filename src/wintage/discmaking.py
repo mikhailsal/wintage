@@ -85,8 +85,14 @@ class _Tree:
         return name.encode("utf-16-be" if self.is_joliet else "ascii")
 
     def sorted(self, folder: _Node) -> list[_Node]:
-        """Return what is in a folder in the order of the names, as the standard wants it."""
-        return sorted(folder.inside, key=self.name)
+        """Return what is in a folder in the order the standard wants: "A.TXT" before "A1.TXT"."""
+        return sorted(
+            folder.inside,
+            key=lambda each: [
+                part.encode("utf-16-be")
+                for part in (each.name if self.is_joliet else each.short.rstrip(".")).split(".")
+            ],
+        )
 
     def lay(self, first: int) -> int:
         """Give each folder its place; return the sector after the last one."""
@@ -145,14 +151,15 @@ class _Tree:
         def words(size: int, text: bytes = b"") -> bytes:
             return (text + blank * size)[:size]
 
-        now = time.strftime("%Y%m%d%H%M%S00", time.localtime()).encode() + b"\0"
+        at = time.localtime()
+        now = time.strftime("%Y%m%d%H%M%S00", at).encode() + struct.pack("b", at.tm_gmtoff // 900)
         never = b"0" * 16 + b"\0"
         data = bytes([2 if self.is_joliet else 1]) + MAGIC + b"\1\0" + words(32) + words(32, label)
         data += bytes(8) + _both(sectors) + (_UCS_2 if self.is_joliet else b"").ljust(32, b"\0")
         data += _both_short(1) + _both_short(1) + _both_short(SECTOR) + _both(self.table_size)
         data += struct.pack("<II", self.tables[0], 0) + struct.pack(">II", self.tables[1], 0)
         data += _record(_SELF, self.places[id(self.root)], self.root)
-        data += words(4 * 128) + words(3 * 37) + now + now + never + never + b"\1"
+        data += words(4 * 128) + words(37) * 3 + now + now + never + never + b"\1"
         return data.ljust(SECTOR, b"\0")
 
 
@@ -181,14 +188,21 @@ def _record(name: bytes, place: tuple[int, int], node: _Node) -> bytes:
 
 def _node(path: Path, name: str) -> _Node:
     """Look at a file, or at a folder with all that is in it."""
-    letters = len(name.encode("utf-16-be")) // 2
+    try:
+        letters = len(name.encode("utf-16-be")) // 2
+    except UnicodeEncodeError as error:
+        raise DiscError(f"a name that is no text in UTF-8: {str(path)!r}") from error
     if _FORBIDDEN.search(name) or name.endswith((".", " ")) or letters > LONGEST_NAME:
         raise DiscError(
             f"Windows takes no such name (or it is over {LONGEST_NAME} letters): {path}"
         )
     is_folder = path.is_dir()
     if not is_folder and not path.is_file():
-        raise DiscError(f"no such file or folder: {path}")
+        there = path.is_symlink() or path.exists()
+        what = (
+            "neither a file nor a folder, or a broken link" if there else "no such file or folder"
+        )
+        raise DiscError(f"{what}: {path}")
     state = path.stat()
     if is_folder:
         inside = []
@@ -209,16 +223,17 @@ def _named(folder: _Node) -> _Node:
         if node.name.casefold() in seen:
             raise DiscError(f"two things of the name {node.name} in one folder")
         seen.add(node.name.casefold())
-    taken: set[str] = set()
+    taken: set[str] = set()  # with no dot at the end: a file and a folder are alike for DOS
+    numbers: dict[str, int] = {}
     # Those that are short already keep their names.
     for node in sorted(
         folder.inside, key=lambda each: _short(each).rstrip(".") != each.name.upper()
     ):
-        node.short, number = _short(node), 0
-        while node.short in taken:
-            number += 1
-            node.short = _short(node, f"_{number}")
-        taken.add(node.short)
+        first = node.short = _short(node)
+        while node.short.rstrip(".") in taken:
+            numbers[first] = numbers.get(first, 0) + 1
+            node.short = _short(node, f"_{numbers[first]}")
+        taken.add(node.short.rstrip("."))
     return folder
 
 
