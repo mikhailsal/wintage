@@ -7,7 +7,7 @@ wintage serves many projects (starcraft7x is the first): keep project-specific l
 interface.
 
 ## Layout
-- `src/wintage/`: the library and the `wintage` command (Python 3.11+, standard library only).
+- `src/wintage/`: the library and the `wintage` command (Python 3.11.4+, standard library only).
   `qmp.py` (QMP client), `qemu.py` (command line, start/stop), `vm.py` (screen, keys, states),
   `throwaway.py` (runs, ready points), `pruning.py` (what killed programs left), `pytest_plugin.py`, `textscreen.py`,
   `reading.py` (text off a graphics screen), `found.py` (which finds are text), `strokes.py` ("I" before a text, dotted frames), `screentext.py` (its lines, search), `matching.py`

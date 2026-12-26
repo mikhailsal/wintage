@@ -109,7 +109,6 @@ def there(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("PATH", f"{ssh.parent}:{os.environ['PATH']}")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("TMPDIR", str(tmp_path / "there" / "tmp"))
-    monkeypatch.delenv("WINTAGE_HOST", raising=False)
     monkeypatch.chdir(tmp_path / "here")
     (tmp_path / "local.toml").write_text(f"[hosts]\nserver = '{sys.executable} other.py'\n")
     return tmp_path / "there"

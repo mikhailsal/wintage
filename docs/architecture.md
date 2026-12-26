@@ -191,7 +191,7 @@
   (the browser tells their text, see below). The fonts are Microsoft's: they stay in `var/`, and the tests
   draw letters of their own (`tests/unit/letters.py`).
 - **Standard library only in the core.** No Pillow, no VNC library, no MCP package: the core is small and runs
-  wherever Python 3.11 runs. Dev tools are pinned in `pyproject.toml`, `uv.lock`.
+  wherever Python 3.11.4 runs. Dev tools are pinned in `pyproject.toml`, `uv.lock`.
 - **Software CPU (TCG).** Windows 9x often breaks under KVM, and the host may have no KVM. TCG
   is slower but behaves the same everywhere, including CI.
 - **64 MB of translated code** (`tb-size`). QEMU 6.2 keeps up to 1 GB by itself. A boot of Windows 98

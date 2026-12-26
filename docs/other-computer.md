@@ -16,8 +16,10 @@ opens no port, and carries the files both ways: those the command reads (a pictu
 a recipe of your own with its pictures, all of `put`) go along, those it writes (`shot`, `--shot`) come back
 under the names you gave. Nothing else is left there. Only `up --cdrom` names a file of the other computer.
 The connection stays open for 10 minutes, so that the next command need not log in again (a socket in `~/.ssh`).
-Ctrl+C, or a lost connection, interrupts the command there too: a `build` of an hour is better started on
-the other computer itself.
+Ctrl+C, or a closed connection, interrupts the command there too: a `build` of an hour is better started on
+the other computer itself. If the network is gone without a word (a laptop falls asleep), the other computer may
+notice only hours later, and the command goes on there until its own `--timeout`.
+A folder that is not there, for `--shot`, is told before anything is done (exit 2).
 
 ## Setting it up
 On the other computer (Linux, with a login by key):
