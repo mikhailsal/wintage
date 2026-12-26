@@ -567,6 +567,20 @@ def test_a_combination_is_not_held_for_less_than_windows_needs(vm: Vm, keyboard:
     assert keyboard.now >= COMBO_HOLD_S
 
 
+def test_a_short_hold_counts_from_when_the_key_is_down(
+    vm: Vm, keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    execute = keyboard.execute
+
+    def slow(command: str, arguments: dict[str, list[dict[str, object]]]) -> object:
+        keyboard.now += 5
+        return execute(command, arguments)
+
+    monkeypatch.setattr(keyboard, "execute", slow)
+    vm.press("right", seconds=0.01)
+    assert keyboard.log[:3] == ["+right", 0.01, "-right"]
+
+
 def test_a_key_held_goes_up_when_it_is_given_up(vm: Vm, keyboard: Keyboard) -> None:
     keyboard.interrupt = True
     with pytest.raises(KeyboardInterrupt):
