@@ -12,41 +12,53 @@ import json
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
+from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, cast
 
 from wintage.discmaking import check_sources
 from wintage.hosts import Host, no_answer
 from wintage.mcp_carried import Asked, Told
+from wintage.mcp_view import png_path
 from wintage.parcel import pack, receive
 from wintage.recipe import SUFFIX
 from wintage.remote import Cargo
 from wintage.serving import copy_bytes
 from wintage.streams import own_streams
+from wintage.targets import UsageError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from wintage.mcp_server import JsonObject
 
 _ENDING_S = 30.0  # for the calls that still run there once the client is gone
 
 
-def _file(arguments: Mapping[str, object], name: str, suffix: str) -> Path | None:
-    """Return the file an argument names. What is no name of a file is refused there."""
-    value = arguments.get(name)
-    if not isinstance(value, str) or not value.lower().endswith(suffix) or "\0" in value:
+def _png(arguments: JsonObject, name: str) -> Path | None:
+    """Return the picture an argument names; what the server would refuse is left to it."""
+    try:
+        return png_path(arguments, name)
+    except UsageError:
         return None
-    return Path(value) if Path(value).is_absolute() else None
 
 
-def files_of(arguments: Mapping[str, object]) -> Cargo:
+def _recipe(arguments: JsonObject) -> Path | None:
+    name = arguments.get("recipe")
+    if not isinstance(name, str) or not name.endswith(SUFFIX) or not Path(name).is_absolute():
+        return None
+    return Path(name)
+
+
+def files_of(arguments: JsonObject) -> Cargo:
     """Find the files among the arguments of a tool; OSError or ValueError if one is no good."""
     cargo = Cargo("/")
-    if (template := _file(arguments, "until_image", ".png")) is not None:
+    if (template := _png(arguments, "until_image")) is not None:
         template.stat()  # better told in the words for this computer
         cargo.read(template)
-    if (recipe := _file(arguments, "recipe", SUFFIX)) is not None:
+    if (recipe := _recipe(arguments)) is not None:
         cargo.read_recipe(recipe)
     named = arguments.get("files")
     if isinstance(named, list) and all(isinstance(each, str) for each in named):
@@ -55,97 +67,125 @@ def files_of(arguments: Mapping[str, object]) -> Cargo:
             check_sources(files)
             for file in files:
                 cargo.read(file)
-    if (picture := _file(arguments, "save_to", ".png")) is not None:
+    if (picture := _png(arguments, "save_to")) is not None:
         if os.path.lexists(picture):
             raise ValueError(f"{picture} exists already: give a new name")
         cargo.write(picture)
     return cargo
 
 
-def _call_in(line: bytes) -> tuple[str | int, Mapping[str, object]] | None:
-    """Return the id and the arguments, if the line calls a tool; the server judges the rest."""
+def _arguments_in(line: bytes) -> JsonObject | None:
+    """Return the arguments, if the line calls a tool; the server judges the rest."""
     try:
         message = json.loads(line)
         if message["method"] != "tools/call":
             return None
-        key, arguments = message["id"], message["params"]["arguments"]
+        arguments = message["params"]["arguments"]
     except (ValueError, TypeError, KeyError, RecursionError):
         return None
-    if isinstance(key, bool) or not isinstance(key, (str, int)) or not isinstance(arguments, dict):
-        return None
-    return key, arguments
+    return arguments if isinstance(arguments, dict) else None
 
 
-def send_line(line: bytes, to: BinaryIO) -> None:
-    """Send a line of the client with the files that it names."""
-    if (call := _call_in(line)) is None:
-        to.write(pack(Asked(line)))
-        to.flush()
-        return
-    key, arguments = call
-    with tempfile.TemporaryFile() as archive:
+class Relay:
+    """Both directions of the connection. Each has a thread of its own."""
+
+    def __init__(self) -> None:
+        """Begin with nothing asked for."""
+        self._to_write: set[str] = set()  # only these files may come back
+        self._failed: Exception | None = None
+
+    def send_line(self, line: bytes, to: BinaryIO) -> None:
+        """Send a line of the client with the files that it names."""
+        with ExitStack() as stack:
+            asked, archive = Asked(line), None
+            try:
+                if (arguments := _arguments_in(line)) is not None:
+                    cargo = files_of(arguments)
+                    asked = Asked(line, cargo.places(), cargo.outputs())
+                    self._to_write.update(asked.writes)
+                    if cargo.reads:
+                        archive = stack.enter_context(tempfile.TemporaryFile())
+                        cargo.pack(archive, mode="w:")
+                        asked = replace(asked, cargo=archive.tell())
+                        archive.seek(0)
+            except (OSError, ValueError, tarfile.TarError) as error:
+                asked, archive = Asked(line, refused=str(error)), None
+            to.write(pack(asked))
+            if archive is not None:
+                copy_bytes(cast("BinaryIO", archive), to, asked.cargo)
+            to.flush()
+
+    def answer_of(self, told: Told) -> bytes:
+        """Write the files that came with an answer; return its line, which tells if that failed."""
+        lost = []
+        for name, data in told.files.items():
+            try:
+                if name not in self._to_write:
+                    raise PermissionError(f"{name}: no call has asked for it")
+                self._to_write.discard(name)
+                _write_new(Path(name), data)
+            except OSError as error:
+                lost.append({"type": "text", "text": f"NOT saved on this computer: {error}"})
+        if not lost:
+            return told.line + b"\n"
+        message = json.loads(told.line)
+        message["result"]["content"][:0] = lost
+        return json.dumps(message).encode("ascii") + b"\n"
+
+    def send_all(self, incoming: int, to: BinaryIO) -> None:
+        """Send the lines of the client until it closes its input."""
         try:
-            cargo = files_of(arguments)
-            if cargo.reads:
-                cargo.pack(archive, mode="w:")
-        except (OSError, ValueError) as error:
-            asked = Asked(line, key, refused=str(error))
-        else:
-            size = archive.tell()
-            archive.seek(0)
-            named = key if cargo.reads or cargo.writes else None
-            asked = Asked(line, named, cargo.places(), cargo.outputs(), size)
-        to.write(pack(asked))
-        copy_bytes(cast("BinaryIO", archive), to, asked.cargo)
-    to.flush()
+            # Unbuffered: this thread may still wait for a line when the program ends, and a buffer
+            # that is locked then would make Python abort.
+            with open(incoming, "rb", 0, closefd=False) as lines:
+                for line in lines:
+                    if line.strip():
+                        self.send_line(line.rstrip(b"\r\n"), to)
+        except BrokenPipeError:
+            pass  # the main thread sees the end of the answers, and tells of it
+        except Exception as error:  # noqa: BLE001 - raised in the main thread
+            self._failed = error
+        finally:  # the server there ends then, and with it this one
+            with contextlib.suppress(BrokenPipeError):
+                to.close()
+
+    def pass_on(self, answers: BinaryIO, writer: BinaryIO) -> None:
+        """Give the client the answers until there are no more."""
+        while True:
+            try:
+                told = receive(answers)
+            except EOFError:
+                break
+            if not isinstance(told, Told):
+                raise TypeError(f"not an answer: {told!r}")
+            writer.write(self.answer_of(told))
+            writer.flush()
+        if self._failed is not None:
+            raise self._failed
 
 
-def answer_of(told: Told) -> bytes:
-    """Write the files that came with an answer; return its line, which tells if that failed."""
-    lost = []
-    for name, data in told.files.items():
+def _write_new(path: Path, data: bytes) -> None:
+    """Write a file that is not there yet, whole or not at all."""
+    with path.open("xb") as file:
         try:
-            with Path(name).open("xb") as file:  # never over another file
-                file.write(data)
-        except OSError as error:
-            lost.append({"type": "text", "text": f"NOT saved on this computer: {error}"})
-    if not lost:
-        return told.line + b"\n"
-    message = json.loads(told.line)
-    message["result"]["content"][:0] = lost
-    return json.dumps(message).encode("ascii") + b"\n"
-
-
-def _send_all(incoming: int, to: BinaryIO) -> None:
-    """Send the lines of the client until it closes its input."""
-    # Unbuffered: this thread may still wait for a line when the program ends, and a buffer
-    # that is locked then would make Python abort.
-    with contextlib.suppress(BrokenPipeError), open(incoming, "rb", 0, closefd=False) as lines:
-        for line in lines:
-            if line.strip():
-                send_line(line.rstrip(b"\r\n"), to)
-    with contextlib.suppress(BrokenPipeError):
-        to.close()
+            file.write(data)
+            file.flush()
+        except OSError:
+            path.unlink()
+            raise
 
 
 def serve_agents_there(host: Host) -> int:
     """Pass the MCP server of that computer on to the client on our input and output."""
     command = host.wintage("serve --agents")
+    relay = Relay()
     with own_streams() as (reader, writer):
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         to, answers = cast("BinaryIO", process.stdin), cast("BinaryIO", process.stdout)
         sending = (reader.fileno(), to)
-        threading.Thread(target=_send_all, args=sending, daemon=True).start()
+        threading.Thread(target=relay.send_all, args=sending, daemon=True).start()
         try:
-            while True:
-                try:
-                    told = receive(answers)
-                except EOFError:
-                    break
-                if not isinstance(told, Told):
-                    raise TypeError(f"not an answer: {told!r}")
-                writer.write(answer_of(told))
-                writer.flush()
+            relay.pass_on(answers, writer)
             code = process.wait(_ENDING_S)
         finally:
             process.terminate()

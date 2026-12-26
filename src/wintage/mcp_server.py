@@ -222,7 +222,8 @@ class Server:
     ) -> None:
         """Take the tools; an ``expected`` error of theirs is told without a traceback.
 
-        A call runs within ``around(its id)``, whose errors are those of the tool.
+        ``around(its id)`` is asked for as soon as a call is taken on, and the call runs within
+        it: its errors are those of the tool.
         """
         self._tools = {tool.name: tool for tool in tools}
         self._instructions = instructions
@@ -333,10 +334,11 @@ class Server:
         if key in self._calls:
             raise RpcError(INVALID_REQUEST, f"a call with the id {key!r} still runs")
         cancel = self._calls[key] = Cancel()
+        around = self._around(key)
 
         def work() -> None:
             try:
-                result = self._run(tool, arguments, cancel, key)
+                result = self._run(tool, arguments, cancel, around)
             except CancelledCallError:
                 return
             finally:
@@ -351,10 +353,16 @@ class Server:
             del self._calls[key]
             raise RpcError(INTERNAL_ERROR, f"the call was not begun: {error}") from error
 
-    def _run(self, tool: Tool, arguments: JsonObject, cancel: Cancel, key: str | int) -> JsonObject:
+    def _run(
+        self,
+        tool: Tool,
+        arguments: JsonObject,
+        cancel: Cancel,
+        around: AbstractContextManager[object],
+    ) -> JsonObject:
         """Run a tool; its failure is a result too, for the agent to read."""
         try:
-            with self._around(key):
+            with around:
                 cancel.sleep(0)  # given up while it stood in line
                 tool.check(arguments)
                 content = tool.run(arguments, cancel)

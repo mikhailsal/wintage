@@ -5,18 +5,21 @@ The other computer is a folder of this one, and ``ssh`` a script that runs the c
 
 from __future__ import annotations
 
-import base64
+import io
 import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 import pytest
 
-from wintage.mcp_carried import Told
-from wintage.mcp_relay import answer_of
+from wintage.carried import is_carrying
+from wintage.mcp_carried import Asked, CarriedFiles, Told
+from wintage.mcp_relay import Relay, files_of
+from wintage.parcel import pack
 from wintage.png import RgbImage, encode_png, read_png
 
 if TYPE_CHECKING:
@@ -31,7 +34,7 @@ cd "$HOME/there" && exec sh -c "$last"
 """
 # The wintage of the other computer: its machine waits for a picture and takes files.
 OTHER = """
-import contextlib, sys
+import contextlib, os, resource, sys, time
 from pathlib import Path
 from wintage import cli, mcp_tools, mcp_view, targets
 from wintage.acting import Outcome
@@ -39,6 +42,18 @@ from wintage.playing import Played
 from wintage.png import RgbImage
 
 SEEN = RgbImage(4, 2, bytes((1, 2, 3)) * 8)
+AGENT = str(Path.cwd().parent / "here")
+
+def only_here(event, args):
+    # There are two computers: nothing of the agent's can be opened.
+    if event in ("open", "os.scandir", "os.listdir") and str(args[0]).startswith(AGENT):
+        raise PermissionError(f"on the other computer: {args[0]}")
+
+sys.addaudithook(only_here)
+if Path("small-disk").exists():
+    import signal
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 20, 1 << 20))
 
 class Paths:
     folder = Path("run").absolute()
@@ -57,6 +72,10 @@ def running(workspace, name):
     yield FakeVm()
 
 def perform(vm, step, sleep):
+    if step.text == "long":
+        Path("began").write_text("")
+        for _ in range(200):
+            sleep(0.05)
     image = step.wait and step.wait.image
     return Outcome(ok=True, message=f"image: {image and image.width}", frame=SEEN)
 
@@ -85,14 +104,22 @@ class Agent:
         self.last = 0
         self.ask("initialize", protocolVersion="2025-06-18")
 
-    def ask(self, method: str, **params: object) -> dict[str, Any]:
+    def send(self, method: str, params: dict[str, Any], key: int | None = None) -> None:
         assert self.server.stdin is not None
-        assert self.server.stdout is not None
-        self.last += 1
-        message = {"jsonrpc": "2.0", "id": self.last, "method": method, "params": params}
+        message: dict[str, Any] = {"jsonrpc": "2.0", "method": method, "params": params}
+        message |= {} if key is None else {"id": key}
         self.server.stdin.write(json.dumps(message).encode() + b"\n")
         self.server.stdin.flush()
-        answer = json.loads(self.server.stdout.readline() or b"{}")
+
+    def heard(self) -> dict[str, Any]:
+        assert self.server.stdout is not None
+        answer: dict[str, Any] = json.loads(self.server.stdout.readline() or b"{}")
+        return answer
+
+    def ask(self, method: str, **params: object) -> dict[str, Any]:
+        self.last += 1
+        self.send(method, params, self.last)
+        answer = self.heard()
         assert answer.get("id", self.last) == self.last
         result: dict[str, Any] = answer.get("result", {})
         return result
@@ -199,13 +226,96 @@ def test_the_end_of_the_connection_ends_the_server_here(home: Path) -> None:
     ]
 
 
-def test_a_picture_that_cannot_be_written_is_told(tmp_path: Path) -> None:
+def test_calls_at_once_keep_their_files_apart(agent: Agent, home: Path) -> None:
+    here = home / "here"
+    for width in (1, 2, 3):
+        (here / f"{width}.png").write_bytes(encode_png(RgbImage(width, 1, b"\1\2\3" * width)))
+    long = {"machine": "bios-only", "type": "long", "save_to": str(here / "never.png")}
+    agent.send("tools/call", {"name": "act", "arguments": long}, 100)
+    while not (home / "there" / "began").exists():
+        time.sleep(0.01)
+    for width in (1, 2, 3):  # the first two wait in line behind the long one
+        machine = "win98se" if width == 3 else "bios-only"
+        files = {"until_image": str(here / f"{width}.png"), "save_to": str(here / f"o{width}.png")}
+        call = {"name": "act", "arguments": {"machine": machine, **files}}
+        agent.send("tools/call", call, 100 + width)
+    answers = [agent.heard()]
+    agent.send("notifications/cancelled", {"requestId": 100})
+    agent.send("notifications/cancelled", {"requestId": 101})
+    answers.append(agent.heard())
+    assert [answer["id"] for answer in answers] == [103, 102]
+    said = [answer["result"]["content"][0]["text"] for answer in answers]
+    assert ["image: 3" in said[0], "image: 2" in said[1]] == [True, True]
+    assert sorted(file.name for file in here.glob("*o*.png")) == ["o2.png", "o3.png"]
+    assert not (here / "never.png").exists()
+
+
+def test_a_refused_call_leaves_nothing_to_the_next(agent: Agent, home: Path) -> None:
+    gone = {"until_image": str(home / "here" / "gone.png")}
+    agent.send("tools/call", {"name": "nothing", "arguments": gone}, 7)
+    assert "no tool" in agent.heard()["error"]["message"]
+    call = {"name": "act", "arguments": {"machine": "bios-only", "keys": ["ret"]}}
+    agent.send("tools/call", call, 7)
+    assert agent.heard()["result"]["isError"] is False
+
+
+def test_a_full_disk_there_fails_one_call(home: Path) -> None:
+    (home / "there" / "small-disk").write_text("")
+    big = home / "here" / "big.bin"
+    big.write_bytes(os.urandom(3 << 20))
+    agent = Agent(home)
+    said = agent.call("put", files=[str(big)])
+    assert said.startswith("ERROR the files did not get to the other computer")
+    assert "image: None" in agent.call("act", keys=["ret"])
+    agent.server.communicate(timeout=20)
+    assert agent.server.returncode == 0
+
+
+def test_a_failure_here_ends_the_server(tmp_path: Path) -> None:
+    """It says why, and does not wait for an answer that cannot come."""
+
+    class Broken(io.RawIOBase):
+        def write(self, _data: object) -> int:
+            raise MemoryError("no room")
+
+        def writable(self) -> bool:
+            return True
+
+    lines = tmp_path / "lines"
+    lines.write_text('{"id": 1}\n')
+    relay = Relay()
+    with lines.open("rb") as incoming:
+        relay.send_all(incoming.fileno(), cast("BinaryIO", Broken()))
+    with pytest.raises(MemoryError, match="no room"):
+        relay.pass_on(io.BytesIO(), io.BytesIO())
+
+
+def test_every_call_knows_that_the_agent_is_elsewhere(tmp_path: Path) -> None:
+    """So a draft keeps the pictures that it cannot look at."""
+    files = CarriedFiles(tmp_path)
+    for _line in files.lines(io.BytesIO(pack(Asked(b"{}")))):
+        with files.of(1):
+            assert is_carrying()
+    assert not is_carrying()
+
+
+def test_only_what_was_asked_for_is_written(tmp_path: Path) -> None:
     line = json.dumps({"id": 1, "result": {"content": [{"type": "text", "text": "saved: x"}]}})
-    taken = tmp_path / "taken.png"
-    taken.write_text("mine")
-    data = base64.b64decode("AAAA")
-    answer = json.loads(answer_of(Told(line.encode(), {str(taken): data})))
-    first, second = answer["result"]["content"]
-    assert first["text"].startswith("NOT saved on this computer")
-    assert second["text"] == "saved: x"
-    assert taken.read_text() == "mine"
+    taken, wanted, other = (tmp_path / f"{name}.png" for name in ("taken", "wanted", "other"))
+    relay = Relay()
+    for file in (taken, wanted):
+        call = {"method": "tools/call", "params": {"arguments": {"save_to": str(file)}}}
+        relay.send_line(json.dumps(call).encode(), io.BytesIO())
+    taken.write_text("mine")  # since then
+    files = {str(file): b"new" for file in (taken, wanted, other)}
+    answer = json.loads(relay.answer_of(Told(line.encode(), files)))
+    first, second, last = (each["text"] for each in answer["result"]["content"])
+    assert first.startswith("NOT saved on this computer")
+    assert "no call has asked for it" in second
+    assert last == "saved: x"
+    assert (taken.read_text(), wanted.read_text(), other.exists()) == ("mine", "new", False)
+
+
+def test_a_name_with_a_slash_at_its_end_is_carried_too(tmp_path: Path) -> None:
+    """The server takes it for a picture as well."""
+    assert list(files_of({"save_to": f"{tmp_path}/a.png/"}).writes) == [f"{tmp_path}/a.png"]
