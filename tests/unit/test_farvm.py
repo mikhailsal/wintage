@@ -74,6 +74,8 @@ class FakeVm:
     machine = load_machine(Path(MACHINES), "bios-only")
     paths = machine_paths(Path("var").absolute(), "bios-only")
     qmp = FakeQmp()
+    def status(self):
+        return "running"
     def _dump(self, suffix, command, **arguments):
         return b"P6 4 2 255\\n" + SEEN.pixels
     def wait(self, spec, reference=None):

@@ -176,7 +176,7 @@ def probe(when: float, ticks: int, status: str = "running") -> Probe:
     [
         (probe(2, 36), 0, "verdict: ok"),
         (probe(2, 0), EXIT_MACHINE, "verdict: hung"),
-        (probe(2, 0, "paused"), EXIT_MACHINE, "verdict: not running (paused)"),
+        (probe(2, 0, "paused"), EXIT_MACHINE, "verdict: paused: it stands still"),
     ],
 )
 def test_health_exit_code_follows_the_verdict(

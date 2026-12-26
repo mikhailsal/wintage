@@ -18,7 +18,7 @@ interface.
   `health.py` (hang check),
   `pointer.py` (the mouse to a pixel), `cells.py` (to a cell of a text mode), `clicking.py` (what to click),
   `win9x.py` (the active window and the focus, out of Windows' memory), `front.py` (what it
-  tells), `uptake.py` (whether the guest has taken the keys), `holding.py` (keys and buttons kept down), `mouse.py` (drag, wheel, keys held meanwhile), `pagetables.py`,
+  tells), `uptake.py` (whether the guest has taken the keys), `holding.py` (keys and buttons kept down), `mouse.py` (drag, wheel, keys held meanwhile), `turns.py` (a machine that stands still between moves), `pagetables.py`,
   `dosmemory.py` (programs that DOS keeps in memory),
   `highlight.py` (the chosen line of a menu or a list),
   `targets.py` (`name@run`, start, stop), `acting.py` (click, type, press, wait, look), `tables.py`
@@ -106,6 +106,7 @@ uv run wintage wait win98se --window "Блокнот$" --stable 1    # title of 
 uv run wintage key win98se down --highlighted "^Открыть"     # the chosen line of a menu or a list
 uv run wintage wait win98se --image ok.png  # or --change, or --stable 2: any screen
 uv run wintage key win98se ret --change --stable 1 --shot /tmp/s.png   # act, wait, look
+uv run wintage turn win98se@try1 left-up:0.5 ctrl --shot /tmp/s.png   # a game, in turns: see below
 uv run wintage health win98se               # running, hung or stopped?
 uv run wintage monitor win98se "info registers"               # a command of QEMU's own monitor
 uv run wintage boot win98se@prep d          # boot from the CD from the next reset on; c = the disk
@@ -206,6 +207,17 @@ Typing (`type`; `key` for combinations):
 - In Windows setup and while Windows boots the layout cannot be read: Latin only, as on a US keyboard.
   So it is in a text mode without `keyb ru` in the memory (a boot menu, a DOS from another disk),
   and where EMM386 has loaded it high.
+Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` in a test):
+- `turn M up:0.5 :0.2 ctrl` lets the machine run only while these keys are down (`:0.2`: nothing pressed; no time: 0.1 s),
+  then it stands still, its clock too, until the next turn. Look and think as long as you like: the program cannot
+  tell. `turn M` alone stops it where it is, `turn M --go-on` lets it run on.
+- `--frames 4` takes so many pictures (9 at most), evenly over the turn, to see how something moves: all in one PNG, in rows. In MCP each is a picture.
+- `text`, `find`, `front`, `shot` and a mere look work while it stands still. `click`, `key`, `type`, `wait`, `put` and recipes let
+  it run for as long as they take, and then it stands still again. In a test so do `vm.perform` and `vm.put`, but not
+  `vm.press` or `vm.wait_for_text`: call `vm.turn(go_on=True)` before those.
+- Keys only, 60 s a turn at most, no Russian letters. Some games miss a key that goes down again at once: write `:0.05` between two of the same.
+- What the last key did may show only in the next turn: end with `:0.2` to see it.
+- `health` says `paused` (exit 4) meanwhile: that is no hang. In a recipe: `turn = ["up:0.5"]`, with `go_on = true` for the last one.
 The web in the guest (docs/web-proxy.md):
 - `uv run wintage proxy --host site.ru=127.0.0.1:8000` runs until it is stopped and prints each request and
   each script error; then `play win98se@try1 ie-proxy port=8118` once a run, and `ie-open` by the site's
@@ -278,7 +290,7 @@ prefer them to the commands above: `act` clicks, types, presses, waits and retur
 - Results that begin with TIMEOUT, FAILURE SEEN, NOT CLICKED, NOT TYPED, RECIPE FAILED, NOTHING CHANGED, BAD PATTERN,
   SCREEN NOT READ (`fail_text` with no fonts to read the screen with) or MACHINE STOPPED OR HUNG
   are not marked as errors: read the first line.
-- `save_to` (only in `act`; without input it just looks) wants a new file name each time. `save`
+- `save_to` (in `act`, which without input just looks, and in `turn`) wants a new file name each time. `save`
   and `load` on a base machine want `write_base`, as `up` does: only when the owner asks.
 - With `stable` after input, `timeout` covers the reaction and the stillness together.
 - A tool or parameter added to `mcp_tools.py` is seen by a client only after it restarts the server.

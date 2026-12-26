@@ -71,6 +71,9 @@ their own tests.
   some 5 s more, unless the run comes from a ready point that was clicked in before.
   `--drop "Корзина"` drags to a text, `--drop-at 400,300` to a place, `--drop-at=+100,-20` so far.
   `--hold ctrl` keeps a key down meanwhile, `wintage move` only points, `wintage wheel win98se@try1 3` turns the wheel.
+- Games in turns: `wintage turn win98se@try1 left-up:0.5 ctrl --shot s.png` lets the machine run only while these keys
+  are down, and then it stands still, its clock too, until the next turn. So an AI agent that thinks for
+  seconds over each picture can play and test a game of quick reactions. `--frames 4` shows how things move meanwhile.
 - Throwaway runs: `wintage up win98se@try1` runs the machine on a temporary layer over its disk,
   and `down` deletes it. `wintage ready` freezes a run (disk layer and memory) into a ready point,
   and `up name@run --ready TAG` goes on from there: a Windows 98 desktop in about 1-3 s instead
@@ -92,6 +95,7 @@ their own tests.
 - An MCP server for AI agents, `wintage mcp`: copy `.mcp.example.json` to `.mcp.json`
   (gitignored) and set the paths. Its tool `act` clicks, types, presses keys, waits for a text, a
   window, a highlighted line, a picture, a change or stillness, and returns the screen as text or as an image, all in one call.
+  `turn` plays a game in turns.
   `play` and `draft` are for recipes; `look`, `health`, `machines`, `up`, `down`, `put`, `ready`,
   `save` and `load` do the rest. It reaches
   every machine and run; the vnc-controller in the same file is for VMware machines.

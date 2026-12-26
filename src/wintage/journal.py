@@ -119,6 +119,9 @@ def step_fields(step: Step) -> Fields:
         fields["type"] = step.text
     if step.keys:
         fields["keys"] = list(step.keys)
+    if step.turn is not None:
+        fields["turn"] = list(step.turn.moves)
+        fields |= {"go_on": True} if step.turn.go_on else {}
     if step.hold_seconds:
         fields["hold_seconds"] = step.hold_seconds
     spec = step.wait

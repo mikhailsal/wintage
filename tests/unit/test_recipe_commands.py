@@ -43,6 +43,9 @@ class FakeVm:
         self.did: list[str] = []
         self.has_picture = True
 
+    def status(self) -> str:
+        return "running"
+
     def frame(self) -> RgbImage:
         if not self.has_picture:
             raise OSError("no space left")

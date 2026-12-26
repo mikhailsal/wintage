@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from wintage.acting import Step
 from wintage.image import Region, crop
 from wintage.machine import Disk, load_machine
 from wintage.png import PNG_SIGNATURE
@@ -187,3 +188,21 @@ def test_the_first_reset_after_boot_once_undoes_the_order(tmp_path: Path) -> Non
             assert boot_drive(vm) == 4
     finally:
         stop(paths)
+
+
+def test_between_turns_the_machine_stands_still(vm: Vm) -> None:
+    vm.wait_for_text(r"Press ESC for boot menu", timeout=60)
+    assert "stands still until the next turn" in vm.turn("esc", ":0.5").message
+    before, frame = vm.probe(), vm.frame()
+    assert before.status == "paused"
+    time.sleep(0.5)  # its driver thinks
+    assert vm.probe().ticks == before.ticks
+    assert vm.frame() == frame
+    outcome = vm.turn(":0.4", ":0.6", frames=3)
+    assert len(outcome.frames) == 3
+    assert 15 <= vm.probe().ticks - before.ticks <= 24  # 18.2 a second, whatever the pictures took
+    seen = vm.perform(Step(wait=WaitSpec("Select boot device", timeout=30)))  # it runs meanwhile
+    assert seen.ok, seen.message
+    assert vm.status() == "paused"
+    vm.turn(go_on=True)
+    assert vm.status() == "running"

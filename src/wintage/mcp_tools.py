@@ -15,6 +15,7 @@ from wintage.clicking import BUTTONS
 from wintage.health import verdict
 from wintage.journal import recording, step_fields
 from wintage.mcp_server import Cancel, JsonObject, Server, Tool, text
+from wintage.mcp_turn import ABOUT, TURN, turn_step
 from wintage.mcp_view import View, click_of, number, string, strings, wait_spec
 from wintage.playing import play
 from wintage.qemu import LaunchError
@@ -53,6 +54,8 @@ new one by hand? `draft` writes it down as a recipe.
 - `click` takes a text on the screen (a regular expression), `click_at` a place; "Пуск" is the \
 Start button of a Russian Windows. The keyboard is quicker where it does the same (ctrl-esc opens \
 Start, alt-f4 closes, tab, arrows, alt-letter for menus). With `drop` or `drop_at` it drags.
+- A game does not wait for you, but `turn` makes it: the machine runs only while the keys of your \
+moves are down, and stands still while you think.
 - `put` gives the guest files of the computer that QEMU runs on: they stand on a CD in D:.
 - Text of a graphics screen comes from all windows, top to bottom, each line after its x,y,w,h; \
 with `active`, only from the active one. Above it stand the active window and the control with the \
@@ -252,6 +255,15 @@ class Toolbox:
                 result.take(outcome)
             return view.render(vm, outcome)
 
+    def turn(self, arguments: JsonObject, cancel: Cancel) -> list[JsonObject]:
+        """Make some moves in a game; the machine stands still before and after them."""
+        step, view = turn_step(arguments), View.of({"show": ["image"], **arguments})
+        with running(self._workspace, str(arguments["machine"])) as vm:
+            with recording(vm, step_fields(step)) as result:
+                outcome = perform(vm, step, cancel.sleep)
+                result.take(outcome)
+            return view.render(vm, outcome)
+
     def play(self, arguments: JsonObject, cancel: Cancel) -> list[JsonObject]:
         """Play a recipe; of a failed step return the text and the picture."""
         target, name = str(arguments["machine"]), str(arguments["recipe"])
@@ -332,6 +344,14 @@ class Toolbox:
                 {**_ACT, **_WAIT, **_SHOW, "save_to": _SAVE_TO},
                 ("machine",),
                 self.act,
+                {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False},
+            ),
+            Tool(
+                "turn",
+                ABOUT,
+                {"machine": _MACHINE, **TURN, **_SHOW, "save_to": _SAVE_TO},
+                ("machine",),
+                self.turn,
                 {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False},
             ),
             Tool(

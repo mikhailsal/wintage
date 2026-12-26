@@ -75,6 +75,11 @@ timeout = 90
 | `fail_text` | a regular expression that means failure: the step ends at once |
 | `timeout` | seconds, 60 by default |
 
+A step may instead be a turn of a game: `turn = ["left-up:0.5", ":0.2", "ctrl"]` lets the machine run only while these
+keys are down (keys and seconds; `:0.2` presses nothing, a key with no time is down for 0.1 s), and then it stands
+still until the next step. Such a step takes no other field but `go_on = true`, after which the machine runs on, and it
+needs nothing to wait for: the guest's own time is what counts. A step that waits lets the machine run meanwhile.
+
 Beside `about` and `params`, `page_port = "{port}"` says that after this recipe the browser goes through the
 `wintage proxy` at this port. The machine keeps it, and the text of web pages is then a part of the text
 on the screen, for `click` and `until_text` too ([web-proxy.md](web-proxy.md)). Only a recipe that sets up a browser needs it.
@@ -88,7 +93,7 @@ is chosen by the same rules, before the button goes down.
 `until_text`, `until_window` and `until_highlighted` go together: all of them must hold at the same
 moment. `until_image` and `until_change` go with none of the others.
 
-Every step needs something to wait for, and an unknown field is an error. `{name}` is a parameter.
+Every step but a turn needs something to wait for, and an unknown field is an error. `{name}` is a parameter.
 In a pattern its value is searched for as plain text, so a title may hold `?` or `(`; an
 empty one is refused there, for it is on every screen. For a brace with a word in it write
 `{{name}}`.

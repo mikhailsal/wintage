@@ -15,7 +15,8 @@ r"""Recipes: a sequence of steps with a machine, kept in a TOML file.
 
 A step clicks (``click = "OK"``, a pattern for a text on the screen, or ``click_at = "300,200"``;
 ``button = "right"``, ``double = true``), types, presses keys, then waits,
-like the tool ``act``; every step says what it waits for.
+like the tool ``act``; every step says what it waits for. Or it is a turn of a machine that then
+stands still (``turn = ["up:0.5", "ctrl"]``, see :mod:`wintage.turns`): that waits for nothing.
 ``{name}`` stands for a parameter: as it is in ``type``, and as plain text, not as a pattern, in
 ``click``, ``until_text`` and ``fail_text``. ``{{name}}`` is the text ``{name}`` itself.
 
@@ -38,6 +39,7 @@ from wintage.image import Region
 from wintage.pagelink import HIGHEST_PORT
 from wintage.png import read_png
 from wintage.tables import DefinitionError, Table
+from wintage.turns import Turn
 from wintage.waiting import WaitSpec
 
 if TYPE_CHECKING:
@@ -189,7 +191,21 @@ def parse_recipe(name: str, data: Mapping[str, object], folder: Path) -> Recipe:
     return Recipe(name, about.strip(), params, steps, port)
 
 
+def _read_turn(table: Table) -> Step:
+    moves, go_on = table.texts("turn"), table.boolean("go_on", default=False)
+    try:
+        table.finish()
+    except DefinitionError as error:
+        raise DefinitionError(f"{error}: a turn is a step of its own, with only go_on") from error
+    try:
+        return Step(turn=Turn(moves, go_on=go_on))
+    except ValueError as error:
+        raise table.fail(str(error)) from error
+
+
 def _read_step(table: Table, folder: Path) -> Step:
+    if table.has("turn") or table.has("go_on"):
+        return _read_turn(table)
     typed, keys = table.text("type", ""), table.texts("keys")
     image, region = table.optional_text("until_image"), table.optional_text("region")
     text, fail_text = table.optional_text("until_text"), table.optional_text("fail_text")

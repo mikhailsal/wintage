@@ -82,6 +82,33 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P3
 **Depends on:** None
 
+### The mouse in a turn
+
+**What:** `turn` with moves of the mouse and its buttons, such as `@+40,0:0.2`.
+
+**Why:** Some games are played with the mouse, and a program of 1998 may aim by it. Now a `click` between turns
+lets the machine run for as long as the pointer needs to get there, a second or more.
+
+**Context:** `src/wintage/turns.py`: a move is keys and seconds. The pointer is led by looking where it is
+(`pointer.py`), which takes time from the guest; a game wants relative moves instead, sent at once.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
+
+### The same turns give the same game
+
+**What:** A mode in which the same moves from the same ready point end in the same picture, dot by dot.
+
+**Why:** A test of a game could compare pictures, and a bug found by an agent could be played again exactly.
+
+**Context:** The time of a turn is measured here, to some milliseconds, so two plays differ a little. QEMU's `-icount`
+ties the guest's clock to the instructions it ran; it is slower, and it was never tried with Windows 98 here.
+
+**Effort:** M
+**Priority:** P4
+**Depends on:** None
+
 ### The number of lines in a DOS window with 43 or 50 of them
 
 **What:** Tell the right number of lines of a text mode under Windows 98.
@@ -364,6 +391,9 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Depends on:** None
 
 ## Completed
+
+### Games in turns
+**Completed:** 2026-12-27. `wintage turn`, the MCP tool `turn`, `vm.turn` and `turn` in recipes let a machine run only while the keys of a move are down; between turns it stands still, its clock too (`turns.py`).
 
 ### MCP of another computer with the files of this one
 **Completed:** 2026-12-26. With `wintage --host NAME mcp` the paths of `save_to`, `until_image`, `put` and of a recipe of one's own are those of the agent's computer (`mcp_relay.py`, `mcp_carried.py`).

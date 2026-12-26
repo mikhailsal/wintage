@@ -60,6 +60,9 @@ class FakeVm:
         self.layouts: list[int] = []  # of its Windows, the one that is on first
         self.sign = BLACK  # the screen with the sign of the other layout
 
+    def status(self) -> str:
+        return "running"
+
     def front(self) -> Front:
         if not self.layouts:
             raise WindowsUnreadError("no Windows")

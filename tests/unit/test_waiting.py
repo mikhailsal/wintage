@@ -561,7 +561,7 @@ def test_hang_watch_can_be_turned_off() -> None:
 
 def test_a_paused_machine_fails_at_once() -> None:
     machine = Machine(status="paused")
-    with pytest.raises(MachineStateError, match=r"not running \(paused\)"):
+    with pytest.raises(MachineStateError, match="paused: it stands still"):
         run(machine, WaitSpec(stable=1))
     assert machine.t == 0
 

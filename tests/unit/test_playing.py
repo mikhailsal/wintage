@@ -83,7 +83,9 @@ def test_wrong_parameters_touch_nothing(done: list[str]) -> None:
 
 def test_a_recipe_with_a_letter_the_machine_never_types_is_not_begun() -> None:
     definition = parse_machine("m", {"qemu": {"memory_mb": 16}})
-    machine = SimpleNamespace(machine=definition, frame=lambda: FRAME)  # it cannot press a key
+    machine = SimpleNamespace(  # it cannot press a key
+        machine=definition, frame=lambda: FRAME, status=lambda: "running"
+    )
     recipe = Recipe("r", "a", ("x",), (Step(keys=("ret",)), Step("{x}")))
     played = play(cast("Vm", machine), recipe, {"x": "ж"})
     assert not played.ok

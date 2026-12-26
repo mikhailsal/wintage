@@ -24,6 +24,7 @@ from wintage.png import read_png
 from wintage.pointer import NOT_CLICKED
 from wintage.recipe import as_pattern, escape_places
 from wintage.shownwords import UnreadScreenError, Words, reader
+from wintage.turns import Turn
 from wintage.typist import NOTHING_DONE, OLD_NOTHING_DONE
 
 if TYPE_CHECKING:
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
     from wintage.machine import Machine
     from wintage.qemu import MachinePaths
 
-INPUT = (*FIELDS, "double", "wheel", "type", "keys", "hold_seconds")
+INPUT = (*FIELDS, "double", "wheel", "type", "keys", "hold_seconds", "turn", "go_on")
 SAID = ("until_text", "until_window", "until_highlighted")  # looked for on the whole screen
 PATTERNS = ("click", "drop", *SAID, "fail_text")
 WALKING = {"up", "down", "left", "right", "home", "end", "pgup", "pgdn"}  # through a menu
@@ -75,7 +76,7 @@ class _Drafted:
         What the step itself watched for stays: its ``fail_text``, its stillness, its time.
         """
         typed = {name: value for name, value in self.fields.items() if name in INPUT}
-        if not typed:
+        if not typed or "turn" in typed:  # a turn waits for nothing
             return None
         own = self.fields if self.ok else {}  # a wait that failed is not wanted again
         kept: dict[str, object] = {}
@@ -141,32 +142,58 @@ def _joined(entries: Sequence[Entry]) -> list[_Drafted | str]:
     """Put a look that followed an input into the input's step."""
     items: list[_Drafted | str] = []
     for entry in entries:
-        if items and isinstance(items[-1], _Drafted):
-            items[-1].then = entry.before or items[-1].then
+        last = items[-1] if items and isinstance(items[-1], _Drafted) else None
+        if last is not None:
+            last.then = entry.before or last.then
         if _refused(entry):
             continue
         if "play" in entry.did or "put" in entry.did:
-            items.append(_played(entry) if "play" in entry.did else _put(entry))
+            items.append(_told(entry))
             continue
-        last = items[-1] if items and isinstance(items[-1], _Drafted) else None
         if any(name in entry.did for name in INPUT):
-            notes = [] if entry.ok else [f"This failed: {entry.message}"]
-            items.append(_drafted(entry, notes))
+            if not _one_turn(last, entry):
+                items.append(_drafted(entry))
             continue
-        waited = entry.ok and any(name in entry.did for name in (*SURE, "until_change", "stable"))
-        joined = last.joined(entry.did) if last is not None and waited else None
-        if last is not None and not last.sure and (joined or not waited):
-            if entry.after:
-                last.after, last.then = entry.after, None
-            if joined:
-                last.fields, last.ok = joined, True
-        elif waited:
-            items.append(_drafted(entry, []))
+        _add_look(items, last, entry)
     return items
 
 
-def _drafted(entry: Entry, notes: list[str]) -> _Drafted:
+def _add_look(items: list[_Drafted | str], last: _Drafted | None, entry: Entry) -> None:
+    waited = entry.ok and any(name in entry.did for name in (*SURE, "until_change", "stable"))
+    joined = last.joined(entry.did) if last is not None and waited else None
+    if last is not None and not last.sure and (joined or not waited):
+        if entry.after:
+            last.after, last.then = entry.after, None
+        if joined:
+            last.fields, last.ok = joined, True
+    elif waited:
+        items.append(_drafted(entry))
+
+
+def _one_turn(last: _Drafted | None, entry: Entry) -> bool:
+    """Add a turn to the one before it: the machine stood still between them."""
+    if last is None or not (last.ok and entry.ok) or "go_on" in last.fields:
+        return False
+    before, moves = last.fields.get("turn"), entry.did.get("turn")
+    if not isinstance(before, list) or not isinstance(moves, list):
+        return False
+    try:
+        Turn((*before, *moves))
+    except ValueError:  # too long for one
+        return False
+    last.fields = {**entry.did, "turn": [*before, *moves]}
+    last.after, last.then = entry.after, None
+    return True
+
+
+def _drafted(entry: Entry) -> _Drafted:
+    notes = [] if entry.ok else [f"This failed: {entry.message}"]
     return _Drafted(dict(entry.did), entry.before, entry.after, entry.ok, notes=notes)
+
+
+def _told(entry: Entry) -> str:
+    """Return a comment about what no step does."""
+    return _played(entry) if "play" in entry.did else _put(entry)
 
 
 def _played(entry: Entry) -> str:
@@ -191,7 +218,9 @@ def _write_step(step: _Drafted, words: Callable[[Shown | None], Words]) -> str:
     notes = list(step.notes)
     _drop_lost_picture(step, notes)
     try:
-        if step.sure:
+        if "turn" in step.fields:
+            pass  # it waits for nothing: the guest's own time is what counts
+        elif step.sure:
             _doubt(step, words, notes)
         else:
             _suggest(step, words, notes)
