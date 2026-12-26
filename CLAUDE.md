@@ -145,6 +145,7 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `drop`, `drop_at`, 
 - The first click takes about 5 s more: it looks for the pointer in the guest's memory. A ready
   point keeps what was found: click once before `ready`, and its runs click at once.
 - After a click the pointer stays there: a tooltip may come up, and a menu item under it lights up.
+  A tip that covers what is to be clicked is waited out: a text that is really gone is told some 7 s later for it.
 - Drag: `click win98se@try1 "^drop.txt$" --drop "^Корзина$"`, or `--drop-at 400,300`, or so far from the start:
   `--drop-at=+100,-20` (with `=`). A window is dragged by its title: `--at` 10 pixels under its top (`front` tells
   where it is). What comes of a drop may come late: wait for it, not for `--change` alone.

@@ -12,7 +12,7 @@ import pytest
 
 from wintage import acting
 from wintage.acting import CLICKED_S, Step, give_input, perform
-from wintage.clicking import PAGE_LAG_S, Click, Drop, aim
+from wintage.clicking import PAGE_LAG_S, TIP_S, Click, Drop, _after, aim
 from wintage.draft import write_draft
 from wintage.fontfiles import FontsMissingError
 from wintage.front import Front, Layer
@@ -246,8 +246,78 @@ def test_a_text_that_left_while_the_pointer_was_on_its_way_is_not_clicked(
     assert outcome.message.startswith("NOT CLICKED") == bool(message)
 
 
+def painted(*places: tuple[int, int]) -> RgbImage:
+    pixels = bytearray(36_000)
+    for x, y in places:
+        pixels[(y * 200 + x) * 3] = 255
+    return RgbImage(200, 60, bytes(pixels))
+
+
+@pytest.mark.parametrize("goes", [True, False])
+def test_a_tip_over_the_text_is_waited_out(goes: bool) -> None:  # noqa: FBT001
+    """As with the Start button: the tip lies over its name, and then the pointer over a letter."""
+    row = HERE.lines[0].region.height - 1
+    free, tip, pointer = painted(), painted((12, 2)), painted((16, row))
+    waits: list[float] = []
+
+    class Tip(FakeVm):
+        def frame(self) -> RgbImage:
+            if not self.did:
+                return free
+            return pointer if goes and waits.count(TIP_S) >= 3 else tip
+
+        def read_screen(self, frame: RgbImage, _page: PageView | None = None) -> AnyScreen:
+            return HERE if frame == free else GONE
+
+    vm = Tip()
+    outcome = perform(cast("Vm", vm), Step("x", click=Click("OK")), waits.append)
+    assert vm.did == (["to 16,12", "left False", "x"] if goes else ["to 16,12"])
+    assert outcome.message.startswith("NOT CLICKED") != goes
+
+
 def on_page(text: str, y: int, *, moved: bool = False) -> ScreenText:
     return ScreenText((replace(line(text, 10, y), on_page=True, moved=moved),))
+
+
+def test_a_text_that_a_page_no_longer_tells_is_not_clicked_for_its_picture() -> None:
+    told = iter([on_page("OK", 0)])
+
+    class Page(FakeVm):
+        def frame(self) -> RgbImage:
+            return BEFORE
+
+        def read_screen(self, _frame: RgbImage, _page: PageView | None = None) -> AnyScreen:
+            return next(told, ScreenText(()))
+
+    vm = Page()
+    outcome = perform(cast("Vm", vm), Step(click=Click("OK")), lambda _seconds: None)
+    assert outcome.message.startswith("NOT CLICKED: 'OK' is not on the screen")
+    assert vm.did == ["to 16,12"]
+
+
+def test_a_tip_over_the_text_does_not_send_the_click_to_another_place_of_it() -> None:
+    other = line("Press OK now", 10, 40)
+    vm = ChangingVm(ScreenText((line("OK", 10, 0), other)), ScreenText((other,)))
+    outcome = perform(cast("Vm", vm), Step(click=Click("OK")), lambda _seconds: None)
+    assert outcome.message.startswith("NOT CLICKED: 'OK' is no longer where it was")
+    assert vm.did == ["to 16,12"]
+
+
+def test_only_what_is_drawn_already_after_a_text_is_let_change() -> None:
+    region = HERE.lines[0].region
+    end = region.x + region.width
+    assert _after(painted(), region) == replace(region, x=end, width=32)
+    assert _after(painted((end + 21, 4)), region).width == 21
+    assert _after(painted((end + 3, 4)), region).width == 16
+
+
+def test_a_text_that_came_up_twice_is_told_at_once() -> None:
+    twice = ScreenText((line("OK", 50, 20), line("OK", 50, 40)))
+    vm = ChangingVm(HERE, twice)
+    waits: list[float] = []
+    outcome = perform(cast("Vm", vm), Step(click=Click("OK")), waits.append)
+    assert "2 times" in outcome.message
+    assert TIP_S not in waits
 
 
 @pytest.mark.parametrize(
