@@ -199,6 +199,8 @@ def test_a_page_tells_its_text_before_it_is_complete(
     browser.play("ie-open", url="http://old.test/heavy.html", title="Heavy")
     wintage_proxy.page.wait_for("^first words", timeout=LATE_S)
     assert not wintage_proxy.requests("/late.gif"), "told only with the last picture"
+    browser.play("ie-loaded")
+    assert wintage_proxy.requests("/late.gif"), "ended before the last picture"
     wintage_proxy.page.wait_for("^all is there$", timeout=2 * LATE_S)
     assert {each.status for each in wintage_proxy.requests("ads.test")} == {403}
 
