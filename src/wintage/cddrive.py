@@ -44,13 +44,16 @@ class Put:
     names: tuple[str, ...]  # in the root of the CD
     size: int
     seen: bool  # the guest has read of the CD since
+    replaced: bool = False  # another CD of `put` was in the drive, and is out now
 
     def __str__(self) -> str:
         """Say it, with what to do if the guest has not looked."""
         said = f"in the CD drive: {', '.join(self.names)} ({self.size >> 10} KB in all); the guest "
-        if self.seen:
-            return said + "has seen the new CD"
-        return said + "will read it when the drive is opened"
+        said += "has seen the new CD" if self.seen else "will read it when the drive is opened"
+        if self.replaced:
+            said += "; the CD of the last `put` is out: a program started from it may stop with a "
+            said += "read error, start it anew"
+        return said
 
 
 def cd_in_drive(vm: Vm) -> str | None:
@@ -88,7 +91,7 @@ def put(vm: Vm, files: Sequence[Path], sleep: Sleep = time.sleep) -> Put:
     end = time.monotonic() + SEEN_S
     while not (seen := _reads(vm) > reads) and time.monotonic() < end:
         sleep(LOOK_S)
-    return Put(tuple(name_of(file) for file in files), size, seen)
+    return Put(tuple(name_of(file) for file in files), size, seen, is_ours(vm, now))
 
 
 def put_back(vm: Vm, sleep: Sleep = time.sleep) -> str | None:
