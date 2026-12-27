@@ -177,6 +177,8 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `drop`, `drop_at`, 
 Files for the guest (`put`; `vm.put(path, ...)` in a test):
 - They stand in the root of D: with their own names, Russian ones too; DOS without Windows sees short ones in Latin
   letters. An earlier `put` is gone then, and a window of D: closes or wants `f5`. Unpack an archive here, and put the folder.
+  A program that runs from D: is close to a blue screen then ("Ошибка при чтении компакт-диска"): close it first, and give
+  all files that you need together in one `put`.
 - D: is read-only, and so are files that Explorer copies from it. `xcopy d:\ c:\work /e /i` in a DOS window copies
   them all without that. A CD with `autorun.inf` in its root may start by itself.
 - `ready` refuses while such a CD is in the drive: first `put ... --back`. A recipe has no step for it.
@@ -219,7 +221,10 @@ Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` 
 - Keys only, 60 s a turn at most, no Russian letters. Some games miss a key that goes down again at once: write `:0.05` between two of the same.
 - What the last key did may show only in the next turn: end with `:0.2` to see it.
 - A turn may end in the middle of a program's drawing: a picture of two halves, old and new, is not a bug of the game. Take
-  another `:0.05`. A game that draws into a bitmap first and copies it with one `BitBlt` shows this seldom.
+  another `:0.05`.
+- A program of your own that must be quick: what goes from memory to the screen is dear here, by GDI and DirectDraw alike (480x300 points in
+  24 bits: 38 ms), a copy from one place of the screen to another is not (0.3 ms). Numbers it measures (pictures a second) go best into
+  its window's title once a second: `front` reads that, and the version there tells which build is in front.
 - A slow game counts its own frames: at 10 a second the same turn moves it by a frame more or less. Look, do not reckon.
 - `health` says `paused` (exit 4) meanwhile: that is no hang. In a recipe: `turn = ["up:0.5"]`, with `go_on = true` for the last one.
 The web in the guest (docs/web-proxy.md):

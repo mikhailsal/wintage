@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
@@ -81,11 +82,13 @@ def test_files_are_put_in_and_the_cd_comes_back(tmp_path: Path, note: Path) -> N
     vm = machine_with(drive, tmp_path)
     given = put(vm, [note])
     assert (given.names, given.seen) == (("note.txt",), True)
+    assert "read error" not in str(given)  # Windows' own CD was in the drive
     assert drive.cdrom == str(discs(vm)[0])
     with open_iso(Path(drive.cdrom)) as image:
         assert image.read(image.find("NOTE.TXT")) == b"hello"
     first = drive.cdrom
-    put(vm, [note, own])  # the CD before is still the machine's own, and the first disc is gone
+    given = put(vm, [note, own])  # the CD before is still the machine's own, the first disc is gone
+    assert "a program started from it may stop" in str(given)
     assert [str(disc) for disc in discs(vm)] == [drive.cdrom]
     assert drive.cdrom != first
     assert put_back(vm) == str(own)
@@ -177,3 +180,15 @@ def test_a_run_that_stopped_is_told(tmp_path: Path) -> None:
     (tmp_path / "machines" / "m.toml").write_text("[qemu]\nmemory_mb = 16\n")
     with pytest.raises(LaunchError, match="not running"):
         targets.put_files(Workspace(tmp_path), "m@a", [])
+
+
+def test_the_cd_back_tells_of_the_program_on_the_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vm = SimpleNamespace(put_back=lambda: None)
+    done = SimpleNamespace()
+    monkeypatch.setattr(targets, "running", lambda *_: contextlib.nullcontext(vm))
+    monkeypatch.setattr(targets, "recording", lambda *_: contextlib.nullcontext(done))
+    said = targets.put_files(Workspace(tmp_path), "m@a", [])
+    assert said.startswith("in the CD drive: nothing; the CD of the last `put` is out")
+    assert (done.ok, done.message) == (True, said)

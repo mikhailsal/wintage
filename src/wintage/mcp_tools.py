@@ -449,7 +449,8 @@ class Toolbox:
         }
         putting = (
             "Give the guest files: they are put on a CD in its drive (D: with one hard disk). "
-            "Read-only there: a program that writes beside itself is to be copied to C: first."
+            "Read-only there: a program that writes beside itself is to be copied to C: first. "
+            "Close a program that runs from D: before the next put, or it stops with a read error."
         )
         look: JsonObject = {"readOnlyHint": True, "openWorldHint": False}
         return [
