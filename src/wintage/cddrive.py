@@ -31,6 +31,10 @@ BEFORE = "cd-before.json"  # which CD was in the drive before the files
 LOCKED_S = 10.0  # QEMU asks the guest to open the tray; a guest at work takes its time
 SEEN_S = 4.0  # Windows 98 looks every 2-3 s, but not before the drive was first used
 LOOK_S = 0.25
+TAKEN_OUT = (
+    "; the CD of the last `put` is out: a program started from it may stop with a read error, "
+    "start it anew"
+)
 
 
 class NoCdError(LaunchError):
@@ -50,10 +54,7 @@ class Put:
         """Say it, with what to do if the guest has not looked."""
         said = f"in the CD drive: {', '.join(self.names)} ({self.size >> 10} KB in all); the guest "
         said += "has seen the new CD" if self.seen else "will read it when the drive is opened"
-        if self.replaced:
-            said += "; the CD of the last `put` is out: a program started from it may stop with a "
-            said += "read error, start it anew"
-        return said
+        return said + TAKEN_OUT if self.replaced else said
 
 
 def cd_in_drive(vm: Vm) -> str | None:
