@@ -21,7 +21,7 @@ to = "c:/WIN95/MSBATCH.INF"
 encoding = "cp1251"
 
 [[file]]
-text = "done.txt"              # the last step, at the first start of the desktop
+text = "done.txt"              # the last step, at the first start, before any desktop
 to = "c:/WIN95/DONE.BAT"
 
 [[file]]

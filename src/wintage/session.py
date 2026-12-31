@@ -30,9 +30,6 @@ if TYPE_CHECKING:
     from wintage.workspace import Workspace
 
 
-LAST_WORDS_S = 0.5  # the user has the answer and goes, before it is noted here that it is given
-
-
 @dataclass(frozen=True)
 class Wanted:
     """The machine a test asks for."""
@@ -75,7 +72,7 @@ class _Calls:
     def __init__(self, reader: BinaryIO, folder: Path) -> None:
         self._reader, self._folder = reader, folder
         self._waiting: queue.SimpleQueue[tuple[Call, Path | OSError] | None] = queue.SimpleQueue()
-        self._guard = threading.Condition()
+        self._guard = threading.Lock()
         self._busy = False
         self._ended = False
 
@@ -102,8 +99,7 @@ class _Calls:
         finally:
             with self._guard:
                 self._ended = True
-                if not self._guard.wait_for(lambda: not self._busy, LAST_WORDS_S):
-                    # Nobody waits for its answer.
+                if self._busy:  # nobody waits for its answer
                     os.kill(os.getpid(), signal.SIGINT)
             self._waiting.put(None)
 
@@ -113,7 +109,6 @@ class _Calls:
             if now and self._ended:
                 raise KeyboardInterrupt
             self._busy = now
-            self._guard.notify_all()
 
     def __iter__(self) -> Iterator[tuple[Call, Path | OSError]]:
         """Return them one after another, until the end."""
@@ -170,15 +165,15 @@ def _hold(workspace: Workspace, wanted: Wanted, calls: _Calls, writer: BinaryIO)
         with run_of(workspace, wanted.machine, wanted.ready) as vm:
             started = True
             try:
+                calls.busy(now=False)  # before each answer: the test may end as soon as it reads it
                 writer.write(pack(Answer((vm.machine, vm.paths))))
                 writer.flush()
-                calls.busy(now=False)
                 for call, folder in calls:
                     calls.busy(now=True)
                     answer = _do(vm, call, folder)
+                    calls.busy(now=False)
                     writer.write(answer)
                     writer.flush()
-                    calls.busy(now=False)
             finally:  # nothing is to interrupt what stops and deletes the machine
                 calls.busy(now=False)
     except Exception as error:
