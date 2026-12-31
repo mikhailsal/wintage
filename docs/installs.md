@@ -45,7 +45,7 @@ encoding = "cp1251"
 | `failed` | a line that ends the build with an error. Every other line is printed as it comes |
 | `timeout` | seconds for the guest, from its start (7200). At their end all is deleted: leave room for a busy computer |
 | `not_on_floppy` | files to delete from the copy of the CD's boot floppy, patterns too: it has 1.44 MB |
-| `[[copy]]` | the files of a folder of the CD (not its subfolders) go to a folder of the hard disk |
+| `[[copy]]` | the files of a folder of the CD (`/`: its root; not its subfolders) go to a folder of the hard disk |
 | `[[file]]` | a text of ours, in UTF-8 here, goes to `c:/...` or `a:/...` in `encoding` (ASCII by default), with the line ends of DOS |
 
 - The hard disk has one FAT32 partition of the size in the machine's definition (512 MB to 4 GB).

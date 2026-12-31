@@ -1,0 +1,33 @@
+# Windows 95 OSR 2 (4.00.1111 B), Russian, with Internet Explorer 3.
+# Install: put the CD's path and the key into local.toml ([media] win95-ru, [secrets] win95-ru-key),
+# then `wintage build win95`; see docs/win95-install.md.
+description = "Windows 95 OSR 2 (Russian OEM), Internet Explorer 3"
+emulator = "qemu"
+
+[qemu]
+binary = "qemu-system-i386"
+machine = "pc"
+cpu = "pentium,-apic"    # what Windows 95 was made for; no local APIC: see machines/win98se.toml
+memory_mb = 64           # plenty for its programs; above 480 MB it does not start
+vga = "cirrus"           # Cirrus Logic GD5446: Windows 95 OSR 2 has the driver
+nic = "pcnet"            # AMD PCnet: it has the driver; the host is 10.0.2.2 from inside
+sound = "sb16"
+pointer = "ps2"
+rtc_localtime = true
+
+[disk]
+file = "disk.qcow2"
+size = "2G"              # FAT32
+
+[cdrom]
+media = "win95-ru"       # key of [media] in local.toml
+
+[boot]
+order = "c"
+menu_timeout_ms = 0
+
+[screen]
+codepage = "cp866"
+
+[ports]
+parallel_file = true     # LPT1 -> var/win95/lpt1.txt

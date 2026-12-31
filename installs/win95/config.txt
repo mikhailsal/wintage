@@ -1,0 +1,11 @@
+device=himem.sys /testmem:off
+device=display.sys con=(ega,,1)
+country=007,866,country.sys
+install=mode.com con cp prepare=((866) ega3.cpi)
+install=mode.com con cp select=866
+install=keyb.com ru,,keybrd3.sys
+files=60
+buffers=30
+dos=high,umb
+stacks=9,256
+lastdrive=z
