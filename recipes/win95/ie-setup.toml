@@ -1,0 +1,49 @@
+# From a Windows that has never been on the network to an open Internet Explorer 3. The icon on the
+# desktop brings up the wizard "Подключение к Internet" once; the network is there already, so it is
+# told to leave the settings as they are. Play it from the ready point `desktop`.
+about = "Start Internet Explorer for the first time: keep the network as it is; ends at an empty page, full screen wide"
+params = []
+
+[[step]]
+click = "^Internet$"
+double = true
+until_window = "^Подключение к Internet$"
+until_text = "Добро пожаловать"
+stable = 1
+
+[[step]]
+keys = ["ret"]
+until_text = "Параметры настройки"
+stable = 1
+
+[[step]]  # the third choice: the present settings. The browser then goes to a page of microsoft.com,
+# which it cannot open: with no Internet, nor with the Internet of today
+keys = ["down", "down", "ret"]
+until_text = "^Не удается открыть узел"
+stable = 1
+timeout = 110
+
+[[step]]
+keys = ["esc"]
+until_text = "^Адрес$"
+stable = 2
+
+[[step]]  # a small window cuts long page titles off, and `ie-open` waits for a title
+keys = ["alt-spc"]
+until_text = "Развернуть"
+
+[[step]]
+click = "^Развернуть$"
+until_change = true
+stable = 1
+
+[[step]]
+keys = ["ctrl-o"]
+until_window = "^Открытие документа$"
+stable = 1
+
+[[step]]  # this browser knows no about:blank. The title is sometimes the address, sometimes not
+type = "C:\\WINDOWS\\SYSTEM\\BLANK.HTM\n"
+until_window = "Microsoft Internet Explorer$"
+until_text = "BLANK.HTM"
+stable = 2

@@ -41,15 +41,16 @@ their own tests.
 
 ## What works now
 
-- Machine definitions with strict validation (`machines/bios-only.toml`, `machines/win98se.toml`).
+- Machine definitions with strict validation (`machines/bios-only.toml`, `machines/win98se.toml`,
+  `machines/win95.toml`).
 - QEMU started daemonized per machine, with its state in `var/<machine>/`: disk, QMP socket,
   pid file, LPT1 file.
 - The `wintage` command: `machines`, `up`, `down`, `status`, `text` (the text on the
   screen), `find` (where a text is, to click on it), `shot` (PNG, whole or a region), `key`, `type`,
   `click`, `wait`, `health`, `boot` (the drives to boot from after the next reset), `save`/`load`
   (the whole machine state).
-- `wintage build win98se` installs Windows 98 from the owner's CD with nobody at the keyboard. See
-  [docs/installs.md](docs/installs.md).
+- `wintage build win98se` installs Windows 98 from the owner's CD with nobody at the keyboard, and
+  `wintage build win95` Windows 95. See [docs/installs.md](docs/installs.md).
 - Text in every mode. A text screen comes from video memory. A Windows 9x desktop is read by the
   bitmap fonts that `wintage fonts win98se` copies once from the machine's own disk into `var/`
   (never into git): every line with its place, menus, bold titles and disabled buttons too, in
@@ -138,7 +139,8 @@ uv run wintage down win98se@try1
 
 Windows 98 SE: copy `local.example.toml` to `local.toml`, set the path to the CD image
 and the product key, then `uv run wintage build win98se`
-([docs/win98se-install.md](docs/win98se-install.md)).
+([docs/win98se-install.md](docs/win98se-install.md)). Windows 95 OSR 2 goes the same way, without a key
+([docs/win95-install.md](docs/win95-install.md)).
 
 Needs: Linux, `qemu-system-i386` and `qemu-img` (QEMU 6.2; on 8.2 Windows 98 mostly
 [does not start](docs/other-computer.md)), uv, shellcheck; mtools for `wintage fonts` and `wintage build`.

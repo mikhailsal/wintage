@@ -1,6 +1,6 @@
 # Windows 95 OSR 2 (4.00.1111 B), Russian, with Internet Explorer 3.
-# Install: put the CD's path and the key into local.toml ([media] win95-ru, [secrets] win95-ru-key),
-# then `wintage build win95`; see docs/win95-install.md.
+# Install: put the CD's path into local.toml ([media] win95-ru), then `wintage build win95`;
+# see docs/win95-install.md.
 description = "Windows 95 OSR 2 (Russian OEM), Internet Explorer 3"
 emulator = "qemu"
 

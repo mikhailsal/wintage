@@ -5,10 +5,13 @@ set tmp=c:\
 path=a:\
 fdisk /mbr
 c:
-cd \windows\options\cabs
+cd \win95
 smartdrv.exe 16384
 echo wintage: setup copies its files> lpt1
+rem Setup takes the answers from MSBATCH.INF next to it.
 rem /p i: take no notice of the PnP BIOS. Windows misreads that of QEMU and finds no PCI bus.
-rem No ScanDisk, check for cross-linked files or of the memory.
-setup.exe /is /iq /im /p i
+rem c-: look for a sound card, too, though nothing in CONFIG.SYS tells of one.
+rem /IW (in capitals): no question about the licence. No ScanDisk, check for cross-linked files
+rem or of the memory.
+setup.exe /IW /is /iq /im /p i;c-
 echo wintage: failed> lpt1

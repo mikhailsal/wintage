@@ -1,4 +1,6 @@
 ; made by wintage
+; ProductType=1 is what the makers of computers install with: no key is asked for. With a line
+; ProductID=... here, this Windows takes no notice of the whole file, and says nothing.
 [Version]
 Signature = "$CHICAGO$"
 LayoutFile=layout.inf
@@ -9,7 +11,7 @@ PenWinWarning=0
 Reboot=1
 InstallDir="C:\WINDOWS"
 InstallType=3
-ProductID="{secret:win95-ru-key}"
+ProductType=1
 EBD=0
 ChangeDir=0
 OptionalComponents=1
@@ -19,7 +21,6 @@ CCP=0
 CleanBoot=0
 Display=0
 DevicePath=0
-NoDirWarn=1
 TimeZone="Russian"
 Uninstall=0
 NoPrompt2Boot=1
@@ -92,44 +93,33 @@ ValidatedLogon=0
 "Звуковые схемы мультимедиа"=0
 "Образцы звуков"=0
 "Лазерный проигрыватель"=0
+; Empty, so that no printer is asked for. A Russian Windows 95 looks for the Russian name.
 [Printers]
+[Принтеры]
 [InstallLocationsMRU]
 [Install]
-AddReg=Wintage.Oem,Wintage.Reg
-DelReg=Wintage.Del
-; An OEM Windows asks for the name, the licence and the key at its first start, whatever stands
-; above, unless it finds these in the registry. The product ID is made up. It is in two parts, for
-; the leak check takes it for a key.
-[Wintage.Oem]
-HKLM,%KEY_VERSION%,ProductId,,"12345-%OEM%-12345"
-HKLM,%KEY_VERSION%,ProductKey,,"{secret:win95-ru-key}"
-HKLM,%KEY_VERSION%,RegisteredOwner,,"wintage"
-HKLM,%KEY_VERSION%,RegisteredOrganization,,""
+AddReg=Wintage.Reg
 [Wintage.Reg]
-HKLM,%KEY_RUNONCE%,wintage,,"%25%\rundll.exe setupx.dll,InstallHinfSection Wintage.Final 4 C:\WINDOWS\OPTIONS\CABS\msbatch.inf"
+HKLM,%KEY_RUNONCE%,wintage,,"%25%\rundll.exe setupx.dll,InstallHinfSection Wintage.Final 4 C:\WIN95\msbatch.inf"
 ; No window for the password of the network at each start.
 HKLM,"%KEY_VERSION%\Network\Real Mode Net",autologon,1,00
 HKLM,System\CurrentControlSet\Control\TimeZoneInformation,DisableAutoDaylightTimeSet,1,01,00,00,00
-HKLM,Software\Microsoft\Windows\CurrentVersion\Welcome\Regwiz,@,1,01,00,00,00
-HKLM,Software\Microsoft\Windows\CurrentVersion,RegDone,1,01,00,00,00
-[Wintage.Del]
-HKLM,%KEY_RUN%,Welcome
+; Windows runs what stands in RunOnce one after another, each to its end, and all of it before the
+; desktop: so DOS is gone when the last line turns the computer off, else Windows would ask whether
+; to close it. And the window "Welcome", which comes at the first desktop whatever Show says, never
+; comes: at the next start Show counts.
 [Wintage.Final]
 AddReg=Wintage.FinalReg
-DelReg=Wintage.Del
 [Wintage.FinalReg]
+HKCU,%KEY_TIPS%,Show,1,00,00,00,00
 HKCU,"keyboard layout\preload\1",,,"00000409"
 HKCU,"keyboard layout\preload\2",,,"00000419"
 HKCU,"AppEvents\Schemes",,,".None"
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemStart\.Current",,,""
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemExit\.Current",,,""
-HKLM,%KEY_RUN%,wintage,,"command.com /c C:\WINDOWS\OPTIONS\CABS\done.bat"
-[Wintage.Done]
-DelReg=Wintage.DoneReg
-[Wintage.DoneReg]
-HKLM,%KEY_RUN%,wintage
+HKLM,%KEY_RUNONCE%,wintage1,,"command.com /c C:\WIN95\done.bat"
+HKLM,%KEY_RUNONCE%,wintage2,,"rundll.exe user.exe,ExitWindows"
 [Strings]
-OEM="OEM-1234567"
 KEY_VERSION="SOFTWARE\Microsoft\Windows\CurrentVersion"
-KEY_RUN="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
 KEY_RUNONCE="SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce"
+KEY_TIPS="Software\Microsoft\Windows\CurrentVersion\Explorer\Tips"

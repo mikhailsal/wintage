@@ -260,7 +260,7 @@ def test_the_installs_of_this_repository_can_be_read() -> None:
         install = load_install(folder)
         for answers in install.answers:
             text = (folder / answers.text).read_text("utf-8")
-            assert fill(text, {f"{folder.name}-ru-key": "x"}, folder).encode(answers.encoding)
+            assert fill(text, {"win98se-ru-key": "x"}, folder).encode(answers.encoding)
         said = "".join((folder / answers.text).read_text("utf-8") for answers in install.answers)
         assert install.done in said
         assert install.failed in said

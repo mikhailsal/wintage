@@ -1,0 +1,19 @@
+# Pages come over the network; from the guest, 10.0.2.2 is this computer's 127.0.0.1.
+# The title must differ from the one of the page before: the old one would pass for the new one.
+# It is read off the title bar: give all of it, as shown there. A page without a title shows its
+# address there.
+# What cannot be opened is told in a message box of the browser, with the old page behind it: that is
+# a failure. An error page of the server itself is not known as one: it ends in a timeout.
+about = "Open a page in the Internet Explorer that is in front; ends when its title shows (give it as the title bar does)"
+params = ["url", "title"]
+
+[[step]]
+keys = ["ctrl-o"]
+until_window = "^Открытие документа$"
+until_text = "Открыть:"
+stable = 1
+
+[[step]]
+type = "{url}\n"
+until_text = "^{title} - Microsoft Internet Explorer"
+fail_text = '^Не удается (открыть|найти) '

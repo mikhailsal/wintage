@@ -1,5 +1,5 @@
 # Installs Windows 95 OSR 2 (Russian OEM) with nobody at the keyboard: `wintage build win95`.
-# The format: docs/installs.md. The product key comes from local.toml, [secrets] win95-ru-key.
+# The format: docs/installs.md. No product key is needed: see msbatch.txt.
 done = "wintage: installed"    # said by done.txt; then Windows turns itself off
 failed = "wintage: failed"     # said by autoexec.txt when setup ends without a restart
 timeout = 14400
@@ -9,19 +9,20 @@ not_on_floppy = [
     "EBD.CAB", "EXTRACT.EXE", "FINDRAMD.EXE", "SETRAMD.BAT", "CMOSPWD.EXE",
 ]
 
-# This CD has the files of setup in its root.
+# This CD has the files of setup in its root. Not into C:\WINDOWS: if that is there, setup asks
+# whether to write over it.
 [[copy]]
 from = "/"
-to = "c:/WINDOWS/OPTIONS/CABS"
+to = "c:/WIN95"
 
 [[file]]
 text = "msbatch.txt"           # the answers to what setup asks
-to = "c:/WINDOWS/OPTIONS/CABS/MSBATCH.INF"
+to = "c:/WIN95/MSBATCH.INF"
 encoding = "cp1251"
 
 [[file]]
 text = "done.txt"              # the last step, at the first start of the desktop
-to = "c:/WINDOWS/OPTIONS/CABS/DONE.BAT"
+to = "c:/WIN95/DONE.BAT"
 
 [[file]]
 text = "config.txt"

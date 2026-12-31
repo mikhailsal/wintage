@@ -88,6 +88,7 @@ Commands:
 ## Driving a machine
 ```sh
 uv run wintage build win98se                # install it from its CD: up to 2 hours, no questions; only with no disk yet
+uv run wintage build win95                  # the same for Windows 95: a quarter of an hour, no key needed
 uv run wintage up win98se [--boot-once d]   # d = boot from the CD once
 uv run wintage text win98se                 # any mode; a graphics one as x,y,w,h <tab> line
 uv run wintage find win98se "OK|Отмена"     # x,y to click <tab> line; 1 = none
@@ -141,6 +142,8 @@ uv run wintage prune                        # delete runs whose test session was
 - The guest's clock goes on from the moment the point was saved, not from the current time
   (matters for cookies, certificates and file dates).
 - `--change` on a Windows desktop also sees the taskbar clock: add `--region`, or use `--image`.
+- `win95` (Windows 95 OSR 2, docs/win95-install.md) is driven as `win98se` is, and has ready points of the same names.
+  Internet Explorer 3 there has the recipes `ie-setup` and `ie-open` only: no proxy, so no text of web pages.
 - `win98se` has two ready points: `desktop`, and `browser` (Internet Explorer set up and open at
   about:blank, for `ie-open`). `browser` was made from `desktop` with `ie-setup`.
   Both show 24 bits a pixel (recipe `true-color`); a base machine installed by hand itself starts in 16,
