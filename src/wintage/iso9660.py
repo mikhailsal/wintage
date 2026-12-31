@@ -79,8 +79,10 @@ class IsoImage:
             at += length
 
     def find(self, path: str) -> Entry:
-        """Return a file or a folder by its path (``WIN98/SETUP.EXE``, in any case)."""
+        """Return a file or a folder by its path (``WIN98/SETUP.EXE``, in any case; ``/``)."""
         entry = self._root
+        if path == "/":
+            return entry
         for part in path.upper().strip("/").split("/"):
             inside = self._list(entry) if entry.is_folder else iter(())
             found = next((each for each in inside if each.name.upper() == part), None)

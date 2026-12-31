@@ -318,6 +318,18 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P4
 **Depends on:** None
 
+### The proxy with Internet Explorer 3
+
+**What:** Recipes `ie-proxy` and `ie-loaded` for the `win95` machine, and the text of web pages from Internet Explorer 3.
+
+**Why:** Without them an agent sees a page of Windows 95 only as a picture: `click "Log in"` and `wait "Welcome"` do not work there.
+
+**Context:** Not tried yet. The settings of the proxy are in "Вид", "Параметры", or in the registry under `Internet Settings`. The script that `pagefix.py` puts into a page reads it through the DOM of Internet Explorer 4 and later (`document.all`), which version 3 does not have. The proxy could tell the text out of the HTML instead, but not where it stands on the screen. First see which requests, headers and script errors come from version 3 at all.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None
+
 ### Addresses with `https://` in Windows 98
 
 **What:** Let the old browser open an address that begins with `https://`.
@@ -420,6 +432,9 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Depends on:** None
 
 ## Completed
+
+### Windows 95
+**Completed:** 2027-01-01. `wintage build win95` makes the machine `win95` (OSR 2, Russian) from the owner's CD in 13 minutes with no key pressed and no product key. The ready points `desktop` and `browser` and the recipes `ie-setup` and `ie-open` work on it (`docs/win95-install.md`).
 
 ### Games in turns
 **Completed:** 2026-12-27. `wintage turn`, the MCP tool `turn`, `vm.turn` and `turn` in recipes let a machine run only while the keys of a move are down; between turns it stands still, its clock too (`turns.py`).

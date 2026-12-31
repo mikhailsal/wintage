@@ -3,6 +3,7 @@
 
 [media]
 win98se-ru = "/home/<you>/myprojects/wintage/media/win98se_2222.ru.iso"   # media/ is gitignored
+win95-ru = "/home/<you>/myprojects/wintage/media/win95osr2.ru.iso"
 
 # Other computers with machines, for `wintage --host NAME`: how wintage is started there, if not by
 # ~/.local/bin/wintage (docs/other-computer.md).

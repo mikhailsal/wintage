@@ -6,6 +6,7 @@ machine a stand-in that answers as :class:`wintage.vm.Vm` would.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import io
 import os
@@ -19,6 +20,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from wintage import session
 from wintage.acting import Step
 from wintage.discmaking import DiscError
 from wintage.farvm import AT_ONCE, FarVm, far_throwaway
@@ -29,9 +31,10 @@ from wintage.playing import RecipeFailedError
 from wintage.png import RgbImage, read_png
 from wintage.qemu import LaunchError
 from wintage.qmp import QmpClosedError, QmpError
-from wintage.session import Call
+from wintage.session import Call, Wanted, hold
 from wintage.vm import Vm
 from wintage.waiting import FailureSeenError, WaitSpec, WaitTimeoutError
+from wintage.workspace import Workspace
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -329,3 +332,46 @@ def test_a_parcel_cut_short_is_told(tmp_path: Path) -> None:
     file.write_bytes(whole[:-1])
     with file.open("rb") as reader, pytest.raises(NoParcelError, match="was cut"):
         receive(reader)
+
+
+def test_nothing_is_to_be_interrupted_once_an_answer_goes_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The test may read it and end before the next line runs here: that is no broken call."""
+    busy = [True]
+    while_it_went: list[bool] = []
+
+    class Machine:
+        machine, paths = "m", "p"
+
+        def status(self) -> str:
+            assert busy[-1]
+            return "running"
+
+    class Writer(io.BytesIO):
+        def write(self, _data: object, /) -> int:
+            while_it_went.append(busy[-1])
+            return 0
+
+    @contextlib.contextmanager
+    def run_of(_workspace: object, name: str, _ready: object) -> Iterator[Machine]:
+        if name == "broken":
+            raise LaunchError("no disk")
+        yield Machine()
+
+    @contextlib.contextmanager
+    def own_streams() -> Iterator[tuple[io.BytesIO, Writer]]:
+        yield io.BytesIO(asked), Writer()
+
+    def note(_calls: object, *, now: bool) -> None:
+        busy.append(now)
+
+    monkeypatch.setattr(session, "run_of", run_of)
+    monkeypatch.setattr(session, "own_streams", own_streams)
+    monkeypatch.setattr(session._Calls, "busy", note)
+    monkeypatch.setattr(os, "kill", lambda *_: None)
+    for name, answers in (("good", 2), ("broken", 1)):
+        asked = pack(Wanted(name, None)) + pack(Call("status"))
+        while_it_went.clear()
+        assert hold(Workspace(tmp_path)) == 0
+        assert while_it_went == [False] * answers

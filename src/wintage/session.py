@@ -165,15 +165,15 @@ def _hold(workspace: Workspace, wanted: Wanted, calls: _Calls, writer: BinaryIO)
         with run_of(workspace, wanted.machine, wanted.ready) as vm:
             started = True
             try:
+                calls.busy(now=False)  # before each answer: the test may end as soon as it reads it
                 writer.write(pack(Answer((vm.machine, vm.paths))))
                 writer.flush()
-                calls.busy(now=False)
                 for call, folder in calls:
                     calls.busy(now=True)
                     answer = _do(vm, call, folder)
+                    calls.busy(now=False)
                     writer.write(answer)
                     writer.flush()
-                    calls.busy(now=False)
             finally:  # nothing is to interrupt what stops and deletes the machine
                 calls.busy(now=False)
     except Exception as error:

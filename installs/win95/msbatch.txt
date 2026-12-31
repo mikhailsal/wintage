@@ -1,0 +1,125 @@
+; made by wintage
+; ProductType=1 is what the makers of computers install with: no key is asked for. With a line
+; ProductID=... here, this Windows takes no notice of the whole file, and says nothing.
+[Version]
+Signature = "$CHICAGO$"
+LayoutFile=layout.inf
+[Setup]
+Express=1
+Verify=0
+PenWinWarning=0
+Reboot=1
+InstallDir="C:\WINDOWS"
+InstallType=3
+ProductType=1
+EBD=0
+ChangeDir=0
+OptionalComponents=1
+Network=1
+System=0
+CCP=0
+CleanBoot=0
+Display=0
+DevicePath=0
+TimeZone="Russian"
+Uninstall=0
+NoPrompt2Boot=1
+[System]
+Locale=L0419
+SelectedKeyboard=KEYBOARD_00000419
+DisplChar=24,800,600
+[NameAndOrg]
+Name="wintage"
+Org=""
+Display=0
+[Network]
+ComputerName="WIN95"
+Workgroup="WORKGROUP"
+Description="WIN95"
+Display=0
+PrimaryLogon=VREDIR
+Clients=VREDIR
+Protocols=MSTCP
+Security=SHARE
+[MSTCP]
+DHCP=1
+DNS=0
+WINS=D
+[VREDIR]
+ValidatedLogon=0
+[OptionalComponents]
+"Стандартные программы"=1
+"Связь"=1
+"Работа с дисками"=1
+"Мультимедиа"=1
+"Программы-заставки"=1
+"Уплотнение диска (DriveSpace)"=0
+"Графический редактор Paint"=1
+"Программа связи"=0
+"Дефрагментация диска (Defrag)"=1
+"Калькулятор"=1
+"Архивация данных (Backup)"=0
+"Номеронабиратель"=0
+"В мире Windows"=1
+"Фоновые рисунки"=0
+"Экранные заставки OpenGL"=0
+"Дополнительные заставки"=0
+"Игры"=1
+"Индикатор системных ресурсов"=0
+"Microsoft Fax"=0
+"Управление рабочим столом"=0
+"Специальные возможности"=1
+"Просмотр рисунков"=1
+"Сжатие аудиозаписей"=1
+"Сжатие видеозаписей"=1
+"Фонограф"=1
+"Регулятор уровня"=1
+"Универсальный проигрыватель"=1
+"Microsoft NetMeeting"=0
+"Microsoft Exchange"=0
+"Службы Microsoft Mail"=0
+"Портфель"=0
+"Шаблоны документов"=1
+"Текстовый редактор WordPad"=1
+"Удаленный доступ к сети"=1
+"Прямое соединение"=0
+"Указатели мыши"=0
+"Учебник по Windows 95"=0
+"Руководство пользователя"=0
+"Системный монитор"=0
+"Инспектор сети"=0
+"Таблица символов"=0
+"Быстрый просмотр"=0
+"Звуковые схемы мультимедиа"=0
+"Образцы звуков"=0
+"Лазерный проигрыватель"=0
+; Empty, so that no printer is asked for. A Russian Windows 95 looks for the Russian name.
+[Printers]
+[Принтеры]
+[InstallLocationsMRU]
+[Install]
+AddReg=Wintage.Reg
+[Wintage.Reg]
+HKLM,%KEY_RUNONCE%,wintage,,"%25%\rundll.exe setupx.dll,InstallHinfSection Wintage.Final 4 C:\WIN95\msbatch.inf"
+; No window for the password of the network at each start.
+HKLM,"%KEY_VERSION%\Network\Real Mode Net",autologon,1,00
+HKLM,System\CurrentControlSet\Control\TimeZoneInformation,DisableAutoDaylightTimeSet,1,01,00,00,00
+; Windows runs what stands in RunOnce one after another, each to its end, and all of it before the
+; desktop: so DOS is gone when the last line turns the computer off, else Windows would ask whether
+; to close it. And the window "Welcome", which comes at the first desktop whatever Show says, never
+; comes: at the next start Show counts.
+[Wintage.Final]
+AddReg=Wintage.FinalReg
+[Wintage.FinalReg]
+HKCU,%KEY_TIPS%,Show,1,00,00,00,00
+HKCU,"keyboard layout\preload\1",,,"00000409"
+HKCU,"keyboard layout\preload\2",,,"00000419"
+HKCU,"AppEvents\Schemes",,,".None"
+HKCU,"AppEvents\Schemes\Apps\.Default\SystemStart\.Current",,,""
+HKCU,"AppEvents\Schemes\Apps\.Default\SystemExit\.Current",,,""
+HKLM,%KEY_RUNONCE%,wintage1,,"command.com /c C:\WIN95\done.bat"
+HKLM,%KEY_RUNONCE%,wintage2,,"rundll.exe user.exe,ExitWindows"
+[Strings]
+KEY_VERSION="SOFTWARE\Microsoft\Windows\CurrentVersion"
+KEY_RUNONCE="SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce"
+KEY_TIPS="Software\Microsoft\Windows\CurrentVersion\Explorer\Tips"

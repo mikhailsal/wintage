@@ -29,6 +29,11 @@ def test_a_folder_longer_than_a_sector_is_read_whole_and_without_subfolders() ->
     assert iso.read(iso.files("WIN98")[-1]) == b"FILE099.CAB"
 
 
+def test_the_root_of_the_cd_is_a_folder_too() -> None:
+    iso = IsoImage(io.BytesIO(make_cd({"SETUP.EXE": b"MZ", "WIN98/README.TXT": b"no"})))
+    assert [entry.name for entry in iso.files("/")] == ["SETUP.EXE"]
+
+
 @pytest.mark.parametrize("path", ["WIN95", "WIN98/NONE.EXE", "README.TXT/X", ""])
 def test_what_is_not_there_is_told(path: str) -> None:
     iso = IsoImage(io.BytesIO(make_cd({"README.TXT": b"hi", "WIN98/SETUP.EXE": b"MZ"})))

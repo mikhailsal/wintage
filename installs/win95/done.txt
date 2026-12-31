@@ -1,0 +1,6 @@
+@echo off
+rem Runs once, at the end of the first start: it tells `wintage build` that all is done. The line
+rem after it in msbatch.txt turns the computer off.
+c:
+cd \
+echo wintage: installed> lpt1
