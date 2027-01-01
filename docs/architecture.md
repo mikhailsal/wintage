@@ -92,9 +92,11 @@
     axis alone, up to 127 units a report. Each report goes out when the keyboard controller says that the one before was
     read (sent at once, one in some was lost; so, one in a hundred or fewer). Then the place in the memory must be the
     pixel. If it is not, a report was lost or the guest makes something else of a unit. To tell which, a report
-    goes out alone then, and the first one of a turn too: of one report all comes or nothing. Of the places in the memory that follow the pointer, some
-    are copies that are 0.2 s late or more: the first turn goes two pixels aside and back, and keeps the one place that
-    shows it first. A button comes to the guest after the moves before it, so the place is looked at once more while
+    goes out alone then, and the first one of a turn too: of one report all comes or nothing. The report of 86 units
+    to the left and none up or down is never taken by Windows 98 (its bytes end in AA 00, as when a mouse was just
+    plugged in), so it goes out in two halves. Of the places in the memory that follow the pointer, some are copies
+    that are 0.2 s late or more: the first turn goes two pixels aside and back, and keeps the one place that shows it
+    first. A button comes to the guest after the moves before it, so the place is looked at once more while
     the button is down: if it is another one, the turn is broken off, and a drag called off;
   - saved states: HMP `savevm`/`loadvm` inside the qcow2 disk.
 - **Throwaway runs** (`throwaway.py`): `var/<name>/runs/<run>/` holds a machine whose disk is a

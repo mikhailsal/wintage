@@ -170,7 +170,8 @@ class Desk:
             self.dies_at = 10**9
             raise QmpClosedError("gone")
         assert not self._unread(), "two reports that come together may lose one"
-        self._comes((0, 0) if self.reports in self.loses else (dx, dy))
+        lost = self.reports in self.loses or (dx, dy) == (-86, 0)  # Windows 98 never takes that one
+        self._comes((0, 0) if lost else (dx, dy))
 
     def _unread(self) -> bool:
         return any(not self.reads or self.lived < each.read_at for each in self.coming)
@@ -282,6 +283,16 @@ def test_the_way_is_made_of_few_reports() -> None:
             assert tuple(came) == way
     assert len(_reports((799, -599), 2)) == 5
     assert len(_reports((40, 0), 0)) == 20  # slow ones, which every guest takes as they are
+
+
+def test_a_report_that_windows_98_never_takes_is_not_sent(desk: Desk) -> None:
+    """Its bytes look like those of a mouse that was just plugged in, each time it is sent."""
+    outcome = play(desk, "click@228,300", "move@400,300", "aim@-86,0", "aim@-172,0")
+    assert outcome.ok, outcome.message
+    assert desk.pressed == clicks_at((228, 300))
+    assert desk.pointer == (0, 300)
+    assert play(desk, "move@400,300", "aim@-86,0").ok
+    assert desk.pointer == (228, 300)
 
 
 @pytest.mark.parametrize("gain", [1, 4, 7])

@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from wintage.vm import Vm
 
 MOST = 127  # units of one report of a PS/2 mouse
+NEVER = (-86, 0)  # units of a report that Windows 98 does not take, see `_together`
 SLOW = 2  # units that are taken as they are
 GAIN = 2  # pixels for each unit of a faster move, as Windows is set up from the start
 ROUNDS = 12
@@ -306,7 +307,15 @@ def _reports(way: Place, gain: int) -> list[tuple[int, int]]:
 
 
 def _together(x: list[int], y: list[int]) -> list[tuple[int, int]]:
-    return list(zip_longest(x, y, fillvalue=0))
+    """Make reports of the units for each axis.
+
+    The bytes of one of them end in AA 00, as when a mouse says that it was just plugged in. Windows
+    98 never moves the pointer for it, however often it is sent (Windows 95 does): so it goes out in
+    two halves. All others with 0 up and down were tried, and were taken.
+    """
+    half = NEVER[0] // 2, 0
+    reports = zip_longest(x, y, fillvalue=0)
+    return [part for each in reports for part in ([half, half] if each == NEVER else [each])]
 
 
 def _split(units: int, most: int) -> list[int]:
