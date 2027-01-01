@@ -218,6 +218,18 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P3
 **Depends on:** None
 
+### A click on "OK" that was refused once
+
+**What:** Find out why a first `click "^OK$"` ended with "is not on the screen" though the button was there, and read before.
+
+**Why:** A click that is refused now and then stops a recipe or a test, and nobody can tell it from a real fault.
+
+**Context:** Seen once, on 2027-01-01 in Windows 98 in 24 bits with Notepad, Calculator and the properties of the screen open. It was the first click of that run after a refused one on a text that was there twice; the pointer, not used before in the run, stood over the button (its tip at 256,460, the lowest row of the text's cell 249,448,15,13). Not seen again in 5 tries with that reader and 4 with the one before it, also after a minute with no input. On a picture of that screen with the pointer painted at 1520 places around the button both readers read the same, and "OK" cannot be read at 684 of them. Not known: whether the click looked before the pointer was moved aside, or the button was being drawn. Next time keep the picture that the click was refused on.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ### Labels that are not told of
 
 **What:** Tell of a click on a mere label in more cases: a checkbox or a radio button with no title of its own and its words beside it, the second line of a label under a button, a button that is no window of the class `Button` (Visual Basic, Delphi, a picture that a program draws itself), a label in a font that is not read.

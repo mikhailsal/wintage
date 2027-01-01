@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -42,10 +43,12 @@ ACTIVE = Region(0, 0, 160, 22)
 class PaintedVm(FakeVm):
     """A machine that shows a painted screen, with the pointer on a label until it is moved."""
 
-    def __init__(self, canvas: Canvas, pointer: Region | None = None) -> None:
+    def __init__(
+        self, canvas: Canvas, pointer: Region | None = None, fonts: tuple[Font, ...] = (FONT, BOLD)
+    ) -> None:
         windows = Front(None, None, (Layer(ACTIVE, None, active=True),))
         super().__init__(windows=windows)
-        self.canvas, self.pointer = canvas, pointer
+        self.canvas, self.pointer, self.reader = canvas, pointer, Reader(fonts)
         self.at = (pointer.x, pointer.y) if pointer else (-1, -1)
 
     def frame(self) -> RgbImage:
@@ -57,7 +60,7 @@ class PaintedVm(FakeVm):
         return shown.image()
 
     def read_screen(self, frame: RgbImage, _page: PageView | None = None) -> ScreenText:
-        return Reader([FONT, BOLD]).read(frame)
+        return self.reader.read(frame)
 
 
 def target(vm: PaintedVm, pattern: str) -> tuple[int, int]:
@@ -93,3 +96,29 @@ def test_a_button_with_specks_before_it_wins_over_a_sentence_that_names_it() -> 
     canvas.dot(12, 33, BLACK)  # two specks, a space before it
     canvas.dot(14, 33, BLACK)
     assert target(PaintedVm(canvas), "COD") == (29, 35)
+
+
+@pytest.mark.parametrize("pattern", ["OK", "^OK$"])
+def test_a_label_in_a_frame_is_not_lost_to_a_font_that_writes_more(pattern: str) -> None:
+    few = replace(FONT, glyphs=tuple(glyph for glyph in FONT.glyphs if glyph.chars != "D"))
+    shifted = replace(
+        FONT, glyphs=tuple(replace(g, columns=(0, *g.columns[:-1])) for g in FONT.glyphs)
+    )
+    canvas = Canvas()
+    canvas.write((7, 3), "COD", shifted)
+    canvas.box((44, 1, 1, 15), BLACK)  # too near to the shifted cells only
+    canvas.write((50, 3), "OK", few)
+    canvas.write((100, 25), "OK", BOLD)
+    assert target(PaintedVm(canvas, fonts=(few, shifted, BOLD)), pattern) == (56, 13)
+
+
+@pytest.mark.parametrize("pattern", ["OK", "^OK$"])
+def test_a_bracket_that_touches_a_drawing_does_not_send_the_click_away(pattern: str) -> None:
+    bracket = Glyph("[", (0b111111100, 0b100000100, 0))
+    font = replace(FONT, glyphs=(*FONT.glyphs, bracket))
+    canvas = Canvas()
+    canvas.write((7, 3), "[ OK", font, hot=0)
+    canvas.dot(6, 5, BLACK)
+    canvas.write((80, 3), "HOCK", font)
+    canvas.write((50, 25), "OK", font)
+    assert target(PaintedVm(canvas, fonts=(font,)), pattern) == (20, 13)

@@ -7,6 +7,7 @@ it must be just that of the letter that is read next to it.
 
 from __future__ import annotations
 
+from itertools import takewhile
 from typing import TYPE_CHECKING, NamedTuple
 
 from wintage.glyphtree import MAX_GLYPH_WIDTH, Node
@@ -67,8 +68,8 @@ class Words:
     def begin(self, starts: Iterable[int]) -> Iterator[tuple[int, Chain]]:
         """Yield, per font, the text that begins at one of these places with the same ink.
 
-        The one that explains the most of it: the left edge of a "Ц" may look like an "l". Nothing
-        is told of a part of a text that was read already.
+        The one whose first word explains the most of it: the left edge of a "Ц" may look like an
+        "l". Nothing is told of a part of a text that was read already.
         """
         best: dict[int, Chain] = {}
         for x in starts:
@@ -78,56 +79,74 @@ class Words:
                 chain = _without_doubt(self._read(font, x))
                 if not any(hit.glyph.distinct for hit in chain.hits):  # the dots of an icon
                     continue
-                if font not in best or chain.ink > best[font].ink:
+                if not self._may_begin(x, chain):
+                    continue
+                if font not in best or _first_word(chain) > _first_word(best[font]):
                     best[font] = chain
         for font, chain in best.items():
             read_to, last = self._read_to.get(font, 0), chain.hits[-1]
             self._read_to[font] = last.x + last.glyph.width
             yield font, self._with_weak(font, self._with_sign(font, chain, read_to), read_to)
 
+    def _may_begin(self, x: int, chain: Chain) -> bool:
+        """Tell whether a text may begin so; if something touches it above, only with a word.
+
+        A letter is known by the next one too, but a stroke with a space after it may be anything.
+        """
+        (_x, glyph), *more = chain.hits
+        if glyph.distinct and more and more[0].glyph.ink:
+            return True
+        return self._looks_like_a_letter(x, x + glyph.width)
+
     def _with_sign(self, font: int, chain: Chain, start: int) -> Chain:
         """Begin a text with a sign some spaces before it that looks as a letter does: "[ ] On".
 
         Any other sign there is left out: specks are like that, and "Back" is enough for "< Back".
+        Letters between them are those that could not begin a text: something touches them.
         """
         seen = {(chain.hits[0].x, 0, 0)}  # a place, and how many spaces and weak ones follow it
         todo = [*seen]
         signs: set[int] = set()
+        known = self._size.known[font]
         while todo:
             end, spaces, weak = todo.pop()
-            if weak == MAX_WEAK:
-                continue
             before = self._cells(max(start, end - MAX_GLYPH_WIDTH), end)
-            steps = {
-                (end - len(columns), 0, weak + 1)
-                for columns, _glyph in self._size.weak[font]
-                if before[-len(columns) :] == columns
-            }
-            signs.update(x for x, _spaces, _weak in steps if self._looks_like_a_letter(x, end))
-            if spaces < MAX_SPACES:
-                steps |= {
-                    (end - width, spaces + 1, weak + 1)
-                    for width in self._size.blanks[font]
-                    if width <= len(before) and not any(before[-width:])
-                }
+            steps = set()
+            for width in self._size.widths[font]:
+                glyph = known.get(before[-width:]) if width <= len(before) else None
+                x = end - width
+                if glyph is None:
+                    continue
+                if glyph.distinct:
+                    steps.add((x, 0, 0))
+                elif weak < MAX_WEAK and not glyph.ink and spaces < MAX_SPACES:
+                    steps.add((x, spaces + 1, weak + 1))
+                elif weak < MAX_WEAK and glyph.ink:
+                    steps.add((x, 0, weak + 1))
+                    signs.update([x] if self._looks_like_a_letter(x, end) else [])
             todo += steps - seen
             seen |= steps
         for x in sorted(signs):
-            longer = self._read(font, x)
+            longer = _without_doubt(self._read(font, x))
             if any(hit.glyph.distinct for hit in longer.hits):
                 return longer
         return chain
 
     def _looks_like_a_letter(self, start: int, end: int) -> bool:
-        """Tell whether a letter of this height begins with the same two columns in its cell."""
-        outside = self._cells(max(0, start - 1), start) or (0,)
-        cells = (*outside, *self._cells(start, end + 1), 0)
-        for lead, (before, first, second) in enumerate(
-            zip(cells, cells[1:], cells[2:], strict=False)
-        ):
-            new = first & ~(first << 1) & ~before  # a stroke that begins here
-            if new and lead in self._size.firsts.get(first, {}).get(second, ()):
-                return True
+        """Tell whether a letter of this height begins with two columns that stand in this cell.
+
+        One stroke of the first column must begin there, with nothing over it or to its left, and
+        go down as the uppermost one of some letter does.
+        """
+        size, y = self._size, self._y
+        for x in range(max(0, start - size.reach), min(end + 1, len(self._columns))):
+            whole, left = self._columns[x], self._columns[x - 1] if x else 0
+            column, after = (*self._cells(x, x + 2), 0)[:2]
+            seconds = size.firsts.get(column, {})
+            if any(x - start in seconds.get(rows, ()) for rows in (after, None)):
+                free = (whole & ~(whole << 1) & ~left) >> y & size.mask
+                if any(free >> top & 1 and size.begins(column, after, top) for top in size.tops):
+                    return True
         return False
 
     def _with_weak(self, font: int, chain: Chain, start: int) -> Chain:
@@ -241,6 +260,11 @@ class Words:
                 chain = Chain(glyph.ink + rest.ink, (Hit(x, glyph), *rest.hits), is_whole)
                 best = max(best, chain, key=_score)
         return best
+
+
+def _first_word(chain: Chain) -> int:
+    """Return how many pixels the letters up to the first space explain."""
+    return sum(hit.glyph.ink for hit in takewhile(lambda hit: hit.glyph.ink, chain.hits))
 
 
 def _without_doubt(chain: Chain) -> Chain:

@@ -38,7 +38,10 @@
     with the most upright strokes: speckles begin more often than letters, but rarely with one. On
     such a ground a stroke begins at a hundred thousand places, so the few pixels around each are
     looked up once for all sizes of all fonts. A glyph may reach out of its cell, as in a slanted
-    font: then the ink in a cell must be just that of the letters read there. Bitmap fonts have none;
+    font: then the ink in a cell must be just that of the letters read there. Bitmap fonts have none.
+    Where two fonts explain the same pixels, the first one found stays. Another takes its place only
+    where that one is no text by the rules against bits of icons, or has a hole that the other has
+    not. How much a font writes elsewhere does not decide between two that are both text;
   - fonts (`fonts.py`, `fontfiles.py`): `.fon` files (FNT 2.0 and 3.0) copied by
     `wintage fonts` from the machine's own disk to `var/<name>/fonts/`; runs use them too. The
     disk is only read: `qemu-img convert` to a temporary raw file, then mtools. It refuses while the

@@ -22,7 +22,7 @@ from collections import defaultdict
 from typing import TYPE_CHECKING
 
 from wintage.colours import colour_columns
-from wintage.found import Found, without_scraps, without_shadows
+from wintage.found import Found, texts_among
 from wintage.glyphtree import Size, Starts
 from wintage.image import Region
 from wintage.screentext import UNKNOWN, ScreenText, TextLine, join_twins, resolve
@@ -66,10 +66,9 @@ class Reader:
             for (font, y), chains in self._chains(columns, image.height).items():
                 lines = _lines(columns, (font, self.fonts[font]), self._last[font], y, chains)
                 found += [line._replace(colour=colour) for line in lines]
-        clear = without_scraps([self._begun(image, one) for one in without_shadows(found)])
         texts = [
             TextLine(resolve(item.options), item.region, item.starts, self._twins_in(item.fonts))
-            for item in clear
+            for item in texts_among(found, lambda one: self._begun(image, one))
         ]
         texts.sort(key=lambda line: (line.region.y, line.region.x))
         return ScreenText(tuple(texts))

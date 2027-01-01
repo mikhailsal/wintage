@@ -20,6 +20,7 @@ ABOVE = 3  # the highest row that is looked at, over the place where a stroke be
 # The place itself and the blank dot over it are the same everywhere, and cost nothing.
 WINDOWS = ((0, 9), (2, 5), (3, 2))
 MAX_GLYPH_WIDTH = 48
+DOWN, BESIDE = 0b1111111, 0b1111  # as much of a stroke, and of the column after it, tells it
 
 
 Sides = tuple[int | None, int | None]
@@ -60,9 +61,12 @@ class Size:
         self.firsts: dict[int, dict[int | None, dict[int, set[Sides]]]] = defaultdict(
             lambda: defaultdict(lambda: defaultdict(set))
         )
+        # The row where the uppermost stroke of a letter begins -> how it goes down from there.
+        self.tops: dict[int, set[tuple[int, int | None]]] = defaultdict(set)
         self._cells: dict[tuple[int, Alone], None] = {}  # letters: where the cell begins, ink
-        # By font: the blank ones, and the dots and strokes as they look where something follows.
-        self.blanks: dict[int, set[int]] = defaultdict(set)
+        # By font: every cell and how wide they are; the dots and strokes, where something follows.
+        self.known: dict[int, dict[tuple[int, ...], Glyph]] = defaultdict(dict)
+        self.widths: dict[int, set[int]] = defaultdict(set)
         self.weak: dict[int, list[tuple[tuple[int, ...], Glyph]]] = defaultdict(list)
 
     def add(self, font_index: int, font: Font) -> None:
@@ -77,8 +81,9 @@ class Size:
                 forms.append(tuple(column | underline for column in glyph.columns))
             for columns in dict.fromkeys(forms):
                 self._leaf(columns).ends.append((font_index, glyph))
-                if not glyph.ink:
-                    self.blanks[font_index].add(glyph.width)
+                if columns and not glyph.before and not glyph.after:
+                    self.known[font_index].setdefault(columns, glyph)
+                    self.widths[font_index].add(len(columns))
                 if glyph.distinct:
                     self._add_first(glyph, columns, len(columns) - reach)
                 elif glyph.ink and not glyph.after:
@@ -102,6 +107,14 @@ class Size:
         self._cells[start, alone] = None
         lead = next(x for x, column in enumerate(whole) if column)
         self.firsts[whole[lead]][alone[lead + 1]][lead - start].add((None, alone[lead + 2]))
+        top, second = (whole[lead] & -whole[lead]).bit_length() - 1, alone[lead + 1]
+        beside = None if second is None else second >> top & BESIDE
+        self.tops[top].add((whole[lead] >> top & DOWN, beside))
+
+    def begins(self, column: int, after: int, top: int) -> bool:
+        """Tell whether a letter's uppermost stroke can be the one that begins in this row."""
+        down, beside = column >> top & DOWN, after >> top & BESIDE
+        return not self.tops[top].isdisjoint({(down, beside), (down, None)})
 
     def add_parts(self) -> None:
         """Note, once all are there, which letters look further on as a letter begins.

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-from letters import BLACK, GREY, HEIGHT, PAPER, Canvas, make_font, slanted
+from letters import BLACK, HEIGHT, PAPER, Canvas, make_font, slanted
 
 from wintage.fonts import Font, Glyph
 from wintage.image import Region
@@ -28,7 +28,11 @@ SIGNS = replace(
 
 
 def read(font: Font, canvas: Canvas) -> list[str]:
-    return [line.text for line in Reader([font]).read(canvas.image()).lines]
+    return read_with([font], canvas)
+
+
+def read_with(fonts: list[Font], canvas: Canvas) -> list[str]:
+    return [line.text for line in Reader(fonts).read(canvas.image()).lines]
 
 
 def test_the_slanted_letters_do_reach_out() -> None:
@@ -153,22 +157,6 @@ def test_a_screen_narrower_than_a_letter(width: int) -> None:
     assert read(FONT, canvas) == []
 
 
-def test_of_two_fonts_that_know_as_much_the_one_with_the_longer_text_is_meant() -> None:
-    low = replace(
-        FONT,
-        name="Low",
-        glyphs=tuple(replace(g, columns=tuple(c << 1 for c in g.columns)) for g in FONT.glyphs),
-        height=HEIGHT + 1,
-    )
-    canvas = Canvas()
-    canvas.write((7, 3), "HOCKPD", FONT)
-    canvas.write((90, 20), "OK", FONT, GREY)
-    canvas.box((5, 2, 40, 1), BLACK)  # in the cells of the other font only
-    for fonts in ([FONT, low], [low, FONT]):
-        lines = Reader(fonts).read(canvas.image()).lines
-        assert ("OK", 20) in [(line.text, line.region.y) for line in lines]
-
-
 def test_a_lone_letter_in_a_frame_is_read_in_the_font_whose_cell_fits_there() -> None:
     wide = replace(
         FONT,
@@ -183,3 +171,97 @@ def test_a_lone_letter_in_a_frame_is_read_in_the_font_whose_cell_fits_there() ->
     canvas.box((44, 16, 1, 18), BLACK)  # too near to the cell of the wide font only
     for fonts in ([few, wide], [wide, few]):
         assert "K" in [line.text for line in Reader(fonts).read(canvas.image()).lines]
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_so_it_is_if_both_fonts_begin_the_letter_in_the_same_place(order: int) -> None:
+    wide = replace(
+        FONT,
+        name="Wide",
+        glyphs=tuple(replace(glyph, columns=(*glyph.columns, 0)) for glyph in FONT.glyphs),
+    )
+    canvas = Canvas()
+    canvas.write((7, 3), "HOCK", FONT)
+    canvas.write((50, 20), "K", FONT)
+    canvas.box((61, 16, 1, 18), BLACK)  # within the margin of the wide cell only
+    assert read_with([FONT, wide][::order], canvas) == ["HOCK", "K"]
+
+
+@pytest.mark.parametrize("order", [1, -1])
+@pytest.mark.parametrize("label", ["OK", "Ж", "HOK", "K CA"])
+def test_a_text_elsewhere_does_not_decide_in_which_font_a_label_is_read(
+    label: str, order: int
+) -> None:
+    other = {"O": "0", "Ж": "ж", "H": "h", "K": "k"}  # the same pictures, a dot further right
+    shifted = [
+        replace(g, columns=(0, *g.columns[:-1]), chars=other.get(g.chars[0], g.chars))
+        for g in FONT.glyphs
+    ]
+    one = replace(FONT, glyphs=tuple(g for g in FONT.glyphs if g.chars != "D"))
+    two = replace(FONT, glyphs=tuple(g for g in shifted if "P" not in g.chars))
+    lines = []
+    for font, text in ((one, "CAPCAPCAP"), (two, "CADCADCAD")):  # each only in this font
+        canvas = Canvas()
+        canvas.write((7, 3), "CACA", FONT)
+        canvas.write((60, 3), text, font)
+        canvas.write((7, 20), label, FONT)
+        found = Reader([one, two][::order]).read(canvas.image()).lines
+        lines.append([(line.text, line.region) for line in found if line.region.y == 20])
+    assert len(lines[0]) == 1
+    assert lines[0] == lines[1]
+
+
+@pytest.mark.parametrize("drawing", [(5, 5, 2, 1), (6, 3, 1, 4)])
+@pytest.mark.parametrize("sign", ["[", "I"])
+def test_a_sign_whose_upper_end_touches_a_drawing_is_left_out(
+    sign: str, drawing: tuple[int, int, int, int]
+) -> None:
+    edge, stroke = 0b100000100, 0b111111100
+    serif = Glyph("I", (edge, stroke, edge, 0))
+    plain = [glyph for glyph in SIGNS.glyphs if "I" not in glyph.chars]
+    font = replace(SIGNS, glyphs=(*plain, serif))
+    canvas = Canvas()
+    canvas.write((7, 3), f"{sign} OK", font, hot=0)
+    canvas.write((80, 3), "HOCK", font)
+    canvas.box(drawing, BLACK)
+    assert read(font, canvas) == ["OK", "HOCK"]
+
+
+def test_a_letter_with_a_lost_dot_is_not_read_after_a_sign_either() -> None:
+    bracket = next(glyph for glyph in SIGNS.glyphs if glyph.chars == "[")
+    font = replace(SLANTED, glyphs=(*SLANTED.glyphs, bracket))
+    canvas = Canvas()
+    canvas.write((7, 3), "[ CODAC", font)
+    assert read_with([FONT, font], canvas) == ["[ CODAC"]
+    canvas.dot(44, 6, PAPER)  # out of the cell of the last letter
+    assert read_with([FONT, font], canvas) == ["[ CODA"]
+
+
+TALL = Glyph("Б", (0b111111111, 0b100010001, 0b111110001, 0))
+
+
+def test_a_sign_is_read_with_a_word_whose_first_letter_something_touches() -> None:
+    font = replace(SIGNS, glyphs=(*SIGNS.glyphs, TALL))
+    canvas = Canvas()
+    canvas.write((7, 3), "[ БОСК", font)
+    canvas.box((12, 2, 9, 1), BLACK)
+    assert read(font, canvas) == ["[ БОСК"]
+
+
+def test_a_sign_right_under_a_line_is_left_out() -> None:
+    bracket = Glyph("[", (0b111111111, 0b100010001, 0))
+    font = replace(FONT, glyphs=(*FONT.glyphs, bracket, TALL))
+    canvas = Canvas()
+    canvas.write((7, 3), "[ DOCK", font)
+    assert read(font, canvas) == ["[ DOCK"]
+    canvas.box((3, 2, 60, 1), BLACK)
+    assert read(font, canvas) == ["DOCK"]
+
+
+def test_a_stroke_before_a_word_is_not_an_i_of_its_own() -> None:
+    bar = 0b111111100
+    strokes = (Glyph("l", (bar, bar, 0, 0)), Glyph("I", (0, bar, bar, 0, 0, 0)))
+    font = replace(FONT, glyphs=(*(g for g in FONT.glyphs if g.chars not in ("I", "l")), *strokes))
+    canvas = Canvas()
+    canvas.write((7, 3), "I HOCK", font)
+    assert read(font, canvas) == ["l", "HOCK"]  # so "^HOCK$" is this text
