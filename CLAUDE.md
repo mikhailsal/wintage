@@ -12,7 +12,9 @@ interface.
   `throwaway.py` (runs, ready points), `again.py` (a stopped run boots again), `pruning.py` (what killed programs left), `pytest_plugin.py`, `textscreen.py`,
   `reading.py` (text off a graphics screen), `colours.py` (in which colours), `glyphtree.py` (letters by their columns of
   pixels), `words.py` (letters side by side), `found.py` (which finds are text), `strokes.py` ("I" before a text, dotted frames), `screentext.py` (its lines, search), `matching.py`
-  (regular expressions with a time limit), `fonts.py`, `keys.py`, `png.py`,
+  (regular expressions with a time limit), `fonts.py`, `truetype.py` (letters of a TrueType font as Windows 9x draws them),
+  `sfnt.py` (its file), `ttoutline.py` (an outline fitted to a size), `ttmachine.py`, `ttstate.py` and `ttmoves.py` (the instructions
+  that do it), `ttpoints.py` (their arithmetic), `ttfill.py` (pixels), `keys.py`, `png.py`,
   `layouts.py` (US and Russian), `typist.py` (the guest's layout: read, changed),
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
   `waiting.py` (waits on the screen and on the active window), `stillness.py` (changes, stillness, blinking cursors),
