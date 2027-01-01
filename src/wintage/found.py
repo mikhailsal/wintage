@@ -36,18 +36,20 @@ def without_shadows(found: list[Found]) -> list[Found]:
 
     Of two fonts that explain the same pixels neither is better: one may have only the Latin
     letters. What each of them says is kept. If their letters stand in other places, that goes first
-    which has no hole, then that of the font with the longest text on this screen.
+    which has no hole, then one that is no scrap, then that of the font with the longest text here.
     """
     longest: dict[int, int] = defaultdict(int)  # by font
     for item in found:
         for font in item.fonts:
             longest[font] = max(longest[font], item.letters)
-    beside: dict[object, int] = defaultdict(int)  # the same for all that say the same
+    beside: dict[object, tuple[bool, int]] = {}  # the same for all that say the same
     for item in found:
-        beside[_place(item)] = max(beside[_place(item)], *(longest[font] for font in item.fonts))
+        mine = _may_be_text(item), max(longest[font] for font in item.fonts)
+        beside[_place(item)] = max(beside.get(_place(item), mine), mine)
 
-    def rank(item: Found) -> tuple[int, int, int]:
-        return -item.ink, item.options.count(UNKNOWN), -beside[_place(item)]
+    def rank(item: Found) -> tuple[int, int, bool, int]:
+        may_be_text, letters = beside[_place(item)]
+        return -item.ink, item.options.count(UNKNOWN), not may_be_text, -letters
 
     kept: list[Found] = []
     for item in sorted(found, key=rank):
@@ -57,6 +59,11 @@ def without_shadows(found: list[Found]) -> list[Found]:
         elif _is_same(kept[over[0]], item):
             kept[over[0]] = _joined(kept[over[0]], item)
     return kept
+
+
+def _may_be_text(item: Found) -> bool:
+    """Tell whether it is more than a lone letter with something next to it."""
+    return item.letters > 1 or all(item.clear)
 
 
 def _is_same(one: Found, other: Found) -> bool:

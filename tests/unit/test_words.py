@@ -167,3 +167,19 @@ def test_of_two_fonts_that_know_as_much_the_one_with_the_longer_text_is_meant() 
     for fonts in ([FONT, low], [low, FONT]):
         lines = Reader(fonts).read(canvas.image()).lines
         assert ("OK", 20) in [(line.text, line.region.y) for line in lines]
+
+
+def test_a_lone_letter_in_a_frame_is_read_in_the_font_whose_cell_fits_there() -> None:
+    wide = replace(
+        FONT,
+        name="Wide",
+        glyphs=tuple(replace(glyph, columns=(0, *glyph.columns, 0)) for glyph in FONT.glyphs),
+    )
+    few = replace(FONT, glyphs=tuple(glyph for glyph in FONT.glyphs if glyph.chars[0] in "HOCK"))
+    canvas = Canvas()
+    canvas.write((7, 3), "HOCK", FONT)
+    canvas.write((60, 3), "HOCKPD", wide)
+    canvas.write((50, 20), "K", FONT)
+    canvas.box((44, 16, 1, 18), BLACK)  # too near to the cell of the wide font only
+    for fonts in ([few, wide], [wide, few]):
+        assert "K" in [line.text for line in Reader(fonts).read(canvas.image()).lines]
