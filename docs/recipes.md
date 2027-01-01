@@ -88,7 +88,8 @@ on the screen, for `click` and `until_text` too ([web-proxy.md](web-proxy.md)). 
 (`NOT CLICKED`) before anything is typed. Of several places, one where the text is the whole line
 wins: `Open` over `Open with`. If that does not settle it, the places in the active window alone
 are judged in the same way (Windows 95 and 98). An icon opens with `double = true`. The text of `drop`
-is chosen by the same rules, before the button goes down.
+is chosen by the same rules, before the button goes down. If a step fails and its message says that the
+text is `no part of a button`, use `click_at` with the place it names.
 
 `until_text`, `until_window` and `until_highlighted` go together: all of them must hold at the same
 moment. `until_image` and `until_change` go with none of the others.

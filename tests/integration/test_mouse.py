@@ -6,6 +6,7 @@ It needs the owner's Windows, so it runs only where there is a ready point ``des
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -158,3 +159,22 @@ def test_a_drag_with_ctrl_copies_and_the_wheel_scrolls(vm: Vm) -> None:
         turned = vm.perform(Step(wheel=notches))
         assert turned.message.startswith("the screen changed"), turned.message
         assert (shown() == top) is (notches < 0)
+
+
+def test_a_click_on_the_label_of_a_button_says_where_the_button_is(vm: Vm) -> None:
+    _run(vm, "control desk.cpl", WaitSpec(window="^Свойства: Экран$", stable=1))
+    shown = vm.perform(
+        Step(click=Click("^Оформление$"), wait=WaitSpec(text="^Элемент:$", stable=1))
+    )
+    assert shown.ok, shown.message
+    for other in ("^Элемент:$", "^Схема:$"):  # the label of a list
+        assert "no part of a button" not in vm.perform(Step(click=Click(other))).message
+    screen = vm.read_screen()
+    assert isinstance(screen, ScreenText)
+    label = next(line for line in screen.lines if line.text == "Цвет:")  # the letters have one too
+    told = vm.perform(Step(click=Click(at=label.region.center))).message
+    place = re.search(r"no part of a button; a button stands at (\d+),(\d+) below it$", told)
+    assert place is not None, told
+    button = Click(at=(int(place[1]), int(place[2])))
+    opened = vm.perform(Step(click=button, wait=WaitSpec(text="^Другой", stable=1)))
+    assert opened.ok, opened.message  # the colours to choose from

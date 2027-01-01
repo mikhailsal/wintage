@@ -17,6 +17,7 @@ from wintage.fontfiles import FontsMissingError
 from wintage.hover import Hover
 from wintage.image import Region, diff_box
 from wintage.keys import parse_combo
+from wintage.labels import Missed, look, tell, unless_came
 from wintage.layouts import check_text
 from wintage.matching import SlowPatternError
 from wintage.pagelink import look_at_page
@@ -76,6 +77,7 @@ class Step:
     wheel: int = 0  # notches: down above 0, up below
     hold_seconds: float = 0.0  # how long each of the keys stays down; 0: only a press
     turn: Turn | None = None  # instead of all that: a turn of a machine that then stands still
+    missed: Missed | None = None  # once it is done: what the click may have hit but a button
     doubt: str = ""  # once it is done: what else than its click may have changed the screen
 
     @property
@@ -141,12 +143,14 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
         undone = NOTHING_DONE if step.acts else ""
         return Outcome(ok=False, message=f"MACHINE STOPPED OR HUNG: {error}{undone}", frame=None)
     with awake(vm, still=still):
-        outcome = _perform(vm, step, before, sleep)
-    if not still or outcome.frame is None:
-        return outcome
-    with contextlib.suppress(QmpError, OSError):  # the picture of where it stands now
-        outcome = replace(outcome, frame=vm.frame())
-    return replace(outcome, message=f"{outcome.message}; the machine stands still again")
+        outcome, missed = _perform(vm, step, before, sleep)
+    if still and outcome.frame is not None:
+        with contextlib.suppress(QmpError, OSError):  # the picture of where it stands now
+            outcome = replace(outcome, frame=vm.frame())
+        outcome = replace(outcome, message=f"{outcome.message}; the machine stands still again")
+    if told := tell(vm, missed, outcome.frame):  # a game does not run on for that
+        outcome = replace(outcome, message=f"{outcome.message}; {told}")
+    return outcome
 
 
 def _take_turn(vm: Vm, turn: Turn, sleep: Sleep) -> Outcome:
@@ -172,20 +176,24 @@ def _take_turn(vm: Vm, turn: Turn, sleep: Sleep) -> Outcome:
     return Outcome(ok=True, message=message, frame=frames[-1], changed=changed, frames=frames)
 
 
-def _perform(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> Outcome:
-    screen = None
+def _perform(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[Outcome, Missed | None]:
+    """Do it; return how it ended, and the click if it may have hit but a label."""
+    screen, came = None, False
     try:
         with telling_loss():
             step, start = give_input(vm, step, before, sleep)
             before = start or before
         ok, message, frame = _wait(vm, step, before, sleep)
+        came = ok
     except WaitTimeoutError as error:
         ok, message, frame = False, f"TIMEOUT: {error.reason}", error.frame
+        came = error.came
     except FailureSeenError as error:
         ok, message, frame = False, f"FAILURE SEEN: {error.reason}", error.frame
-        screen = error.screen
+        screen, came = error.screen, error.came
     except UnwatchedError as error:
         ok, message, frame = False, f"SCREEN NOT READ: {error}", error.frame
+        came = error.came
     except NotClickedError as error:
         ok, message, frame = False, f"{NOT_CLICKED}: {error}", None
     except NotTypedError as error:
@@ -193,13 +201,14 @@ def _perform(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> Outcome:
     except SlowPatternError as error:
         ok, message, frame = False, f"BAD PATTERN: {error}", None
     except MachineStateError as error:
-        return _dead(vm, before, f"MACHINE STOPPED OR HUNG: {error}")
+        return _dead(vm, before, f"MACHINE STOPPED OR HUNG: {error}"), None
     try:
         with telling_loss():
             frame = frame or vm.frame()
     except MachineStateError as error:  # it may be meant: the last words of a shutdown were seen
-        return Outcome(ok, f"{message}; then MACHINE STOPPED OR HUNG: {error}", None)
-    return Outcome(ok, message, frame, diff_box(before, frame), screen)
+        return Outcome(ok, f"{message}; then MACHINE STOPPED OR HUNG: {error}", None), None
+    outcome = Outcome(ok, message, frame, diff_box(before, frame), screen)
+    return outcome, unless_came(step.missed, step.wait if came else None)
 
 
 def give_input(
@@ -229,7 +238,8 @@ def _give(
     dos: TextScreen | None = None
     if step.click:
         hover = _hover(vm, step, before, sleep)
-        with ready(vm, step.click, before or vm.frame(), sleep, hover) as aimed:
+        start = before or vm.frame()
+        with ready(vm, step.click, start, sleep, hover) as aimed:
             before = aimed.frame
             if step.wait and step.wait.fail_text is not None:
                 # These tell only how it is now: before the click.
@@ -237,9 +247,10 @@ def _give(
                 dos = text_mode(vm, before)
             doubt = hover.doubt() if hover else ""
             press(vm, step.click, aimed, sleep)
+        missed = look(vm, step.click, aimed, start)
         done.append("click")
         told = replace(step.wait, doubt=doubt) if step.wait else None
-        step = replace(step, wait=told, doubt=doubt)
+        step = replace(step, wait=told, doubt=doubt, missed=missed)
     if step.wait and before and step.acts:  # not before the click: reading takes a while
         step = replace(step, wait=_knowing_old_failure(vm, step.wait, before, page, dos))
     if before and not step.click and (_only_stable(step.wait) or (step.wait and step.wait.change)):

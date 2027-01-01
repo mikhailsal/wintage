@@ -18,6 +18,7 @@ from wintage.acting import come_to_rest
 from wintage.carried import here
 from wintage.health import ticks_between, verdict
 from wintage.image import Region, diff_box
+from wintage.labels import tell, tell_later, unless_came
 from wintage.png import read_png, save_png
 from wintage.qmp import QmpError
 from wintage.screentext import ScreenText
@@ -228,6 +229,29 @@ def rest_for_shot(vm: Vm, step: Step, shot: Path | None, before: RgbImage | None
     except MachineStateError:
         save_failure(vm, shot, None)
         raise
+
+
+def after_input(vm: Vm, step: Step, args: argparse.Namespace, before: RgbImage | None) -> int:
+    """Wait as asked after an input; say at the end if a click hit only the label of a button."""
+    try:
+        rest_for_shot(vm, step, args.shot, before)
+        code = run_wait(vm, step.wait, args, before)
+    except (WaitTimeoutError, FailureSeenError, UnwatchedError) as error:
+        if told := tell(vm, unless_came(step.missed, step.wait if error.came else None)):
+            error.add_note(told)
+        raise
+    missed = unless_came(step.missed, step.wait)
+    waited = step.wait is not None or args.shot is not None
+    if told := tell(vm, missed) if waited else tell_later(vm, missed, time.sleep):
+        print(f"wintage: {told}", file=sys.stderr)
+    return code
+
+
+def say_failure(error: Exception, code: int, what: str = "") -> int:
+    """Print why a command failed, then what else is to be said of it; return the exit code."""
+    for line in (f"{what}{error}", *getattr(error, "__notes__", ())):
+        print(f"wintage: {line}", file=sys.stderr)
+    return code
 
 
 def health(vm: Vm, seconds: float) -> int:

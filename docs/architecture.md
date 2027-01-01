@@ -195,6 +195,20 @@
     change: a checkbox changes no more than that. Instead the message tells where the change is, and
     what still changed just before the button went down. With a wait for stillness after it, it is the
     place of the change that counted, and the message tells if that is gone again at the end;
+  - some programs write the name of a small button with a picture beside it, and that text takes no
+    clicks: the click hits it, nothing happens, and it looks as if it had been lost. `labels.py`
+    asks Windows right after the click (20-65 ms, and no button waits for it) what lies there. If it
+    is a bare place of a window, and the nearest thing to the text is such a button with no title of
+    its own, the end of the step tells where the button is; nothing else is clicked and the exit code
+    stays. It is told also if something has changed, for a clock or a figure that walks does that too,
+    but not if a text, a window or a picture that was waited for has come, though the screen may not
+    have come to rest after it, or if the label is gone. (A text of `fail_text` on the same screen
+    counts first: then the wait has failed, and it is told.) After a click with no wait the label is looked
+    at once more half a second later, only if there is something to tell. A false alarm is worse than a
+    missed one: the whole rule stands at the top of the module. Where the windows are not known (DOS,
+    setup) nothing is asked, and whatever goes wrong with the note leaves the step as it was: an error
+    of the step itself comes first on stderr. A machine that stands still between turns runs for that
+    first look, but stands still again before the note is made;
   - a text that is not found may have the pointer on it, left there by the last click: `covering.py`
     puts it beside the text, at the same height (in the same item of a menu), for one more look.
   - a drag (`Drop` in `clicking.py`) looks for its end before the button goes down, and once more if
