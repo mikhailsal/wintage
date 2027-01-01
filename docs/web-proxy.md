@@ -71,6 +71,7 @@ uv run wintage click win98se@try1 "\[____\]"                       # the only em
 - The letters are the real ones: a Latin "C" does not match a Cyrillic one, as it does in text read off the screen
   (but it does in a pattern that goes over lines of both kinds).
 - With the proxy stopped, the screen is read as before, without the page. A ready point keeps the port.
+  So does a run that is shut down and started again: the browser has the setting on the disk. Do not play `ie-proxy` again then.
 - The journal of a run keeps these texts beside its pictures, and `wintage draft` suggests one that was new on the page
   before anything else: it comes after the title of the window.
 

@@ -7,10 +7,11 @@ the same rules and say the same words.
 from __future__ import annotations
 
 import shutil
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from wintage.again import check_can_start, start_again
 from wintage.cddrive import TAKEN_OUT
 from wintage.draft import draft
 from wintage.fontfiles import COPY_PREFIX
@@ -53,6 +54,9 @@ if TYPE_CHECKING:
     from wintage.workspace import Workspace
 
 
+STOPPED = "stopped"
+
+
 class UsageError(ValueError):
     """The request contradicts itself or is malformed (exit code 2 of the command line)."""
 
@@ -78,8 +82,18 @@ def resolve(workspace: Workspace, target: str) -> tuple[Machine, MachinePaths, s
 @contextmanager
 def running(workspace: Workspace, target: str) -> Iterator[Vm]:
     """Connect to a machine that runs; a LaunchError says how to start one that does not."""
-    machine, paths, _run = resolve(workspace, target)
+    machine, paths, run = resolve(workspace, target)
     if running_pid(paths) is None:
+        if run is not None and paths.folder.is_dir():
+            stopped = f"{target} is not running: its machine has stopped"
+            try:
+                check_can_start(machine, target, paths)
+            except LaunchError as error:
+                raise LaunchError(f"{stopped}. {error}") from error
+            raise LaunchError(
+                f"{stopped}. `wintage up {target}` boots it again from its own disk, "
+                f"`wintage down {target}` deletes it"
+            )
         raise LaunchError(f"{target} is not running (wintage up {target})")
     with connect(machine, paths) as vm:
         vm.recipes = workspace.recipes_dir
@@ -94,8 +108,13 @@ def overview(workspace: Workspace) -> str:
         base = workspace.paths(machine)
         lines.append(f"{name:16} {_state(base):8} {machine.description}")
         for run in run_names(base):
-            state = _state(run_paths(base, run))
-            hint = f"(throwaway; `wintage down {name}@{run}` deletes it)"
+            paths = run_paths(base, run)
+            state, on = _state(paths), ""
+            if state == STOPPED:
+                with suppress(LaunchError):
+                    check_can_start(machine, f"{name}@{run}", paths)
+                    on = f"`wintage up {name}@{run}` boots it again, "
+            hint = f"(throwaway; {on}`wintage down {name}@{run}` deletes it)"
             lines.append(f"  {name}@{run}  {state} {hint}")
         if tags := ready_names(base):
             lines.append(f"  ready points: {', '.join(tags)}")
@@ -114,18 +133,19 @@ def _about(file: Path) -> str:
 
 
 def _state(paths: MachinePaths) -> str:
-    return "running" if running_pid(paths) else "stopped"
+    return "running" if running_pid(paths) else STOPPED
 
 
 def bring_up(workspace: Workspace, target: str, options: StartOptions) -> str:
-    """Start a machine or a throwaway run; return what to tell the user."""
+    """Start a machine or a throwaway run, a stopped one again; return what to tell the user."""
     machine, paths, run = resolve(workspace, target)
     if run is None and (options.ready is not None or options.vnc is not None):
         raise UsageError(f"--ready and --vnc are for throwaway runs: {machine.name}@some-name")
     if options.vnc is not None and options.vnc not in VNC_DISPLAYS:
         raise UsageError(f"a VNC display must be 1 to {VNC_DISPLAYS[-1]}, not {options.vnc}")
+    exists = run is not None and paths.folder.is_dir()
     cdrom = options.cdrom
-    if cdrom is None and options.ready is None:
+    if cdrom is None and options.ready is None and not exists:  # else it has its own
         cdrom = workspace.cdrom(machine)
     if run is None:
         pid = start(machine, paths, cdrom=cdrom, boot_once=options.boot_once)
@@ -134,6 +154,14 @@ def bring_up(workspace: Workspace, target: str, options: StartOptions) -> str:
         run_options = RunOptions(options.ready, cdrom, options.boot_once, options.vnc)
     except ValueError as error:
         raise UsageError(str(error)) from error
+    if exists:
+        drive = start_again(machine, workspace.paths(machine), run, run_options)
+        if (again := running_pid(paths)) is None:  # a `down` waited for the end of the start
+            raise LaunchError(f"{target} was started again, and has been stopped or deleted since")
+        return (
+            f"{target} runs again (pid {again}{_vnc(options.vnc)}): it boots from its own disk, "
+            f"as it was left; in the CD drive: {drive}; `wintage down` deletes it"
+        )
     started = running_pid(start_run(machine, workspace.paths(machine), run, run_options))
     return f"{target} runs (pid {started}{_vnc(options.vnc)}); `wintage down` deletes it"
 

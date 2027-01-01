@@ -114,6 +114,16 @@ def _media_args(
     return args
 
 
+def _parallel_args(machine: Machine, paths: MachinePaths) -> list[str]:
+    if not machine.parallel_file:
+        return ["-parallel", "none"]
+    file = _opt(paths.parallel_file)
+    if paths.base is None:
+        return ["-parallel", f"file:{file}"]
+    # A throwaway run that is started again keeps what it has printed.
+    return ["-chardev", f"file,id=lpt1,path={file},append=on", "-parallel", "chardev:lpt1"]
+
+
 def _boot_args(machine: Machine, boot_once: str | None) -> list[str]:
     boot = f"order={machine.boot_order}"
     if boot_once:
@@ -139,10 +149,7 @@ def build_argv(
     argv += ["-display", "none", "-monitor", "none", "-serial", "none"]
     if machine.vnc_display is not None:
         argv += ["-vnc", f"127.0.0.1:{machine.vnc_display}"]
-    if machine.parallel_file:
-        argv += ["-parallel", f"file:{_opt(paths.parallel_file)}"]
-    else:
-        argv += ["-parallel", "none"]
+    argv += _parallel_args(machine, paths)
     if incoming is not None:
         argv += ["-incoming", f"exec:cat {shlex.quote(str(incoming))}"]
     return (
