@@ -26,12 +26,18 @@
   - text screen: QMP `pmemsave` of the BIOS data area (0x400) and of the text buffer (0xB8000
     or 0xB0000), decoded in the machine's DOS code page with the PC glyphs for control bytes;
   - pixels: QMP `screendump` (PPM) converted to PNG with zlib;
-  - text in graphics modes (`reading.py`, `screentext.py`): Windows 9x draws a letter as the same
+  - text in graphics modes (`reading.py`, `colours.py`, `glyphtree.py`, `words.py`, `found.py`,
+    `screentext.py`): Windows 9x draws a letter as the same
     pixels every time, so the screen is compared with the glyphs of its bitmap fonts, exactly.
     Per colour, every pixel column becomes one integer, and the letters are looked up in a tree
     of columns. The bold face, a hot key's underline and the focus frame are drawn by Windows and
     imitated or erased here. Latin and Cyrillic "a" are one picture: the word around decides
-    which is printed, and a search matches either. What fits no letter shows as U+FFFD;
+    which is printed, and a search matches either. What fits no letter shows as U+FFFD.
+    32 colours are looked at. Where a screen has more (the ground of a game, a photo), those go first
+    that begin with an upright stroke most often: speckles begin more often than letters, but rarely with
+    one. On such a ground a stroke begins at a hundred thousand places, so the few pixels around each
+    are looked up once for all sizes of all fonts. A glyph may reach out of its cell, as in a slanted
+    font: then the ink in a cell must be just that of the letters read there. Bitmap fonts have none;
   - fonts (`fonts.py`, `fontfiles.py`): `.fon` files (FNT 2.0 and 3.0) copied by
     `wintage fonts` from the machine's own disk to `var/<name>/fonts/`; runs use them too. The
     disk is only read: `qemu-img convert` to a temporary raw file, then mtools. It refuses while the

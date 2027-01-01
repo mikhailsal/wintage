@@ -204,7 +204,7 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 **Why:** `text`, `find` and `wait` read bitmap fonts only (menus, dialogs, Notepad), so an agent still needs a screenshot there.
 
-**Context:** At a fixed size without smoothing the letters are fixed pictures too, but the rasterizer with its hinting makes them. A way: draw each needed face and size once in the guest and cut the glyphs from the screen (kept in `var/`, like the fonts). `Reader` takes any `Font`, so only the glyphs are missing.
+**Context:** At a fixed size without smoothing the letters are fixed pictures too, but the rasterizer with its hinting makes them. A way: draw each needed face and size once in the guest and cut the glyphs from the screen (kept in `var/`, like the fonts). `Reader` takes any `Font`, and its letters may reach out of their cells (`Glyph.before`, `after`), so only the glyphs are missing. Trim the cells to the height of plain letters: in TrueType lines they overlap.
 
 **Effort:** M
 **Priority:** P4
@@ -228,7 +228,7 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 **Why:** They stand among the real lines and cost an agent time.
 
-**Context:** `without_scraps` in `src/wintage/found.py` drops lines with few letters in a row between the holes. On a screenshot of one home page 59 lines are left of 159, 8 of them with holes; a stricter rule began to drop real lines with a letter under the mouse pointer.
+**Context:** `without_scraps` in `src/wintage/found.py` drops lines with few letters in a row between the holes. On a screenshot of one home page 59 lines are left of 159, 8 of them with holes; a stricter rule began to drop real lines with a letter under the mouse pointer. Since 2027-01-01 a piece of four letters with ink beside it no longer shows that its font is in use, which drops most of the short ones.
 
 **Effort:** S
 **Priority:** P4
@@ -245,6 +245,18 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Effort:** S
 **Priority:** P3
 **Depends on:** None
+
+### What follows a covered letter in a slanted font
+
+**What:** Go on reading a word of a slanted font after a letter that the mouse pointer covers.
+
+**Why:** The rest of that word is lost up to the next space; in an upright font only the covered letter is.
+
+**Context:** A word is begun where a stroke has nothing to its left (`Starts.on` in `src/wintage/glyphtree.py`), and its first column must be the letter's alone. In a slanted font the neighbour draws into that column. It matters only once slanted TrueType fonts are read.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** Text in TrueType fonts outside web pages
 
 ### The active window: known gaps
 
@@ -431,7 +443,22 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P3
 **Depends on:** None
 
+### Two unit tests that fail now and then
+
+**What:** Make `test_calls_at_once_keep_their_files_apart` in `tests/unit/test_mcp_relay.py` and `test_what_cannot_go_is_told_before_anything_is_done` in `tests/unit/test_remote.py` independent of time.
+
+**Why:** Each fails in about one run of six on a busy computer, and with it `make check` and a push.
+
+**Context:** Seen on 2027-01-01 on main: 3 times in 18 runs and 2 times in 10. The second one finds `ssh-said`, so the connection was begun before the missing file was told; why only sometimes is not looked into. The first one cancels the call 100 that works and then the call 101 that waits behind it: 101 may have begun, or ended, before its cancelling comes. To cancel 101 first should do.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
 ## Completed
+
+### Text on the ground of a game
+**Completed:** 2027-01-01. On a screen with more than 32 colours `text`, `find`, `wait` and `click` look first at those that begin with upright strokes, so texts over grass, stone and photos are no longer passed by, and the look-up of letters takes about a quarter of the time there (`colours.py`, `glyphtree.py`, `words.py`).
 
 ### Windows 95
 **Completed:** 2027-01-01. `wintage build win95` makes the machine `win95` (OSR 2, Russian) from the owner's CD in 13 minutes with no key pressed and no product key. The ready points `desktop` and `browser` and the recipes `ie-setup` and `ie-open` work on it (`docs/win95-install.md`).
