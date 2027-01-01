@@ -91,9 +91,11 @@
     its way. Windows 95 and 98 make one pixel of a unit in reports of 1 or 2 units, and two from 3 units on, for each
     axis alone, up to 127 units a report. Each report goes out when the keyboard controller says that the one before was
     read (sent at once, one in some was lost; so, one in a hundred or fewer). Then the place in the memory must be the
-    pixel; if not, the rest of the way is computed from what was seen. Of the places in the memory that follow the
-    pointer, some are copies that are 0.2 s late or more: the first turns find out which are quick and forget the
-    others. The place is read once more when all is still, to tell of a program that puts the pointer back;
+    pixel. If it is not, a report was lost or the guest makes something else of a unit. To tell which, a report
+    goes out alone then, and the first one of a turn too: of one report all comes or nothing. Of the places in the memory that follow the pointer, some
+    are copies that are 0.2 s late or more: the first turn goes two pixels aside and back, and keeps the one place that
+    shows it first. A button comes to the guest after the moves before it, so the place is looked at once more while
+    the button is down: if it is another one, the turn is broken off, and a drag called off;
   - saved states: HMP `savevm`/`loadvm` inside the qcow2 disk.
 - **Throwaway runs** (`throwaway.py`): `var/<name>/runs/<run>/` holds a machine whose disk is a
   qcow2 overlay, so the base disk is only read. A ready point, `var/<name>/ready/<tag>/`, is a

@@ -237,8 +237,9 @@ Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` 
   nobody has clicked yet the pointer is looked for first, through three corners of the screen, some 3 s: `click` once before the game.
 - The button goes down as soon as the pointer is there. If a program must see it there first: `move@300,200 click`. Two clicks
   at one place within 0.5 s are a double click: put `:0.5` between. No button stays down from one turn to the next, and there is no wheel.
-- `TURN BROKEN OFF` (exit 1): the pointer could not be led; the message names the move, those after it were not made, nothing
-  is pressed and the machine stands still. A game that hides the pointer or puts it back wants `aim@`.
+- `TURN BROKEN OFF` (exit 1): the pointer could not be led, or was not at its place when the button was down; the message names
+  the move and says if the button went down. The moves after it were not made, nothing is pressed any more, the machine stands
+  still. Look before you repeat a click: it may have hit something else. A game that hides the pointer or puts it back wants `aim@`.
 - `--frames 4` takes so many pictures (9 at most), evenly over the turn, to see how something moves: all in one PNG, in rows. In MCP each is a picture (`save_to`: all in one).
 - `text`, `find`, `front`, `shot` and a mere look work while it stands still. `click`, `key`, `type`, `wait`, `put` and recipes let
   it run for as long as they take, and then it stands still again. In a test so do `vm.perform` and `vm.put`, but not

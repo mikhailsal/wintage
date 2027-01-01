@@ -7,7 +7,9 @@ import struct
 import time
 import tomllib
 from contextlib import nullcontext
+from dataclasses import dataclass
 from pathlib import Path
+from random import Random
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -39,13 +41,24 @@ WIDTH, HEIGHT = 800, 600
 PLACE, STALE, LATE = 4096, 8192, 1024  # addresses
 LATE_S = 0.2  # a copy of the place that Windows brings up to date now and then
 QMP_S = 0.001  # each command takes time, and the guest runs on
-READ_S, SEEN_S = 0.002, 0.004  # after a report of the mouse: it is read; the pointer has moved
+READ_S, SEEN_S = 0.002, 0.002  # a report of the mouse is read; then the pointer moves
+
+
+@dataclass(frozen=True)
+class Report:
+    """What the mouse has sent, and when the guest reads it and does it."""
+
+    read_at: float
+    done_at: float
+    way: tuple[int, int] = (0, 0)
+    button: str = ""
 
 
 class Desk:
     """A Windows with a clock of its own and a pointer, which is also its QMP client.
 
-    What it makes of the mouse was measured with Windows 95 and 98.
+    What it makes of the mouse was measured with Windows 95 and 98. Moves and buttons come to it one
+    after another, as from a PS/2 mouse: a button goes down where the moves before it have led to.
     """
 
     def __init__(self, folder: Path, *, known: bool = True) -> None:
@@ -55,13 +68,15 @@ class Desk:
         self.log: list[str] = []
         self.pointer = (400, 300)
         self.gain = 2
-        self.coming: list[tuple[float, int, int]] = []  # reports that are on their way
+        self.coming: list[Report] = []  # what it has not done yet
+        self.slowness = Random(0)  # noqa: S311 - no secret
+        self.slow_s = 0.0  # so much longer, at most, until it does what it has read
         self.follows = True
         self.reads = True  # the mouse's reports
         self.pulls_to: tuple[int, int] | None = None  # a game puts the pointer back there
         self.copy = self.pointer
         self.copied = 0.0
-        self.loses = 0  # the number of a report that gets lost
+        self.loses: set[int] = set()  # the numbers of moves that get lost
         self.reports = self.searches = self.calls = 0
         self.gives_up_at = 10**9  # calls of sleep
         self.dies_at = 10**9  # reports of the mouse
@@ -87,15 +102,24 @@ class Desk:
         if self.state != "running":
             return
         self.lived += seconds
-        while self.reads and self.coming and self.coming[0][0] + SEEN_S <= self.lived:
-            _, dx, dy = self.coming.pop(0)
-            if self.follows and (dx, dy) != (0, 0):
-                x, y = self.pointer[0] + self._pixels(dx), self.pointer[1] + self._pixels(dy)
-                self.pointer = max(0, min(WIDTH - 1, x)), max(0, min(HEIGHT - 1, y))
+        while self.reads and self.coming and self.coming[0].done_at <= self.lived:
+            self._do(self.coming.pop(0))
         if self.lived - self.copied >= LATE_S:
             self.copy, self.copied = self.pointer, self.lived
         if self.pulls_to and self.lived * 20 % 1 < seconds * 20:  # 20 pictures a second
             self.pointer = self.pulls_to
+
+    def _do(self, report: Report) -> None:
+        if report.button:
+            self._note(report.button, max(self.lived, report.done_at))
+        elif self.follows:
+            x, y = (
+                at + self._pixels(way) for at, way in zip(self.pointer, report.way, strict=True)
+            )
+            self.pointer = max(0, min(WIDTH - 1, x)), max(0, min(HEIGHT - 1, y))
+
+    def _note(self, what: str, at: float) -> None:
+        self.log.append(f"{what} at {self.pointer[0]},{self.pointer[1]} {at:.3f}")
 
     def _pixels(self, units: int) -> int:
         units = max(-MOST, min(MOST, units))
@@ -126,11 +150,19 @@ class Desk:
                 ways[data["axis"]] = data["value"]
                 continue
             sign = "+" if data["down"] else "-"
-            what = data["button"] if event["type"] == "btn" else data["key"]["data"]
-            self.log.append(f"{sign}{what} at {self.pointer[0]},{self.pointer[1]} {self.lived:.2f}")
+            if event["type"] == "btn":
+                self._comes(button=f"{sign}{data['button']}")
+            else:
+                self._note(f"{sign}{data['key']['data']}", self.lived)
         if ways:
             self._report(ways["x"], ways["y"])
         return {}
+
+    def _comes(self, way: tuple[int, int] = (0, 0), button: str = "") -> None:
+        last = self.coming[-1] if self.coming else Report(0, 0)
+        read_at = max(self.lived, last.read_at) + READ_S
+        done_at = max(read_at, last.done_at) + SEEN_S + self.slowness.uniform(0, self.slow_s)
+        self.coming.append(Report(read_at, done_at, way, button))
 
     def _report(self, dx: int, dy: int) -> None:
         self.reports += 1
@@ -138,11 +170,10 @@ class Desk:
             self.dies_at = 10**9
             raise QmpClosedError("gone")
         assert not self._unread(), "two reports that come together may lose one"
-        lost = self.reports == self.loses
-        self.coming.append((self.lived, 0 if lost else dx, 0 if lost else dy))
+        self._comes((0, 0) if self.reports in self.loses else (dx, dy))
 
     def _unread(self) -> bool:
-        return any(not self.reads or self.lived < at + READ_S for at, _, _ in self.coming)
+        return any(not self.reads or self.lived < each.read_at for each in self.coming)
 
     def move_mouse(self, dx: int, dy: int) -> None:
         ways = [{"type": "rel", "data": {"axis": a, "value": v}} for a, v in (("x", dx), ("y", dy))]
@@ -182,11 +213,25 @@ class Desk:
 
     @property
     def pressed(self) -> list[str]:
-        """What went down and up, and where the pointer was."""
+        """What went down and up, and where the pointer was.
+
+        A button that went up at the end of a turn is noted by the guest as soon as it runs again.
+        """
+        while self.coming:
+            self._do(self.coming.pop(0))
         return [each.rpartition(" ")[0] for each in self.log if each[0] in "+-"]
 
     def times(self) -> list[float]:
+        assert self.pressed
         return [float(each.rpartition(" ")[2]) for each in self.log if each[0] in "+-"]
+
+
+def knows(desk: Desk, *places: int) -> None:
+    (desk.paths.folder / KNOWN).write_text(json.dumps([[each, 0] for each in places]))
+
+
+def clicks_at(*places: tuple[int, int]) -> list[str]:
+    return [f"{sign}left at {x},{y}" for x, y in places for sign in "+-"]
 
 
 @pytest.fixture
@@ -201,7 +246,7 @@ def play(desk: Desk, *moves: str, frames: int = 1, go_on: bool = False) -> Outco
 
 
 def nothing_is_down(desk: Desk) -> bool:
-    last = {each.split()[0][1:]: each[0] for each in desk.log if each[0] in "+-"}
+    last = {each.split()[0][1:]: each[0] for each in desk.pressed}
     return "+" not in last.values()
 
 
@@ -244,7 +289,7 @@ def test_a_guest_set_up_otherwise_is_learned(desk: Desk, gain: int) -> None:
     desk.gain = gain
     outcome = play(desk, "click@700,30", "click@33,555")
     assert outcome.ok, outcome.message
-    assert desk.pressed[::2] == ["+left at 700,30", "+left at 33,555"]
+    assert desk.pressed == clicks_at((700, 30), (33, 555))
 
 
 def test_a_pointer_that_is_there_already_must_follow_once(desk: Desk) -> None:
@@ -258,26 +303,51 @@ def test_a_pointer_that_is_there_already_must_follow_once(desk: Desk) -> None:
 
 
 def test_late_copies_of_the_place_mislead_nobody(desk: Desk) -> None:
-    known = desk.paths.folder / KNOWN
-    known.write_text(json.dumps([[LATE, 0], [LATE, 0], [PLACE, 0], [STALE, 0]]))
+    knows(desk, LATE, LATE, PLACE, STALE)
     places = [(700, 30), (33, 555), (400, 300), (799, 0), (400, 300)]
     for x, y in places:
         outcome = play(desk, f"click@{x},{y}")
         assert outcome.ok, outcome.message
         assert "not stayed" not in outcome.message
-    assert desk.pressed[::2] == [f"+left at {x},{y}" for x, y in places]
-    assert json.loads(known.read_text()) == [[PLACE, 0]]  # the next turns look only there
+    assert desk.pressed == clicks_at(*places)
+    known = json.loads((desk.paths.folder / KNOWN).read_text())
+    assert known == [[PLACE, 0]]  # the next turns look only there
     lived = desk.lived
     assert play(desk, *(f"click@{x},{y}" for x, y in places)).ok
     assert desk.lived - lived < 5 * 0.14
 
 
-@pytest.mark.parametrize("loses", [1, 2, 3])
-def test_a_report_that_is_lost_is_made_good(desk: Desk, loses: int) -> None:
+@pytest.mark.parametrize("loses", [{1}, {2}, {3}, {1, 2}, {2, 3}, {1, 4}])
+def test_a_report_that_is_lost_is_made_good(desk: Desk, loses: set[int]) -> None:
     desk.loses = loses
     outcome = play(desk, "click@10,20", "click@700,501")
     assert outcome.ok, outcome.message
-    assert desk.pressed[::2] == ["+left at 10,20", "+left at 700,501"]
+    assert desk.pressed == clicks_at((10, 20), (700, 501))
+
+
+@pytest.mark.parametrize("known", [(PLACE,), (LATE, LATE, PLACE), (LATE, PLACE, STALE)])
+@pytest.mark.parametrize("gain", [1, 2, 4])
+@pytest.mark.parametrize("slow_s", [0.0, 0.03])
+def test_whatever_gets_lost_nothing_is_pressed_beside_its_place(
+    desk: Desk, known: tuple[int, ...], gain: int, slow_s: float
+) -> None:
+    """Each time a new turn that knows nothing but the file, as another command."""
+    chance = Random(f"{known} {gain} {slow_s}")  # noqa: S311 - no secret
+    desk.gain, desk.slow_s = gain, slow_s
+    for number in range(60):
+        start, end = ((chance.randrange(WIDTH), chance.randrange(HEIGHT)) for _ in range(2))
+        desk.loses = {desk.reports + chance.randint(1, 6) for _ in range(number % 3)}
+        knows(desk, *known)
+        desk.log.clear()
+        if number % 2:
+            outcome = play(desk, "click@{},{}".format(*start), "click@{},{}".format(*end))
+            expected = clicks_at(start, end)
+        else:
+            outcome = play(desk, "drag@{},{}..{},{}".format(*start, *end))
+            expected = [clicks_at(start)[0], clicks_at(end)[1]]
+        assert outcome.ok, outcome.message
+        assert desk.pressed == expected, number
+        assert "not stayed" not in outcome.message
 
 
 def test_a_double_click_a_hold_and_a_mere_move(desk: Desk) -> None:
@@ -293,7 +363,7 @@ def test_a_double_click_a_hold_and_a_mere_move(desk: Desk) -> None:
     lived = desk.lived
     assert play(desk, "move@799,300:1").ok
     assert (desk.pointer, desk.pressed) == ((799, 300), [])
-    assert 1 < desk.lived - lived < 1.05
+    assert 1 < desk.lived - lived < 1.08
 
 
 def test_shift_is_known_before_the_button_and_stays_a_little_longer(desk: Desk) -> None:
@@ -382,11 +452,12 @@ def test_a_pointer_that_does_not_follow_is_said_so(desk: Desk, known: bool) -> N
 
 def test_a_game_that_puts_the_pointer_back_is_told(desk: Desk) -> None:
     desk.pulls_to = (400, 300)
-    outcome = play(desk, "click@100,100")
-    assert "has not stayed at 100,100: something has put it to 400,300" in outcome.message
+    outcome = play(desk, "move@100,100")
+    assert outcome.ok
+    assert "has not stayed at 100,100, it is at 400,300" in outcome.message
     assert "aim@+40,0" in outcome.message
     assert desk.state == "paused"
-    assert "not stayed" not in play(desk, "click@100,100", "aim@+5,0").message
+    assert "not stayed" not in play(desk, "move@100,100", "aim@+5,0").message
 
 
 def test_what_cannot_be_done_is_refused_before_the_guest_runs(desk: Desk) -> None:
@@ -428,7 +499,7 @@ def test_a_drag_that_fails_drops_nothing(desk: Desk) -> None:
     outcome = perform(cast("Vm", desk), turn, stuck)
     assert "the drag was called off with esc" in outcome.message
     done = [each.split()[0] for each in desk.pressed]
-    assert done[:6] == ["+shift", "+left", "-shift", "+esc", "-esc", "-left"]
+    assert done[:5] == ["+shift", "+left", "-shift", "+esc", "-esc"]
     assert nothing_is_down(desk)
 
 
@@ -441,12 +512,61 @@ def test_a_lost_connection_leaves_nothing_pressed(desk: Desk, reports: int) -> N
     assert nothing_is_down(desk)
 
 
-def test_a_guest_that_does_not_read_its_mouse_is_not_waited_for_long(desk: Desk) -> None:
-    desk.reads = desk.follows = False
-    outcome = play(desk, "click@10,10")
-    assert "has not read its mouse for 2 s" in outcome.message
-    assert desk.lived < 2.2
+def test_a_guest_that_does_not_read_its_mouse_is_waited_for_as_with_keys(desk: Desk) -> None:
+    desk.reads = False
+
+    def busy(seconds: float) -> None:
+        desk.reads = desk.lived > 4  # so long it was seen not to read its keyboard
+        desk.sleep(seconds)
+
+    assert perform(cast("Vm", desk), Step(turn=Turn(("click@10,10",))), busy).ok
+    assert desk.pressed == clicks_at((10, 10))
+    desk.reads, lived = False, desk.lived
+    outcome = play(desk, "click@90,10")
+    assert "has not read its mouse for 10 s" in outcome.message
+    assert desk.lived - lived < 10.3
     assert nothing_is_down(desk)
+
+
+@pytest.mark.parametrize("move", ["click@10,20", "double-click@10,20", "drag@10,20..90,90"])
+def test_what_was_pressed_beside_its_place_is_never_told_as_done(desk: Desk, move: str) -> None:
+    """The guest does a move only after the pointer was seen at its goal."""
+    button_events = desk.execute
+
+    def late(command: str, events: dict[str, list[dict[str, Any]]] | None = None) -> object:
+        if events and events["events"][0]["type"] == "btn" and not desk.pressed:
+            desk.pointer = (7, 7)
+        return button_events(command, events)
+
+    desk.execute = late  # type: ignore[method-assign]
+    outcome = play(desk, move, ":0.3")
+    assert not outcome.ok
+    assert f"at move 1 of 2, {move}: " in outcome.message
+    assert "the button went down, but the pointer is at 7,7, not at 10,20" in outcome.message
+    assert ("called off with esc" in outcome.message) == ("drag" in move)
+    assert NOTHING_DONE not in outcome.message
+    assert nothing_is_down(desk)
+
+
+def test_a_drag_is_not_dropped_beside_its_end(desk: Desk) -> None:
+    def pulled(seconds: float) -> None:
+        if desk.pointer == (90, 90) and seconds > 0.05:
+            desk.pointer = (400, 300)
+        desk.sleep(seconds)
+
+    outcome = perform(cast("Vm", desk), Step(turn=Turn(("drag@10,20..90,90",))), pulled)
+    assert "called off with esc: before the button went up the pointer is at" in outcome.message
+    assert [each.split()[0] for each in desk.pressed] == ["+left", "+esc", "-esc", "-left"]
+
+
+def test_a_search_that_fails_has_done_something(desk: Desk) -> None:
+    """So a draft keeps the step: the pointer went to the corners, and the guest ran."""
+    (desk.paths.folder / KNOWN).unlink()
+    desk.follows = False
+    outcome = play(desk, "click@10,20")
+    assert "before its first move: no mouse pointer" in outcome.message
+    assert "s of its time went by" in outcome.message
+    assert NOTHING_DONE not in outcome.message
 
 
 def test_the_command_tells_a_broken_turn_by_its_exit_code(

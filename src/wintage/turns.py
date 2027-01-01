@@ -196,8 +196,9 @@ class _Clock:
     def blame(self, error: NotClickedError) -> str:
         """Say which move could not be made."""
         moves = self.turn.moves
-        if not self._number:
-            return f"before its first move: {error}{self._cost()}{NOTHING_DONE}"
+        if not self._number:  # a search has moved the pointer and taken time
+            undone = "" if self.spent else NOTHING_DONE
+            return f"before its first move: {error}{self._cost()}{undone}"
         which = f"at move {self._number} of {len(moves)}, {moves[self._number - 1]}"
         return f"{which}: {error}{self._cost()}"
 
@@ -233,15 +234,26 @@ class _Clock:
         drag = len(mouse.path) > 1
         if mouse.double:
             with self._button_down(mouse, move.keys):
+                self._check_pressed(mouse)
                 self._pass(move.keys, begin + move.seconds / 3)
             self._pass(move.keys, begin + move.seconds * 2 / 3)
         with self._button_down(mouse, move.keys, drag=drag):
+            self._check_pressed(mouse)
             if mouse.way:
                 self.leader.move_by(mouse.way)
             if drag:
                 self._drag(move, mouse.path, begin)
             self._pass(move.keys, end)
+            if drag:
+                with _called_off():
+                    self.leader.check_there("before the button went up")
         self._pass(move.keys, self._planned)
+
+    def _check_pressed(self, mouse: Mouse) -> None:
+        """Look whether it was the right place: that goes off the time the button stays down."""
+        if mouse.button and mouse.path:
+            with _called_off() if len(mouse.path) > 1 else contextlib.nullcontext():
+                self.leader.check_pressed()
 
     def _button_down(
         self, mouse: Mouse, keys: tuple[str, ...], *, drag: bool = False
@@ -266,10 +278,8 @@ class _Clock:
         rest = move.seconds / (len(stops) + 1)
         for number, stop in enumerate(stops, 1):
             self._pass(move.keys, begin + rest * number)
-            try:
+            with _called_off():
                 self._lead(stop)
-            except NotClickedError as error:
-                raise NotClickedError(f"the drag was called off with esc: {error}") from error
 
     def _lead(self, place: Place) -> None:
         with self._leading():
@@ -320,6 +330,15 @@ class _Clock:
         finally:  # the keys can go up only while the machine runs
             _run_on(self.vm.qmp)
             self._since = time.monotonic()
+
+
+@contextlib.contextmanager
+def _called_off() -> Iterator[None]:
+    """Say what becomes of a drag that fails; `held_down` does it."""
+    try:
+        yield
+    except NotClickedError as error:
+        raise NotClickedError(f"the drag was called off with esc: {error}") from error
 
 
 def _run_on(qmp: QmpClient) -> None:

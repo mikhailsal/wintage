@@ -419,6 +419,18 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Effort:** S
 **Priority:** P3
 
+### Two CDs of `put` made in the same moment
+
+**What:** Let `last_cd` tell the newer one of two CDs by something else than the time of the file.
+
+**Why:** `test_an_answer_that_was_cut_off_is_not_taken_for_an_empty_drive` (`tests/unit/test_cddrive.py`) fails now and then: 2 of 12 runs, and once in `make check`. The two files it makes may get the same time, and then the older one is taken.
+
+**Context:** `cddrive.py`: `max(discs, key=... st_mtime_ns)`. The clock of a file system goes in steps of some ms. By hand two `put` are seconds apart, so it is the test that suffers; a number in the file's name would do.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ### A base machine that runs for a moment while a run starts
 
 **What:** Let `up` and `down` of a base machine take the lock that the starts of its runs share.

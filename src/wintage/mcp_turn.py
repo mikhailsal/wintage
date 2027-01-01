@@ -41,7 +41,7 @@ ABOUT = (
     "still, its clock too, until the next turn. So take all the time you need to look at the "
     "picture. Use it instead of `act` for all that goes on without you. Returns the picture of "
     "the end; no text unless `show` asks for it. TURN BROKEN OFF: the mouse could not do its part, "
-    "and the moves after it were not made."
+    "or pressed beside the place; the moves after it were not made."
 )
 
 

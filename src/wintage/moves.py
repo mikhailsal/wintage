@@ -31,8 +31,8 @@ MOST_UNITS = 2000  # of the mouse, in one move
 
 CLICK, MOVE, DRAG, AIM = ACTIONS = ("click", "move", "drag", "aim")
 _SIDES = ("left", "right")
-_PLACE = re.compile(r"(\d{1,5})\s*,\s*(\d{1,5})")
-_WAY = re.compile(r"([+-]\d{1,5}|0)\s*,\s*([+-]\d{1,5}|0)")
+_PLACE = re.compile(r"([0-9]{1,5})\s*,\s*([0-9]{1,5})")
+_WAY = re.compile(r"([+-][0-9]{1,5}|0)\s*,\s*([+-][0-9]{1,5}|0)")
 _KEYS_FORM = (
     "keys:seconds, such as up:0.5, left-up:0.2, or :0.3 with nothing pressed; or the mouse: "
     "click@300,200"
@@ -90,6 +90,8 @@ class Move:
         *before, action = (word.strip().lower() for word in words)
         if action not in ACTIONS:
             raise ValueError(_what_to_do(written, before, action, where))
+        if "" in before:  # a slip, or the minus key: nobody can tell
+            raise ValueError(f"bad move {written!r}: what is the - for? {_FORMS[action]}")
         before, mouse = _mouse(written, action, before, where)
         if mouse.double and colon:
             raise ValueError(f"bad move {written!r}: a double click has its own time, no seconds")
@@ -99,8 +101,10 @@ class Move:
 
 
 def _seconds(written: str, after: str | None, usual: float) -> float:
+    if after is None:
+        return usual
     try:
-        seconds = usual if after is None else float(after)
+        seconds = float(after) if after.isascii() and "_" not in after else math.nan
     except ValueError:
         seconds = math.nan
     if not 0 < seconds <= LONGEST_TURN_S:  # so nan is refused too

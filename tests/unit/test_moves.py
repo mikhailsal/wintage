@@ -90,11 +90,26 @@ def test_keys_are_down_with_the_mouse(
         ("click-move@1,2", "move@"),
         ("nokey-click@1,2", "no key 'nokey'"),
         ("ф-click@1,2", "keyboard layout"),
+        ("-click@3,3", "what is the - for"),
+        ("--click@3,3", "what is the - for"),
+        ("shift--click", "what is the - for"),
+        ("-aim@+1,0", "what is the - for"),
+        ("click@3,3:1_0", "bad move"),
+        ("up:1_0", "bad move"),
+        ("click@3,3:\uff11", "bad move"),  # a full-width 1
+        ("up:\uff11", "bad move"),
+        ("click@\uff13,3", "click@300,200"),
+        ("aim@+\uff13,0", "with its sign"),
     ],
 )
 def test_what_is_unclear_is_refused(written: str, words: str) -> None:
     with pytest.raises(ValueError, match=words):
         Turn(("up", written))
+
+
+def test_seconds_are_written_as_before() -> None:
+    written = {"up:.5": 0.5, "up:2.": 2, "up:5e-1": 0.5, "click: 0.5": 0.5}
+    assert [Move.parse(each).seconds for each in written] == list(written.values())
 
 
 def test_the_mouse_counts_for_the_longest_turn() -> None:
