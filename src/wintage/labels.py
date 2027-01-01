@@ -15,9 +15,9 @@ alarm is worse than none, so all of this must hold:
 - the button is as small as a picture, and no text is on it: it has no title, or does not show it;
 - no other text is nearer to the button, or as near on another side of it.
 
-Windows is asked right after the click, which takes some ms and delays no button. It is told at the
-end of the step, unless what was waited for has come, and only if all is still as it was: a window
-that took the click by itself has another page by then.
+Windows is asked right after the click, which takes some 25 ms and delays no button. It is told at
+the end of the step, unless what was waited for has come, and only if all is still as it was: a
+window that took the click by itself has another page by then.
 """
 
 from __future__ import annotations

@@ -30,6 +30,17 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Effort:** S
 **Priority:** P4
 
+### `ctrl-esc` takes 11 s on Windows 95
+
+**What:** Find out why `Uptake` does not see that Windows 95 has taken Ctrl+Esc, and let it see that.
+
+**Why:** The Start menu opens at once, but the keys are held for the full 10 s that a guest gets to take them, each time. To click "Пуск" is quicker meanwhile.
+
+**Context:** Measured 2027-01-01 at an idle desktop, 11.4 s in each of 10 tries; `esc` takes 0.8 s. On Windows 98 the same key is seen taken. Most likely the window that the key goes to there is another one (`find_inbox` in `src/wintage/uptake.py`).
+
+**Effort:** S
+**Priority:** P3
+
 ## Machines
 
 ### More machines

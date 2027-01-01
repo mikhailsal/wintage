@@ -186,7 +186,7 @@
     place of the change that counted, and the message tells if that is gone again at the end;
   - some programs write the name of a small button with a picture beside it, and that text takes no
     clicks: the click hits it, nothing happens, and it looks as if it had been lost. `labels.py`
-    asks Windows right after the click (some ms, and no button waits for it) what lies there. If it
+    asks Windows right after the click (some 25 ms, and no button waits for it) what lies there. If it
     is a bare place of a window, and the nearest thing to the text is such a button with no title of
     its own, the end of the step tells where the button is; nothing else is clicked and the exit code
     stays. It is told also if something has changed, for a clock or a figure that walks does that too,
