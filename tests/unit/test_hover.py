@@ -139,7 +139,7 @@ def after_input(guest: Guest) -> float:
     return round(guest.t - guest.acted, 3)
 
 
-@pytest.mark.parametrize("lag", [0, 0.1, LAG_S, 0.42])
+@pytest.mark.parametrize("lag", [0, 0.1, LAG_S, 0.34])
 @pytest.mark.parametrize(
     "click",
     [
@@ -181,7 +181,7 @@ def test_a_small_change_by_the_click_still_counts() -> None:
     assert f"in {Region(*BOX)}" in outcome.message
 
 
-def test_where_nothing_lights_up_a_click_takes_three_looks_longer() -> None:
+def test_where_nothing_lights_up_a_click_takes_two_looks_longer() -> None:
     def pressed(spec: WaitSpec) -> float:
         guest = Guest(lag=99, late=0)
         give_input(cast("Vm", guest), Step(click=ITEM, wait=spec), guest.frame(), guest.sleep)
@@ -190,6 +190,15 @@ def test_where_nothing_lights_up_a_click_takes_three_looks_longer() -> None:
 
     picture = WaitSpec(image=drawn([NEXT]))  # what is waited for is no change: nothing to settle
     assert pressed(CHANGE) - pressed(picture) == pytest.approx(QUIET * LOOK_S)
+
+
+def test_a_click_is_quicker_than_a_tooltip() -> None:
+    """Of Windows 98, measured: 0.58 s after the pointer came, and looks take their time too."""
+    guest = Guest(lag=99)
+    act(guest, Step(click=ITEM, wait=CHANGE))
+    assert guest.acted is not None
+    assert guest.came is not None
+    assert guest.acted - guest.came < 0.5
 
 
 def test_without_a_frame_to_measure_from_a_click_does_not_wait() -> None:

@@ -3,6 +3,9 @@
 A change after a click is measured against the screen as it is before the button goes down. A
 program may light up what is under the pointer only when it gets to it, a part of a second after
 the pointer has come. That must be drawn by then, or it passes for what the click did.
+
+But not too long: Windows shows a tooltip 0.5 s after the pointer has stopped. A button that goes
+down earlier calls it off; later, its coming or its going would be taken for the change.
 """
 
 from __future__ import annotations
@@ -18,8 +21,8 @@ if TYPE_CHECKING:
     from wintage.vm import Vm
 
 LOOK_S = 0.1
-QUIET = 3  # looks without a change: a program that draws 3 times a second has had its turn
-LOOKS = 10  # a screen that moves by itself is not waited for any longer
+QUIET = 2  # looks without a change: enough for a program that draws 3 times a second
+LOOKS = 6  # a screen that moves by itself is not waited for any longer
 
 
 @dataclass

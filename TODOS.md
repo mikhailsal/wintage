@@ -456,7 +456,7 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 ## Completed
 
 ### What lights up under the pointer is no change
-**Completed:** 2027-01-01. After a click `--change`, `until_change` and the wait for the reaction count from the screen with the pointer there and the item under it lit up, also if the program draws that up to 0.45 s late (`hover.py`). The message says where the change is and what was moving before the click; a timeout of `--stable` says where the screen moved in the last 5 s.
+**Completed:** 2027-01-01. After a click `--change`, `until_change` and the wait for the reaction count from the screen with the pointer there and the item under it lit up, also if the program draws that up to 0.3 s late (`hover.py`). The message says where the change is and what was moving before the click; a timeout of `--stable` says where the screen moved in the last 5 s.
 
 ### Windows 95
 **Completed:** 2027-01-01. `wintage build win95` makes the machine `win95` (OSR 2, Russian) from the owner's CD in 13 minutes with no key pressed and no product key. The ready points `desktop` and `browser` and the recipes `ie-setup` and `ie-open` work on it (`docs/win95-install.md`).
