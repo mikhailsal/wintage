@@ -279,17 +279,21 @@ def _aim(
     pointer: Place | None = None
     told: _Target | None = None  # by a web page, on the look before
     for _ in range(AIMS):
+        now = None
         if target.place != pointer:
             vm.move_to(target.place, sleep)
-            sleep(DRAWN_S)
             if hover:
-                hover.settle()
+                now = hover.settle()
+            else:
+                sleep(DRAWN_S)
             pointer = target.place
         settled = not target.on_page or (told == target and not target.moved)
         if not settled:
             told = target
             sleep(PAGE_LAG_S)
-        now = vm.frame()  # reading takes a second too: the last thing before the click is a look
+            now = None
+        # Reading takes a second too: the last thing before the click is a look.
+        now = now or vm.frame()
         same = _same(vm, frame, now, target)
         if settled and same and _in_front(vm, now, target):
             return now, target

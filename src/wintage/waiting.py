@@ -158,7 +158,7 @@ class WaitSpec:
     image_file: Path | None = None  # where the image came from, for the journal
     window: str | None = None
     highlighted: str | None = None
-    moving: Region | None = None  # what changed just before the click that a change is to follow
+    doubt: str = ""  # what else than the click before it may have made a change
 
     def __post_init__(self) -> None:
         """Refuse a wait with no condition or with competing ones."""
@@ -238,10 +238,11 @@ class WaitSpec:
 
     def how_sure(self, result: WaitResult) -> str:
         """Tell where a change was, and what may speak against it: nobody knows what made it."""
+        if not self.change:
+            return ""
         where = f", in {result.changed}" if result.changed else ""
-        if not self.change or self.moving is None:
-            return where
-        return f"{where} ({self.moving} changed before the click too)"
+        where += ", and it is as before again" if result.back else ""
+        return where + (f" ({self.doubt})" if self.doubt else "")
 
 
 @dataclass(frozen=True)
@@ -253,7 +254,8 @@ class WaitResult:
     found_at: tuple[int, int] | None  # where the image was found
     elapsed: float
     old_failures: frozenset[str] = frozenset()  # those of the spec that never went away
-    changed: Region | None = None  # after a wait for a change: what is not as it was before
+    changed: Region | None = None  # the change that was waited for
+    back: bool = False  # at the end the screen is as it was before that change
 
 
 @dataclass
@@ -274,6 +276,7 @@ class _Run:
     old_failures: frozenset[str] = frozenset()
     still: Stillness | None = None  # once it waits for that
     change: Change | None = None  # against the reference
+    changed: Region | None = None  # what it was when it counted: it may go back
     _first: Probe | None = None
     _last_probe: float = float("-inf")
     passing: str | None = None  # the state of QEMU that is sat through now
@@ -442,6 +445,7 @@ def _condition_met(run: _Run) -> tuple[bool, tuple[int, int] | None]:
         found = find(run.frame, spec.image, spec.region)
         return found is not None, found
     if run.change is not None:
+        run.changed = run.change.where(run.frame)
         return run.change.counts(run.frame, run.now()), None
     return True, None
 
@@ -488,9 +492,9 @@ def wait(
             run.pause_or_fail()
     if spec.stable > 0:
         _until_stable(run)
-    changed = run.change.where(run.picture()) if run.change else None
+    back = run.change is not None and run.change.where(run.picture()) is None
     elapsed = now() - run.start
-    result = WaitResult(run.frame, run.screen, found, elapsed, run.old_failures, changed)
+    result = WaitResult(run.frame, run.screen, found, elapsed, run.old_failures, run.changed, back)
     if spec.fail_text is not None and run.screen is None:
         raise UnwatchedError(result, run.unread)
     return result

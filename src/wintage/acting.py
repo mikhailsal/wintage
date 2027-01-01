@@ -227,10 +227,11 @@ def _give(
                 # These tell only how it is now: before the click.
                 page = aimed.page or look_at_page(vm, before)
                 dos = text_mode(vm, before)
+            doubt = hover.doubt() if hover else ""
             press(vm, step.click, aimed, sleep)
         done.append("click")
-        if step.wait and hover:
-            step = replace(step, wait=replace(step.wait, moving=hover.moving))
+        if step.wait:
+            step = replace(step, wait=replace(step.wait, doubt=doubt))
     if step.wait and before and step.acts:  # not before the click: reading takes a while
         step = replace(step, wait=_knowing_old_failure(vm, step.wait, before, page, dos))
     if before and not step.click and (_only_stable(step.wait) or (step.wait and step.wait.change)):

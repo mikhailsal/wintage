@@ -201,6 +201,18 @@ def run_wait(
     return 0
 
 
+def before_input(vm: Vm, step: Step, shot: Path | None) -> RgbImage | None:
+    """Take the screen that a change counts from, if anybody will look for one.
+
+    Nobody does for a mere ``--shot`` of a machine that stands still between turns. With no screen
+    to compare with a click does not wait for what lights up under the pointer: a game would go on.
+    It comes before the journal's entry: an input that never began does not belong in a draft.
+    """
+    if not step.acts or (step.wait is None and (shot is None or stands_still(vm))):
+        return None
+    return vm.frame()
+
+
 def rest_for_shot(vm: Vm, step: Step, shot: Path | None, before: RgbImage | None) -> None:
     """After an input with no wait of its own: a picture taken at once shows nothing of it yet.
 

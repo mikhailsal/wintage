@@ -258,8 +258,9 @@ Waiting (`wait`, and `click`/`key`/`type` with the same options):
 - `--change` after a click counts all that is drawn from the press on, a button that goes down too: that cannot be told from
   a checkbox. The message says where the change is: if it is only what you clicked, the new screen is yet to come. Better
   wait for a text, a window or a picture of the new screen.
-- Where something moves by itself `--change` is done at once; the message says what changed just before the click too. Give a
-  `--region` without it. So for `--stable`: its timeout says where the screen changed in the last 5 s.
+- Where something moves by itself `--change` is done at once; the message says what still changed just before the click too. Give a
+  `--region` without it. It also says when the button went down so late after the pointer had come (with `--hold`, on a web page,
+  on a busy computer) that a tooltip may be the change. A change that is gone again at the end of `--stable` counts, and is told. So for `--stable`: its timeout says where the screen changed in the last 5 s.
 - A text that is already on the screen ends the wait at once, also after a click or keys: wait for one that only the new
   screen has.
 - `--window REGEX` is the title of the active window (Windows 95 and 98), `--highlighted REGEX` a

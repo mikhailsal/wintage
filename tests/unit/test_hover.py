@@ -8,10 +8,12 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from wintage import hover
 from wintage.acting import Outcome, Step, give_input, perform
+from wintage.cli_wait import before_input
 from wintage.clicking import Click, Drop
 from wintage.health import Probe, parse_registers
-from wintage.hover import LEAST, LOOK_S, LOOKS, Hover
+from wintage.hover import LAST_S, LOOK_S, TIP_S, Hover
 from wintage.image import Region
 from wintage.png import RgbImage
 from wintage.qemu import MachinePaths
@@ -32,7 +34,11 @@ WIDTH, HEIGHT = 120, 60
 LIT: Box = (10, 10, 40, 10)  # the item under the pointer
 NEXT: Box = (0, 0, 120, 30)  # a new screen
 BOX: Box = (60, 12, 9, 9)  # a checkbox: as small as a cursor
+TIP: Box = (30, 50, 60, 8)
+TIP_LAG_S = 0.52  # from the pointer's arrival to the tooltip: as on Windows 98
 LAG_S = 0.28  # from the pointer's arrival to the light; a click looks 0.15 s after it
+ENDLESS_S = 1000.0  # and as many frames: nobody waits for so long
+ALWAYS = float("inf")
 REGISTERS = (
     "SS =0000 0\nCS =f000 000f0000\nESP=00001000 EIP=0000b5a8 EFL=00000246 HLT=1 CR0=00000010\n"
 )
@@ -56,12 +62,17 @@ class Guest:
         light: Box = LIT,
         does: Box = NEXT,
         late: float = 3.0,
-        walks: bool = False,
+        walks: float = 0.0,
+        lasts: float = ALWAYS,
     ) -> None:
         self.light = light
-        self.lag, self.does, self.late, self.walks = lag, does, late, walks
+        self.lag, self.does, self.late, self.lasts = lag, does, late, lasts
+        self.walks = walks
+        self.cost = 0.0  # seconds that a frame takes
+        self.taken = self.looks = 0
         self.t = 0.0
         self.came: float | None = None  # the pointer
+        self.down: float | None = None  # the button
         self.acted: float | None = None
         self.did: list[str] = []
         self.state = "running"
@@ -69,16 +80,29 @@ class Guest:
         self.paths = MachinePaths(Path("none"))  # so there is no proxy
 
     def sleep(self, seconds: float) -> None:
+        assert seconds >= 0
         self.t += seconds
+        assert self.t < ENDLESS_S
 
     def frame(self) -> RgbImage:
+        """Show what is there when the look begins; to get it takes its time."""
+        self.taken += 1
+        assert self.taken < ENDLESS_S
+        shown = self._shown()
+        self.sleep(self.cost)
+        return shown
+
+    def _shown(self) -> RgbImage:
         boxes: list[Box] = []
         if self.came is not None and self.t >= self.came + self.lag:
             boxes.append(self.light)
-        if self.acted is not None and self.t >= self.acted + self.late:
+        if self.acted is not None and self.late <= self.t - self.acted < self.late + self.lasts:
             boxes.append(self.does)
-        if self.walks:  # a figure, in 20,40,70,10
-            boxes.append((20 + int(self.t * 10) % 6 * 10, 40, 20, 10))
+        if self.came is not None and self.down is None:  # the button calls it off
+            boxes += [TIP] if self.t >= self.came + TIP_LAG_S else []
+        if self.t < (self.came or 0) + self.walks:  # a figure, in 20,40,70,10: new on each look
+            self.looks += 1
+            boxes.append((20 + self.looks % 6 * 10, 40, 20, 10))
         return drawn(boxes)
 
     def status(self) -> str:
@@ -114,12 +138,14 @@ class Guest:
         self.did.append(what)
 
     def press_button(self, button: str, *, double: bool, sleep: Sleep) -> None:
+        self.down = self.t
         sleep(0.1)
         self._act(f"{button}{' twice' if double else ''}")
 
     def drag_to(
         self, place: tuple[int, int], button: str, _sleep: Sleep, _held: tuple[str, ...]
     ) -> None:
+        self.down = self.t
         self._act(f"{button} to {place[0]},{place[1]}")
 
     def press(self, combo: str, _sleep: Sleep, _seconds: float = 0.0) -> None:
@@ -137,8 +163,16 @@ ITEM = Click(at=(20, 15))
 CHANGE = WaitSpec(change=True, timeout=20)
 
 
+@contextmanager
+def its_clock(guest: Guest) -> Iterator[None]:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(hover, "monotonic", lambda: guest.t, raising=False)
+        yield
+
+
 def act(guest: Guest, step: Step) -> Outcome:
-    return perform(cast("Vm", guest), step, guest.sleep)
+    with its_clock(guest):
+        return perform(cast("Vm", guest), step, guest.sleep)
 
 
 def after_input(guest: Guest) -> float:
@@ -191,12 +225,13 @@ def test_a_small_change_by_the_click_still_counts() -> None:
 def test_where_nothing_lights_up_a_click_takes_two_looks_longer() -> None:
     def pressed(spec: WaitSpec) -> float:
         guest = Guest(lag=99, late=0)
-        give_input(cast("Vm", guest), Step(click=ITEM, wait=spec), guest.frame(), guest.sleep)
+        with its_clock(guest):
+            give_input(cast("Vm", guest), Step(click=ITEM, wait=spec), guest.frame(), guest.sleep)
         assert guest.acted is not None
         return guest.acted
 
     picture = WaitSpec(image=drawn([NEXT]))  # what is waited for is no change: nothing to settle
-    assert pressed(CHANGE) - pressed(picture) == pytest.approx(LEAST * LOOK_S)
+    assert pressed(CHANGE) - pressed(picture) == pytest.approx(2 * LOOK_S)
 
 
 @pytest.mark.parametrize("lag", [99, 0.2])
@@ -238,10 +273,10 @@ def test_a_key_is_measured_from_before_it_and_not_held_up() -> None:
 
 
 def test_a_screen_that_moves_by_itself_is_not_waited_for_but_told() -> None:
-    guest = Guest(lag=0, walks=True)
+    guest = Guest(lag=0, walks=ALWAYS)
     outcome = act(guest, Step(click=ITEM, wait=CHANGE))
     assert guest.acted is not None
-    assert guest.acted < 1 + 0.15 + LOOKS * LOOK_S + 0.2
+    assert guest.down == pytest.approx(1 + LAST_S)
     assert outcome.ok  # something has changed; what has made it nobody knows
     moving = outcome.message.partition(" (")[2]
     assert moving.endswith(" changed before the click too)")
@@ -253,29 +288,31 @@ def test_a_screen_that_moves_by_itself_is_not_waited_for_but_told() -> None:
 
 def test_only_the_last_place_the_pointer_was_brought_to_counts() -> None:
     """The text was gone when it came; it is brought to where the text is now."""
-    guest = Guest(walks=True)
+    guest = Guest(walks=ALWAYS)
+    guest.came = 0
     hover = Hover(cast("Vm", guest), guest.sleep)
-    hover.settle()
-    assert hover.moving is not None
-    guest.walks = False
-    hover.settle()
-    assert hover.moving is None
+    with its_clock(guest):
+        hover.settle()
+        assert hover.moving is not None
+        guest.walks = 0
+        hover.settle()
+        assert hover.moving is None
 
 
 def test_with_a_region_beside_what_moves_the_change_is_that_of_the_click() -> None:
-    guest = Guest(walks=True)
+    guest = Guest(walks=ALWAYS)
     spec = WaitSpec(change=True, timeout=20, region=Region(0, 0, 120, 35))
     outcome = act(guest, Step(click=ITEM, wait=spec))
     assert 3 <= after_input(guest) < 3.5
-    assert "(10,10,40,10 changed before" in outcome.message  # the light, and no figure
+    assert "before the click" not in outcome.message  # the light is over, the figure beside it
 
 
 def test_a_timeout_of_stillness_tells_where_it_moved() -> None:
-    guest = Guest(walks=True, late=0)
+    guest = Guest(walks=ALWAYS, late=0)
     outcome = act(guest, Step(keys=("ret",), wait=WaitSpec(stable=2, timeout=8)))
     assert outcome.message.startswith("TIMEOUT")
     assert "in the last 5.0 s it changed in 20,40,70,10" in outcome.message
-    rest = act(Guest(walks=True, late=0), Step(keys=("ret",)))
+    rest = act(Guest(walks=ALWAYS, late=0), Step(keys=("ret",)))
     assert (
         "has not come to rest in 5 s; in the last 5.0 s it changed in 20,40,70,10" in rest.message
     )
@@ -288,3 +325,64 @@ def test_between_turns_the_machine_runs_for_it_and_stands_still_again() -> None:
     assert 3 <= after_input(guest) < 3.5
     assert outcome.message.endswith("the machine stands still again")
     assert guest.state == "paused"
+
+
+@pytest.mark.parametrize("cost", [0, 0.008, 0.017, 0.05, 0.08, 0.11, 0.2])
+@pytest.mark.parametrize("walks", [0, 0.47, ALWAYS])
+def test_however_long_a_frame_takes_the_button_is_quicker_than_a_tooltip(
+    walks: float, cost: float
+) -> None:
+    guest = Guest(walks=walks, late=99)
+    guest.cost = cost
+    outcome = act(guest, Step(click=ITEM, wait=CHANGE))
+    assert guest.down is not None
+    assert guest.came is not None
+    assert guest.down - guest.came <= LAST_S + 1e-6
+    assert "tooltip" not in outcome.message
+    if not walks:  # a light drawn after 0.28 s is on the look that counts, up to 0.12 s a frame
+        assert outcome.ok == (cost > LAST_S - LAG_S)
+
+
+def test_a_button_that_was_too_late_for_a_tooltip_is_told() -> None:
+    """One look took long, after the quick ones had been reckoned with."""
+    guest = Guest(late=99)
+
+    def slow_now_and_then() -> RgbImage:
+        guest.cost = 0.4 if guest.t > 1.2 and guest.down is None else 0.01
+        return Guest.frame(guest)
+
+    guest.frame = slow_now_and_then  # type: ignore[method-assign]
+    outcome = act(guest, Step(click=ITEM, wait=CHANGE))
+    assert guest.down is not None
+    assert guest.down - 1 > TIP_S
+    assert (
+        "(the button went down 0.6 s after the pointer had come: a tooltip may have come or gone)"
+        in outcome.message
+    )
+
+
+@pytest.mark.parametrize(("gone", "told"), [(True, ", and it is as before again"), (False, "")])
+def test_a_change_that_went_back_while_the_screen_came_to_rest_has_its_place(
+    *, gone: bool, told: str
+) -> None:
+    guest = Guest(late=0, lasts=0.5 if gone else ALWAYS)
+    outcome = act(guest, Step(click=ITEM, wait=WaitSpec(change=True, stable=1, timeout=20)))
+    assert outcome.ok
+    assert outcome.message.endswith(f" s, in {Region(*NEXT)}{told}")
+
+
+@pytest.mark.parametrize(
+    ("state", "wait", "looks"),
+    [("paused", None, False), ("running", None, True), ("paused", CHANGE, True)],
+)
+def test_between_turns_a_click_with_a_mere_picture_does_not_let_a_game_go_on(
+    state: str, wait: WaitSpec | None, *, looks: bool
+) -> None:
+    guest = Guest(0.2)
+    guest.state = state
+    step = Step(click=ITEM, wait=wait)
+    reference = before_input(cast("Vm", guest), step, Path("s.png"))
+    assert (reference is not None) == looks
+    with its_clock(guest):
+        give_input(cast("Vm", guest), step, reference, guest.sleep)
+    assert guest.down == pytest.approx(1.29 if looks else 1.15)

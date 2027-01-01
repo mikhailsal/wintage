@@ -6,23 +6,31 @@ the pointer has come. That must be drawn by then, or it passes for what the clic
 
 But not too long: Windows shows a tooltip 0.5 s after the pointer has stopped. A button that goes
 down earlier calls it off; later, its coming or its going would be taken for the change.
+
+All this goes by the clock of the host. The guest's own may lag behind it on a busy computer: then
+the tooltip comes later still, but so may the light, and that one nobody can promise to see.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from time import monotonic
 from typing import TYPE_CHECKING
 
+from wintage.covering import DRAWN_S
 from wintage.stillness import Stillness
 
 if TYPE_CHECKING:
     from wintage.image import Region
+    from wintage.png import RgbImage
     from wintage.pointer import Sleep
     from wintage.vm import Vm
 
 LOOK_S = 0.07
-LEAST = 2  # looks: a program that draws 3 times a second has had its turn by then
-LOOKS = 6  # a screen that moves by itself is not waited for any longer
+# Seconds after the pointer has come:
+LIT_S = 0.28  # by then a program that draws 4 times a second has had its turn
+LAST_S = 0.4  # the last look is over, and the button goes down
+TIP_S = 0.45  # a tooltip may be there; seen on Windows 98 from 0.5 s on, once a little earlier
 
 
 @dataclass
@@ -32,19 +40,41 @@ class Hover:
     vm: Vm
     sleep: Sleep
     region: Region | None = None  # where a change will count
-    moving: Region | None = None  # what changed meanwhile, with no click: it may go on
+    came: float = 0.0  # when the pointer did
+    moving: Region | None = None  # what still changed at the last look, with no click
 
-    def settle(self) -> None:
-        """Look for a while after the pointer has come, and until one look is like the last.
+    def settle(self) -> RgbImage:
+        """Look for a while, now that the pointer has come; return the last look.
 
-        An early change does not make it longer, nor does a digit of the clock: a tooltip is on
-        its way.
+        It is over when nothing has changed since the look before, or when one more would end too
+        late: a look takes its time too, on a busy computer many times as long. A digit of the
+        clock does not make it longer.
         """
-        still = Stillness(self.vm.frame(), 0, self.region)
-        for look in range(1, LOOKS + 1):
-            self.sleep(LOOK_S)
-            still.look(self.vm.frame(), look)
-            box = still.moved(look)
-            if look >= LEAST and (box is None or box.cursor_sized):
-                break
-        self.moving = still.moved(0)
+        self.came = monotonic()
+        self.sleep(DRAWN_S)
+        cost, still = 0.0, None
+        while True:
+            at = monotonic()
+            frame = self.vm.frame()
+            now = monotonic()
+            cost = max(cost, now - at)
+            still = still or Stillness(frame, at, self.region)
+            still.look(frame, at)
+            box = still.moved(at)
+            left = self.came + LAST_S - cost - now
+            quiet = box is None or box.cursor_sized
+            if left <= 0 or (quiet and at >= self.came + LIT_S):
+                self.moving = box
+                return frame
+            self.sleep(min(LOOK_S, left))
+
+    def doubt(self) -> str:
+        """Say, just before the button goes down, what else than the click may make a change."""
+        doubts = [f"{self.moving} changed before the click too"] if self.moving else []
+        late = monotonic() - self.came
+        if late > TIP_S:
+            doubts.append(
+                f"the button went down {late:.1f} s after the pointer had come: "
+                "a tooltip may have come or gone"
+            )
+        return "; ".join(doubts)
