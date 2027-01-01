@@ -309,7 +309,8 @@ def _button_of(
         return None
     for other in others:
         distance = _gap(other, button.region)
-        same_side = _side(other, button.region) == side  # another line of the label
-        if distance < (gap if same_side else gap + CLEARLY):
+        # On the same side it is another line of the label, and askew the label of something else.
+        rival = _side(other, button.region) not in (side, "")
+        if distance < (gap + CLEARLY if rival else gap):
             return None
     return button

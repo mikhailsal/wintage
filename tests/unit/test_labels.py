@@ -217,6 +217,14 @@ def test_a_label_of_two_lines_is_told(setup: Setup) -> None:
     assert clicked(setup) == TOLD
 
 
+def test_the_label_of_the_next_button_is_no_rival(tmp_path: Path) -> None:
+    guest = Setup(tmp_path, "#32770")  # as in the properties of the display
+    guest.child("Button", "", (440, 436, 481, 457), OWNER_DRAWN)
+    guest.child("Button", "", (488, 436, 529, 457), OWNER_DRAWN | DISABLED)
+    guest.lines = [text("Install", 440, 419, 28, 13), text("Other", 488, 419, 37, 13)]
+    assert "a button stands at 460,446 below it" in clicked(guest.known(), (454, 431))
+
+
 @pytest.mark.parametrize("kind", ["Shell_TrayWnd", "#32768", "BaseBar", "SysTabControl32"])
 def test_windows_with_texts_that_take_clicks_are_not_told(tmp_path: Path, kind: str) -> None:
     guest = Setup(tmp_path, kind)
