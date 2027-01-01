@@ -22,6 +22,9 @@ WINDOWS = ((0, 9), (2, 5), (3, 2))
 MAX_GLYPH_WIDTH = 48
 
 
+Sides = tuple[int | None, int | None]
+
+
 class Node:
     """A step in the tree of glyphs: the next column's pixels lead to the next node."""
 
@@ -51,12 +54,14 @@ class Size:
         self.reach = 0  # columns that the next letter may draw into a cell
         self.spills: set[int] = set()  # and what they can be
         # First drawn column of a letter -> the one after it -> how far the cell may begin before
-        # them (less than 0: after them). None for one that is not this letter's alone.
-        self.firsts: dict[int, dict[int | None, set[int]]] = defaultdict(lambda: defaultdict(set))
-        # By these two: the third one, of letters and of the signs that have such columns. A text
-        # may begin with a sign that looks like a part of a letter: "[ ] On", "< Back".
-        self.thirds: dict[tuple[int, int | None], set[int | None]] = defaultdict(set)
-        # By font: the dots and strokes as they look where something else follows.
+        # them (less than 0: after them) -> the columns on both sides of these two. None for one
+        # that is not this letter's alone.
+        self.firsts: dict[int, dict[int | None, dict[int, set[Sides]]]] = defaultdict(
+            lambda: defaultdict(lambda: defaultdict(set))
+        )
+        self._cells: list[tuple[int, list[int | None]]] = []  # letters: where the cell begins, ink
+        # By font: the blank ones, and the dots and strokes as they look where something follows.
+        self.blanks: dict[int, set[int]] = defaultdict(set)
         self.weak: dict[int, list[tuple[tuple[int, ...], Glyph]]] = defaultdict(list)
 
     def add(self, font_index: int, font: Font) -> None:
@@ -71,9 +76,11 @@ class Size:
                 forms.append(tuple(column | underline for column in glyph.columns))
             for columns in dict.fromkeys(forms):
                 self._leaf(columns).ends.append((font_index, glyph))
+                if not glyph.ink:
+                    self.blanks[font_index].add(glyph.width)
                 if glyph.ink:
                     self._add_first(glyph, columns, len(columns) - reach)
-                if glyph.ink and not glyph.distinct and not glyph.after:
+                if glyph.ink and not (glyph.distinct or glyph.after):
                     self.weak[font_index].append(((*glyph.before, *columns), glyph))
 
     def _leaf(self, columns: tuple[int, ...]) -> Node:
@@ -91,26 +98,42 @@ class Size:
         whole = (*glyph.before, *columns, *glyph.after)
         own += len(glyph.before)
         alone = [column if x < own else None for x, column in enumerate(whole)] + [None, None]
-        drawn = [x for x, column in enumerate(whole) if column]
-        for x in drawn[:1] if glyph.distinct else drawn:
-            self.thirds[whole[x], alone[x + 1]].add(alone[x + 2])
         if glyph.distinct:
-            lead = drawn[0]
-            self.firsts[whole[lead]][alone[lead + 1]].add(lead - len(glyph.before))
+            self._cells.append((len(glyph.before), alone))
+        if glyph.distinct:
+            lead = next(x for x, column in enumerate(whole) if column)
+            sides = None, alone[lead + 2]
+            self.firsts[whole[lead]][alone[lead + 1]][lead - len(glyph.before)].add(sides)
+
+    def add_parts(self) -> None:
+        """Note, once all are there, which letters look further on as a letter begins.
+
+        Such a one is found by that part when its edge is covered.
+        """
+        for start, columns in self._cells:
+            before = None
+            threes = zip(columns, columns[1:], columns[2:], strict=False)
+            for x, (first, second, third) in enumerate(threes):
+                seconds = self.firsts.get(first) if first else None
+                for known in (seconds or ()) if second is None else (second,):
+                    if seconds and x - start in seconds.get(known, ()):
+                        seconds[known][x - start].add((before, third))
+                before = first
 
     def leads(self, columns: list[int], x: int, y: int) -> Iterator[int]:
         """Yield how far before this drawn column a cell may begin, with its top on row ``y``."""
-        first = columns[x] >> y & self.mask
-        seconds = self.firsts.get(first)
-        if seconds is None:
+        if columns[x] >> y & self.mask not in self.firsts:
             return
-        seen, third = (
-            columns[place] >> y & self.mask if place < len(columns) else 0
-            for place in (x + 1, x + 2)
+        seconds = self.firsts[columns[x] >> y & self.mask]
+        before, second, third = (
+            columns[place] >> y & self.mask if 0 <= place < len(columns) else 0
+            for place in (x - 1, x + 1, x + 2)
         )
-        for second in (seen, None):
-            if second in seconds and not self.thirds[first, second].isdisjoint((third, None)):
-                yield from seconds[second]
+        sides = {(None, None), (None, third), (before, None), (before, third)}
+        for leads in (seconds.get(second), seconds.get(None)):
+            for lead, known in sorted(leads.items()) if leads else ():
+                if not known.isdisjoint(sides):
+                    yield lead
 
 
 class Starts:
@@ -120,6 +143,7 @@ class Starts:
         """Work out what can be seen around the first dot of a word."""
         self._by_key: dict[int, list[Start]] = defaultdict(list)
         for size in sizes:
+            size.add_parts()
             for key, top in dict.fromkeys(_keys(size)):
                 self._by_key[key].append(Start(size, top))
 
@@ -148,14 +172,18 @@ class Starts:
 
 
 def _keys(size: Size) -> Iterator[tuple[int, int]]:
-    """Yield what can be seen around the first dot of a word of this size, and that dot's row."""
-    found = set()  # many letters begin alike
+    """Yield what can be seen around a dot where a word of this size begins, and that dot's row.
+
+    That is the top of every stroke in the first column: something may touch the upper one.
+    """
+    found: set[tuple[tuple[int, int], int]] = set()  # many letters begin alike
     for first, seconds in size.firsts.items():
-        top = (first & -first).bit_length() - 1
-        for second in seconds:
-            thirds = size.thirds[first, second]
+        runs = first & ~(first << 1)
+        tops = [row for row in range(size.height) if runs >> row & 1]
+        for second, leads in seconds.items():
+            thirds = {third for sides in leads.values() for _before, third in sides}
             for third in {None} if None in thirds else thirds:
-                found.add((_seen((first, second, third), top, size.height), top))
+                found.update((_seen((first, second, third), top, size.height), top) for top in tops)
     for (fixed, free), top in found:
         bits = [1 << bit for bit in range(free.bit_length()) if free >> bit & 1]
         keys = [fixed]

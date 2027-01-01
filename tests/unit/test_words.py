@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-from letters import BLACK, HEIGHT, PAPER, Canvas, make_font, slanted
+from letters import BLACK, GREY, HEIGHT, PAPER, Canvas, make_font, slanted
 
 from wintage.fonts import Font, Glyph
 from wintage.image import Region
@@ -141,3 +141,19 @@ def test_a_screen_narrower_than_a_letter(width: int) -> None:
     for y in range(0, 12, 2):
         canvas.dot(0, y, BLACK)
     assert read(FONT, canvas) == []
+
+
+def test_of_two_fonts_that_know_as_much_the_one_with_the_longer_text_is_meant() -> None:
+    low = replace(
+        FONT,
+        name="Low",
+        glyphs=tuple(replace(g, columns=tuple(c << 1 for c in g.columns)) for g in FONT.glyphs),
+        height=HEIGHT + 1,
+    )
+    canvas = Canvas()
+    canvas.write((7, 3), "HOCKPD", FONT)
+    canvas.write((90, 20), "OK", FONT, GREY)
+    canvas.box((5, 2, 40, 1), BLACK)  # in the cells of the other font only
+    for fonts in ([FONT, low], [low, FONT]):
+        lines = Reader(fonts).read(canvas.image()).lines
+        assert ("OK", 20) in [(line.text, line.region.y) for line in lines]

@@ -33,10 +33,11 @@
     of columns. The bold face, a hot key's underline and the focus frame are drawn by Windows and
     imitated or erased here. Latin and Cyrillic "a" are one picture: the word around decides
     which is printed, and a search matches either. What fits no letter shows as U+FFFD.
-    The 32 colours that begin most often are looked at. Where a screen has more (the ground of a game, a
-    photo, shaded title bars), the 20 that Windows always has are looked at too, and 32 more with the most
-    upright strokes: speckles begin more often than letters, but rarely with one. On such a ground a stroke begins at a hundred thousand places, so the few pixels around each
-    are looked up once for all sizes of all fonts. A glyph may reach out of its cell, as in a slanted
+    The 32 colours that begin most often are looked at. Where a screen has more (the ground of a
+    game, a photo, shaded title bars), the 20 that Windows always has are looked at too, and 32 more
+    with the most upright strokes: speckles begin more often than letters, but rarely with one. On
+    such a ground a stroke begins at a hundred thousand places, so the few pixels around each are
+    looked up once for all sizes of all fonts. A glyph may reach out of its cell, as in a slanted
     font: then the ink in a cell must be just that of the letters read there. Bitmap fonts have none;
   - fonts (`fonts.py`, `fontfiles.py`): `.fon` files (FNT 2.0 and 3.0) copied by
     `wintage fonts` from the machine's own disk to `var/<name>/fonts/`; runs use them too. The
@@ -173,8 +174,23 @@
     hangs down from there and hides no letter from the next look. If the picture of the line has
     changed while the pointer was on its way, the text is looked for again before the button goes
     down: another one may have taken its place;
-  - the pointer shows in the picture, so for a click a change counts from the moment the pointer
-    has arrived: a button that does nothing is not taken for one that did;
+  - the pointer shows in the picture, and an item may light up under it, so for a click a change
+    counts from the screen just before the button goes down: a button that does nothing is not taken
+    for one that did. A program may light its item up only some time after the pointer has come. So
+    `hover.py` looks on until two looks are the same but for a cursor or a digit of the clock. The
+    last look, the one that counts, begins 0.36 s after the last move of the pointer or later, and is
+    over after 0.48 s. It counts from the move, as Windows does: to see that the pointer has come
+    takes another 0.1 s. What a look costs is reckoned with: if it takes more than 0.12 s, the last
+    one begins earlier, for the end is what matters. Windows 98 showed its tooltip 0.6-0.9 s after
+    the last move; a button that goes down before calls it off. If the button is late all the same (one look
+    took very long, keys are held, a web page was asked), the message says that a tooltip may have
+    come or gone. All this is time of the host: a guest that lags behind it shows its tooltip later
+    as a rule, but it may also light up later than any look. Only a click that is followed by a
+    wait for a change or for stillness alone pays for that;
+  - what is drawn by the press itself (a button goes down, a frame shows the focus) counts as a
+    change: a checkbox changes no more than that. Instead the message tells where the change is, and
+    what still changed just before the button went down. With a wait for stillness after it, it is the
+    place of the change that counted, and the message tells if that is gone again at the end;
   - a text that is not found may have the pointer on it, left there by the last click: `covering.py`
     puts it beside the text, at the same height (in the same item of a menu), for one more look.
   - a drag (`Drop` in `clicking.py`) looks for its end before the button goes down, and once more if

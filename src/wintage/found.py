@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import TYPE_CHECKING, NamedTuple
 
 from wintage.screentext import UNKNOWN
@@ -34,10 +35,22 @@ def without_shadows(found: list[Found]) -> list[Found]:
     """Drop a text lying over a better one: read by a similar font, or a disabled one's edge.
 
     Of two fonts that explain the same pixels neither is better: one may have only the Latin
-    letters. What each of them says is kept.
+    letters. What each of them says is kept. If their letters stand in other places, that goes first
+    which has no hole, then that of the font with the longest text on this screen.
     """
+    longest: dict[int, int] = defaultdict(int)  # by font
+    for item in found:
+        for font in item.fonts:
+            longest[font] = max(longest[font], item.letters)
+    beside: dict[object, int] = defaultdict(int)  # the same for all that say the same
+    for item in found:
+        beside[_place(item)] = max(beside[_place(item)], *(longest[font] for font in item.fonts))
+
+    def rank(item: Found) -> tuple[int, int, int]:
+        return -item.ink, item.options.count(UNKNOWN), -beside[_place(item)]
+
     kept: list[Found] = []
-    for item in sorted(found, key=lambda one: one.ink, reverse=True):
+    for item in sorted(found, key=rank):
         over = [i for i, other in enumerate(kept) if _overlap(item.region, other.region)]
         if not over:
             kept.append(item)
@@ -47,8 +60,11 @@ def without_shadows(found: list[Found]) -> list[Found]:
 
 
 def _is_same(one: Found, other: Found) -> bool:
-    place = one.region.y, one.starts, one.ink
-    return place == (other.region.y, other.starts, other.ink)
+    return _place(one) == _place(other)
+
+
+def _place(item: Found) -> tuple[int, tuple[int, ...], int]:
+    return item.region.y, item.starts, item.ink
 
 
 def _joined(one: Found, other: Found) -> Found:

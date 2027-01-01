@@ -76,7 +76,52 @@ class Words:
             if any(hit.glyph.distinct for hit in chain.hits):  # not the dots of an icon
                 last = chain.hits[-1]
                 self._read_to[font] = last.x + last.glyph.width
-                yield font, self._with_weak(font, chain, read_to)
+                yield font, self._with_weak(font, self._with_sign(font, chain, read_to), read_to)
+
+    def _with_sign(self, font: int, chain: Chain, start: int) -> Chain:
+        """Begin a text with a sign some spaces before it that looks as a letter does: "[ ] On".
+
+        Any other sign there is left out: specks are like that, and "Back" is enough for "< Back".
+        """
+        seen = {(chain.hits[0].x, 0, 0)}  # a place, and how many spaces and weak ones follow it
+        todo = [*seen]
+        signs: set[int] = set()
+        while todo:
+            end, spaces, weak = todo.pop()
+            if weak == MAX_WEAK:
+                continue
+            before = self._cells(max(start, end - MAX_GLYPH_WIDTH), end)
+            steps = {
+                (end - len(columns), 0, weak + 1)
+                for columns, _glyph in self._size.weak[font]
+                if before[-len(columns) :] == columns
+            }
+            signs.update(x for x, _spaces, _weak in steps if self._looks_like_a_letter(x, end))
+            if spaces < MAX_SPACES:
+                steps |= {
+                    (end - width, spaces + 1, weak + 1)
+                    for width in self._size.blanks[font]
+                    if width <= len(before) and not any(before[-width:])
+                }
+            todo += steps - seen
+            seen |= steps
+        for x in sorted(signs):
+            longer = self._read(font, x)
+            if any(hit.glyph.distinct for hit in longer.hits):
+                return longer
+        return chain
+
+    def _looks_like_a_letter(self, start: int, end: int) -> bool:
+        """Tell whether a letter of this height begins with the same two columns in its cell."""
+        outside = self._cells(max(0, start - 1), start) or (0,)
+        cells = (*outside, *self._cells(start, end + 1), 0)
+        for lead, (before, first, second) in enumerate(
+            zip(cells, cells[1:], cells[2:], strict=False)
+        ):
+            new = first & ~(first << 1) & ~before  # a stroke that begins here
+            if new and lead in self._size.firsts.get(first, {}).get(second, ()):
+                return True
+        return False
 
     def _with_weak(self, font: int, chain: Chain, start: int) -> Chain:
         """Add the dots, dashes and strokes ("I", "l") just before a text, from ``start`` on."""

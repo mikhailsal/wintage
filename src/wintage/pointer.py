@@ -13,6 +13,7 @@ import json
 import struct
 from collections import Counter
 from dataclasses import dataclass
+from time import monotonic
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
@@ -83,22 +84,27 @@ class Spot:
         return x, y
 
 
-@dataclass(frozen=True)
+@dataclass
 class Pointer:
     """The mouse pointer of a running guest. ``sleep`` may raise to give up."""
 
     guest: Guest
     sleep: Sleep
     search: bool = True  # for the place in the memory; not with a button down: it goes to corners
+    sent: float = 0.0  # when the last move went out
 
-    def move_to(self, place: Place) -> None:
-        """Bring the pointer to a place of the screen, exactly, or raise NotClickedError."""
+    def move_to(self, place: Place) -> float:
+        """Bring the pointer to a place of the screen, exactly, or raise NotClickedError.
+
+        Return how many seconds ago the last move went out: to see that it has come takes 0.1 s,
+        and more on a busy computer, while the guest reckons from the move.
+        """
         frame = self.guest.frame()
         size = frame.width, frame.height
         check_inside(place, size)
         known = self._load()
         if known and self._steer(known, place, size):
-            return
+            return monotonic() - self.sent
         if not self.search:
             raise NotClickedError(f"the pointer does not come to {place[0]},{place[1]}")
         found = self._locate(size)  # the first time, or the guest was started anew
@@ -108,6 +114,7 @@ class Pointer:
                 f"the pointer is at {x},{y} and does not come to {place[0]},{place[1]}"
             )
         self._save(found)
+        return monotonic() - self.sent
 
     def hold_at(self, place: Place, pause: float) -> None:
         """Bring the pointer to a place, and see that it is still there after a pause."""
@@ -163,6 +170,7 @@ class Pointer:
 
     def _send(self, dx: int, dy: int) -> None:
         self.guest.move_mouse(dx, dy)
+        self.sent = monotonic()
         self.sleep(PACKET_S)
 
     def _settled(self, known: list[Spot], before: Place, size: Place) -> tuple[Place, bool]:
