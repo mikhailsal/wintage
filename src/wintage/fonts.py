@@ -47,25 +47,40 @@ STROKE = 2  # pixels: that of a bold letter
 
 @dataclass(frozen=True)
 class Glyph:
-    """One picture of a font and every character it stands for (Latin and Cyrillic "a")."""
+    """One picture of a font and every character it stands for (Latin and Cyrillic "a").
+
+    A letter may reach out of its cell, as the tail of a slanted "f" does: ``before`` are its
+    columns to the left of the cell and ``after`` those to the right. Bitmap fonts have none.
+    """
 
     chars: str
     columns: tuple[int, ...]  # one integer per pixel column; bit 0 is the top row
+    before: tuple[int, ...] = ()  # the first one is drawn
+    after: tuple[int, ...] = ()  # the last one is
     ink: int = field(init=False)  # how many pixels are drawn
     distinct: bool = field(init=False)  # a letter or digit that no stray stroke looks like
 
     def __post_init__(self) -> None:
         """Work these out once: reading a screen asks for them all the time."""
-        ink = sum(column.bit_count() for column in self.columns)
-        drawn = [column for column in self.columns if column]
+        drawn = [column for column in self.picture if column]
+        ink = sum(column.bit_count() for column in drawn)
         box = len(set(drawn)) == 1 and len(drawn) > STROKE  # a bold "Ш" may be one: any background
+        leaning = len(self.picture) > self.width and sum(drawn).bit_count() == ink  # a slanted "l"
         letter = any(char.isalnum() for char in self.chars)
         object.__setattr__(self, "ink", ink)
         object.__setattr__(
             self,
             "distinct",
-            letter and ink >= MIN_LETTER_INK and len(drawn) >= MIN_LETTER_COLUMNS and not box,
+            letter
+            and ink >= MIN_LETTER_INK
+            and len(drawn) >= MIN_LETTER_COLUMNS
+            and not (box or leaning),
         )
+
+    @property
+    def picture(self) -> tuple[int, ...]:
+        """All the columns, with those out of the cell."""
+        return (*self.before, *self.columns, *self.after)
 
     @property
     def width(self) -> int:

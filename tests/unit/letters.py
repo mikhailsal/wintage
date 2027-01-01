@@ -49,6 +49,23 @@ def make_font() -> Font:
     return Font("Test", HEIGHT, ASCENT, bold=False, glyphs=(*glyphs, Glyph(" ", (0,) * SPACE)))
 
 
+def slanted(font: Font) -> Font:
+    """Return the font leaning to the right: its letters reach out of their cells at both sides."""
+    glyphs = []
+    for glyph in font.glyphs:
+        drawn: dict[int, int] = {}
+        for x, column in enumerate(glyph.columns):
+            for y in range(font.height):
+                if column >> y & 1:
+                    at = x + (ASCENT - 1 - y + 1) // 2 - 1
+                    drawn[at] = drawn.get(at, 0) | 1 << y
+        first, last = min([0, *drawn]), max([glyph.width - 1, *drawn])
+        columns = tuple(drawn.get(x, 0) for x in range(first, last + 1))
+        end = glyph.width - first
+        glyphs.append(Glyph(glyph.chars, columns[-first:end], columns[:-first], columns[end:]))
+    return Font("Slanted", font.height, font.ascent, font.bold, tuple(glyphs))
+
+
 @dataclass
 class Canvas:
     """A picture to paint letters on."""
@@ -78,12 +95,13 @@ class Canvas:
         x, top = place
         for index, char in enumerate(text):
             glyph = next(glyph for glyph in font.glyphs if char in glyph.chars)
-            for column in glyph.columns:
-                bits = column | (1 << ASCENT + 1 if index == hot else 0)
+            for at, column in enumerate(glyph.picture, x - len(glyph.before)):
+                inside = x <= at < x + glyph.width
+                bits = column | (1 << ASCENT + 1 if index == hot and inside else 0)
                 for y in range(font.height):
                     if bits >> y & 1:
-                        self.dot(x, top + y, colour)
-                x += 1
+                        self.dot(at, top + y, colour)
+            x += glyph.width
         return x
 
     def image(self) -> RgbImage:

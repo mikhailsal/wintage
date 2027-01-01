@@ -206,6 +206,30 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P4
 **Depends on:** None
 
+### Click a text in a field
+
+**What:** `click "a text"` where the pointer is no arrow: in a field of a dialog, in a box of Paint.
+
+**Why:** It is refused ("is not on the screen") though the text is there and `find` has just told its place. `click --at` with that place works.
+
+**Context:** `_spot` in `src/wintage/clicking.py` puts the pointer on the lowest row of the text, for an arrow hangs down from there. The pointer for text lies around its place and hides a letter of the line, so the line looks changed and is read again with a "�". Seen on 2027-01-01 in "Запуск программы" and in Paint of Windows 98.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### A click on "OK" that was refused once
+
+**What:** Find out why a first `click "^OK$"` ended with "is not on the screen" though the button was there, and read before.
+
+**Why:** A click that is refused now and then stops a recipe or a test, and nobody can tell it from a real fault.
+
+**Context:** Seen once, on 2027-01-01 in Windows 98 in 24 bits with Notepad, Calculator and the properties of the screen open. It was the first click of that run after a refused one on a text that was there twice; the pointer, not used before in the run, stood over the button (its tip at 256,460, the lowest row of the text's cell 249,448,15,13). Not seen again in 5 tries with that reader and 4 with the one before it, also after a minute with no input. On a picture of that screen with the pointer painted at 1520 places around the button both readers read the same, and "OK" cannot be read at 684 of them. Not known: whether the click looked before the pointer was moved aside, or the button was being drawn. Next time keep the picture that the click was refused on.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ### Labels that are not told of
 
 **What:** Tell of a click on a mere label in more cases: a checkbox or a radio button with no title of its own and its words beside it, the second line of a label under a button, a button that is no window of the class `Button` (Visual Basic, Delphi, a picture that a program draws itself), a label in a font that is not read.
@@ -259,7 +283,7 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 **Why:** `text`, `find` and `wait` read bitmap fonts only (menus, dialogs, Notepad), so an agent still needs a screenshot there.
 
-**Context:** At a fixed size without smoothing the letters are fixed pictures too, but the rasterizer with its hinting makes them. A way: draw each needed face and size once in the guest and cut the glyphs from the screen (kept in `var/`, like the fonts). `Reader` takes any `Font`, so only the glyphs are missing.
+**Context:** At a fixed size without smoothing the letters are fixed pictures too, but the rasterizer with its hinting makes them. A way: draw each needed face and size once in the guest and cut the glyphs from the screen (kept in `var/`, like the fonts). `Reader` takes any `Font`, and its letters may reach out of their cells (`Glyph.before`, `after`), so only the glyphs are missing. Trim the cells to the height of plain letters: in TrueType lines they overlap.
 
 **Effort:** M
 **Priority:** P4
@@ -283,7 +307,7 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 **Why:** They stand among the real lines and cost an agent time.
 
-**Context:** `without_scraps` in `src/wintage/found.py` drops lines with few letters in a row between the holes. On a screenshot of one home page 59 lines are left of 159, 8 of them with holes; a stricter rule began to drop real lines with a letter under the mouse pointer.
+**Context:** `without_scraps` in `src/wintage/found.py` drops lines with few letters in a row between the holes. On a screenshot of one home page 59 lines are left of 159, 8 of them with holes; a stricter rule began to drop real lines with a letter under the mouse pointer. To drop a piece of four letters with ink beside it was tried on 2027-01-01 and taken back: a label partly under the pointer looks the same, and without it the click goes to the same label in another window.
 
 **Effort:** S
 **Priority:** P4
@@ -300,6 +324,30 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Effort:** S
 **Priority:** P3
 **Depends on:** None
+
+### What follows a covered letter in a slanted font
+
+**What:** Go on reading a word of a slanted font after a letter that the mouse pointer covers.
+
+**Why:** The rest of that word is lost up to the next space; in an upright font only the covered letter is.
+
+**Context:** A word is begun where a stroke has nothing to its left (`Starts.on` in `src/wintage/glyphtree.py`), and its first column must be the letter's alone. In a slanted font the neighbour draws into that column. It matters only once slanted TrueType fonts are read.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** Text in TrueType fonts outside web pages
+
+### A first word "I" in a slanted font
+
+**What:** Read the "I" before a text in a slanted font ("I agree").
+
+**Why:** `strokes.py` finds it by the pixels of its cell alone, and a slanted one has some outside, so such a font is left out there: the text comes without its "I".
+
+**Context:** `_is_stroke` and `_is_drawn` would have to look at `Glyph.before` and `after` too, and the space after it holds ink of the "I" and of the next letter. To be done first when TrueType fonts are read.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** Text in TrueType fonts outside web pages
 
 ### The active window: known gaps
 
@@ -520,7 +568,22 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P3
 **Depends on:** None
 
+### A unit test of the MCP relay that fails now and then
+
+**What:** Make `test_calls_at_once_keep_their_files_apart` in `tests/unit/test_mcp_relay.py` independent of time.
+
+**Why:** It fails in about one run of six on a busy computer, and with it `make check` and a push.
+
+**Context:** Seen on 2027-01-01 on main, 3 times in 18 runs. It cancels the call 100 that works and then the call 101 that waits behind it: 101 may have begun, or ended, before its cancelling comes. To cancel 101 first should do.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
 ## Completed
+
+### Text on the ground of a game
+**Completed:** 2027-01-01. On a screen with more than 32 colours `text`, `find`, `wait` and `click` also look at the 20 that Windows always has and at 32 more that have the most upright strokes, so most texts of two letters and more over grass, stone and photos are no longer passed by, and most such screens are read in about half the time (`colours.py`, `glyphtree.py`, `words.py`). On any screen a letter whose left edge looks like another one is read at the beginning of a word ("Цена" in MS Serif was `l�ена`). A single letter that stands alone there is mostly still not read: it has ink of its colour next to it. A few such screens with up to 64 colours take longer than before (the slowest one seen: 5.4 s instead of 3.7 for the whole command).
 
 ### The mouse in a turn
 **Completed:** 2027-01-01. `turn` takes moves of the mouse, in the command, MCP, tests and recipes: `click@300,200`, `right-click@`, `double-click@`, `shift-click@`, `move@799,300:1`, `drag@100,100..300,250`, and `aim@+40,0` for a game that aims with it (`moves.py`). The pointer's way is computed, not felt out (`leading.py`), and the answer tells how much of the guest's time it took.
