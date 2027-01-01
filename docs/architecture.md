@@ -92,11 +92,29 @@
     a cursor-sized change counts only after it has lasted a second, so blinking cursors do not;
   - health (`health.py`): run state, CPU mode from `info registers`, the BIOS tick count at
     0x46C; a count standing still in real mode means interrupts no longer arrive (a hang);
-  - turns (`turns.py`): QEMU's `stop` and `cont` around the keys of a move, so a game stands still while an agent
-    looks at its picture. The guest's clock stands too: 40 turns of 0.1 s with pauses between them were 4.05 s
-    here and 4.01 s there. A machine is between turns when QEMU says `paused`, nothing else is kept; what needs
-    the guest to run (a click, a wait, another CD) lets it run meanwhile (`awake`). QEMU refuses keys while it is paused,
-    so none is lost unseen;
+  - turns (`turns.py`, the moves as they are written: `moves.py`): QEMU's `stop` and `cont` around the moves, so a game
+    stands still while an agent looks at its picture. The guest's clock stands too: 40 turns of 0.1 s with pauses
+    between them were 4.05 s here and 4.01 s there. A machine is between turns when QEMU says `paused`, nothing else
+    is kept; what needs the guest to run (a click, a wait, another CD) lets it run meanwhile (`awake`). QEMU refuses
+    keys while it is paused, so none is lost unseen;
+  - the pointer in a turn (`leading.py`): its way is the guest's time too, so it is computed, where `pointer.py` feels
+    its way. Windows 95 and 98 make one pixel of a unit in reports of 1 or 2 units, and two from 3 units on, for each
+    axis alone, up to 127 units a report. Each report goes out when the keyboard controller says that the one before was
+    read (sent at once, one in some was lost; so, one in a hundred or fewer). Then the place in the memory must be the
+    pixel. If it is not, a report was lost, or the guest makes something else of a unit, or it is late. To tell the
+    first two apart the first fast report of a turn goes out alone: of one report all comes or nothing. And nothing
+    more is sent until the place has stood still for 0.5 s with all reports read: if a report that was only late
+    came together with the one sent in its stead, the pointer would be at the pixel for a moment between the two,
+    and the button would go down beside it. So late may a guest be, then, and no later. Measured on another
+    computer, from when a report was read until the place changed, 120 reports each: 4 ms as a rule, 26 ms at most;
+    with the guest on one processor together with six busy loops 46 ms at most in Windows 98, 52 ms in Windows 95.
+    Each wait has an end by the clock (2 s to come to rest, 20 s for a place, 60 s for all ways of a turn): a
+    program may move the pointer all the time, and the place may be that of an earlier start. The report of 86 units
+    to the left and none up or down is never taken by Windows 98 (its bytes end in AA 00, as when a mouse was just
+    plugged in), so it goes out in two halves. Of the places in the memory that follow the pointer, some are copies
+    that are 0.2 s late or more: the first turn waits 0.5 s for them, goes two pixels aside and back, and keeps the
+    one place that shows it first. A button comes to the guest after the moves before it, so the place is looked at
+    once more while the button is down: if it is another one, the turn is broken off, and a drag called off;
   - saved states: HMP `savevm`/`loadvm` inside the qcow2 disk.
 - **Throwaway runs** (`throwaway.py`): `var/<name>/runs/<run>/` holds a machine whose disk is a
   qcow2 overlay, so the base disk is only read. A ready point, `var/<name>/ready/<tag>/`, is a

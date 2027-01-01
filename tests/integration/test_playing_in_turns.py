@@ -6,7 +6,9 @@ It needs the owner's Windows, so it runs only where there is a ready point ``des
 
 from __future__ import annotations
 
+import re
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -69,3 +71,41 @@ def test_what_needs_the_guest_to_run_works_between_turns(vm: Vm, tmp_path: Path)
     assert vm.status() == "paused"
     vm.turn("ctrl", go_on=True)
     assert vm.status() == "running"
+
+
+def test_the_mouse_plays_its_part_of_a_turn(vm: Vm) -> None:
+    vm.wait(WaitSpec(stable=2))
+    # With a look after each stretch the way took 0.8 s. The first turn of a run rests 0.5 s more.
+    for x, y, most in ((431, 257, 1.3), (333, 142, 0.8)):
+        # The menu of the desktop opens with its corner exactly at the pointer.
+        opened = vm.turn(f"right-click@{x},{y}", ":0.7")
+        assert opened.ok, opened.message
+        assert opened.changed is not None, opened.message
+        assert (opened.changed.x, opened.changed.y) == (x, y), opened.message
+        told = re.match(
+            r"([\d.]+) s of its time went by, ([\d.]+) s of them on the way", opened.message
+        )
+        assert told is not None, opened.message
+        assert float(told[2]) < most, opened.message
+        assert vm.status() == "paused"
+        vm.turn("esc", ":0.5")
+    vm.perform(Step(keys=("meta_l-r",), wait=WaitSpec(window="^Запуск программы$", stable=1)))
+    active = vm.front().active
+    assert active is not None
+    assert active.region is not None
+    before = active.region
+    title = before.x + 60, before.y + 10
+    moved = vm.turn(f"drag@{title[0]},{title[1]}..+150,-200:0.5", ":0.3")
+    assert moved.ok, moved.message
+    active = vm.front().active
+    assert active is not None
+    assert active.region == replace(before, x=before.x + 150, y=before.y - 200), moved.message
+
+
+def test_a_turn_that_cannot_lead_the_pointer_leaves_the_machine_still(vm: Vm) -> None:
+    broken = vm.turn("up", "shift-click@5000,20", go_on=True)
+    assert not broken.ok
+    assert "5000,20 is outside" in broken.message
+    assert vm.status() == "paused"
+    aimed = vm.turn("aim@+50,0:0.2")
+    assert aimed.ok, aimed.message

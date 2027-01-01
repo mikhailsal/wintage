@@ -23,7 +23,7 @@ from wintage.matching import SlowPatternError
 from wintage.pagelink import look_at_page
 from wintage.pointer import NOT_CLICKED, NotClickedError
 from wintage.qmp import QmpError
-from wintage.turns import Turn, awake, stands_still, take
+from wintage.turns import BrokenOffError, Turn, awake, stands_still, take
 from wintage.typist import (
     NOT_TYPED,
     NOTHING_DONE,
@@ -157,16 +157,23 @@ def _take_turn(vm: Vm, turn: Turn, sleep: Sleep) -> Outcome:
     try:
         with telling_loss():
             before = vm.frame()
-            frames = take(vm, turn, sleep)
+            try:
+                taken = take(vm, turn, sleep)
+            except BrokenOffError as error:
+                message = f"TURN BROKEN OFF {error}; the machine stands still, nothing is pressed"
+                frame = vm.frame()
+                changed = diff_box(before, frame)
+                return Outcome(
+                    ok=False, message=message, frame=frame, changed=changed, frames=(frame,)
+                )
     except MachineStateError as error:
         return Outcome(ok=False, message=f"MACHINE STOPPED OR HUNG: {error}", frame=None)
+    frames = taken.pictures
     changed = diff_box(before, frames[-1])
     seen = "" if changed or not turn.moves else "; nothing changed on the screen"
     now = "runs on" if turn.go_on else "stands still until the next turn"
-    message = f"{turn.seconds:g} s of its time went by{seen}; the machine {now}"
-    return Outcome(
-        ok=True, message=message, frame=frames[-1], changed=changed, frames=tuple(frames)
-    )
+    message = f"{taken.told}{seen}; the machine {now}"
+    return Outcome(ok=True, message=message, frame=frames[-1], changed=changed, frames=frames)
 
 
 def _perform(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[Outcome, Missed | None]:

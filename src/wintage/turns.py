@@ -1,9 +1,10 @@
-"""Turns: the machine stands still while its driver thinks, and runs only for the keys of a move.
+"""Turns: the machine stands still while its driver thinks, and runs only for its moves.
 
 A person plays a game at its own speed. An agent looks at a picture for seconds, and by then the
 monster has fired. So between two turns QEMU is paused: the guest's clock stands still with it, and
 a program cannot tell. A turn is a list of moves: ``up:0.5`` keeps a key down for half a second of
-the guest's time, ``left-up:0.2`` two of them, ``:0.3`` lets the time pass with nothing pressed.
+the guest's time, ``left-up:0.2`` two of them, ``:0.3`` lets the time pass with nothing pressed,
+``click@300,200`` is one of the mouse (:mod:`wintage.moves` has them all).
 
 That QEMU is paused is the whole mark of it, nothing else is kept. What needs the guest to run (a
 click, a wait) lets it run for as long as that takes (:func:`awake`).
@@ -15,52 +16,33 @@ import contextlib
 import math
 import time
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from wintage.holding import REPEAT_AFTER_S, REPEAT_S, held_down
-from wintage.keys import key_events, parse_combo
+from wintage.keys import button_events, call_off_events, key_events
+from wintage.leading import LEAD_S, Leader
+from wintage.moves import LONGEST_TURN_S, Move
+from wintage.pointer import NotClickedError
 from wintage.qmp import QmpError
+from wintage.typist import NOTHING_DONE
 from wintage.uptake import unread
 from wintage.waiting import MachineStateError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from contextlib import AbstractContextManager
 
+    from wintage.moves import Mouse
     from wintage.png import RgbImage
+    from wintage.pointer import Place
     from wintage.qmp import QmpClient
     from wintage.uptake import Sleep
     from wintage.vm import Vm
 
 STILL = "paused"  # QEMU's own word for it
-PRESS_S = 0.1  # of a move that names only keys
-LONGEST_TURN_S = 60.0
 MOST_FRAMES = 9
 _NOW_S = 1e-4  # what is due so soon is due: no sleep is that short
-
-
-@dataclass(frozen=True)
-class Move:
-    """Keys that are down together, and for how long; none: the time only passes."""
-
-    keys: tuple[str, ...]
-    seconds: float
-
-    @classmethod
-    def parse(cls, written: str) -> Move:
-        """Read ``up:0.5``, ``left-up:0.2``, ``spc`` or ``:0.3``."""
-        combo, colon, after = written.strip().partition(":")
-        try:
-            seconds = float(after) if colon else PRESS_S
-        except ValueError:
-            seconds = math.nan
-        if not 0 < seconds <= LONGEST_TURN_S:  # so nan is refused too
-            raise ValueError(
-                f"bad move {written!r}: keys:seconds, such as up:0.5, left-up:0.2, or :0.3 with "
-                "nothing pressed"
-            )
-        if not combo.isascii():
-            raise ValueError(f"bad move {written!r}: a turn does not change the keyboard layout")
-        return cls(parse_combo(combo) if combo else (), seconds)
 
 
 @dataclass(frozen=True)
@@ -87,8 +69,8 @@ class Turn:
 
     @property
     def seconds(self) -> float:
-        """Return how much of the guest's time it takes."""
-        return sum(move.seconds for move in self.parsed)
+        """Return how much of the guest's time it takes, without the way of the pointer."""
+        return sum(move.lasts for move in self.parsed)
 
     def describe(self) -> str:
         """Return it in words, for messages."""
@@ -123,61 +105,201 @@ def stand_still(qmp: QmpClient) -> None:
         qmp.execute("stop")
 
 
-def take(vm: Vm, turn: Turn, sleep: Sleep) -> list[RgbImage]:
-    """Make the moves; return the pictures, the last one of the machine as it stands then.
+class BrokenOffError(Exception):
+    """The mouse could not do its part of a turn: the moves after it were not made."""
+
+
+@dataclass(frozen=True)
+class Taken:
+    """What came of a turn."""
+
+    pictures: tuple[RgbImage, ...]  # the last one is of the machine as it stands then
+    told: str  # how much of the guest's time went by, and what became of the pointer
+
+
+def take(vm: Vm, turn: Turn, sleep: Sleep) -> Taken:
+    """Make the moves.
 
     However it ends, the machine stands still afterwards, unless the turn was to go on.
     """
     if (status := vm.status()) not in ("running", STILL):
         raise MachineStateError(f"no turn: the machine is not running ({status})")
     clock = _Clock(vm, sleep, turn)
-    if turn.moves:
-        with awake(vm, still=True):
-            clock.start()
-            for move in turn.parsed:
-                clock.make(move)
-    else:  # not for a moment does it run
-        vm.qmp.execute("stop")
+    try:
+        clock.play()
+    except NotClickedError as error:
+        raise BrokenOffError(clock.blame(error)) from error
     last = vm.frame()
     late = turn.frames - 1 - len(clock.pictures)  # on a busy computer their time may be over
-    pictures = [*clock.pictures, *[last] * late, last]
+    pictures = (*clock.pictures, *[last] * late, last)
+    told = clock.tell()
     if turn.go_on:
         vm.qmp.execute("cont")
-    return pictures
+    return Taken(pictures, told)
 
 
 @dataclass
 class _Clock:
-    """The guest's time in a turn. It stands still while a picture is taken."""
+    """The guest's time in a turn. It stands still while a picture is taken.
+
+    The way of the pointer is counted for itself: the moves and the pictures keep their times.
+    """
 
     vm: Vm
     sleep: Sleep
     turn: Turn
     pictures: list[RgbImage] = field(default_factory=list)
+    spent: float = 0.0  # in all, once it is over
+    led: float = 0.0  # on the way of the pointer
+    _number: int = 0  # of the move that is being made
     _planned: float = 0.0  # when the move ends; a move that took longer shortens the next one
     _before: float = 0.0
     _since: float = 0.0
 
-    def start(self) -> None:
-        self._since = time.monotonic()
+    @cached_property
+    def leader(self) -> Leader:
+        """What leads the pointer."""
+        return Leader(self.vm, self.sleep, self._standing)
+
+    def play(self) -> None:
+        """Make all the moves."""
+        moves = self.turn.parsed
+        places = [place for move in moves if move.mouse for place in move.mouse.path]
+        if places or not moves:  # with no moves it does not run for a moment
+            self.vm.qmp.execute("stop")
+        if places:
+            self.leader.prepare(places)
+        if not moves:
+            return
+        with awake(self.vm, still=True):
+            self._since = time.monotonic()
+            try:
+                if places and not self.leader.knows:
+                    with self._leading():
+                        self.leader.find()
+                for move in moves:
+                    self._number += 1
+                    self._make(move)
+            finally:
+                self.spent = self._ran() + self.led
+
+    def tell(self) -> str:
+        """Say how much time went by: as planned for keys, as measured with the mouse."""
+        if not any(move.mouse for move in self.turn.parsed):
+            return f"{self.turn.seconds:g} s of its time went by"
+        told = f"{self.spent:.2f} s of its time went by"
+        if self.led:
+            found = ", which had to be found first" if self.leader.searched else ""
+            told += f", {self.led:.2f} s of them on the way of the pointer{found}"
+        return f"{told}{self.leader.settle()}"
+
+    def blame(self, error: NotClickedError) -> str:
+        """Say which move could not be made."""
+        moves = self.turn.moves
+        if not self._number:  # a search has moved the pointer and taken time
+            undone = "" if self.spent else NOTHING_DONE
+            return f"before its first move: {error}{self._cost()}{undone}"
+        which = f"at move {self._number} of {len(moves)}, {moves[self._number - 1]}"
+        return f"{which}: {error}{self._cost()}"
+
+    def _cost(self) -> str:
+        return f"; {self.spent:.2f} s of its time went by" if self.spent else ""
 
     def _ran(self) -> float:
         return self._before + time.monotonic() - self._since
 
-    def make(self, move: Move) -> None:
-        """Keep the keys of a move down for its time."""
-        self._planned += move.seconds
-        if not move.keys:
-            self._pass(())
-            return
-        down, up = key_events(move.keys, down=True), key_events(move.keys[::-1], down=False)
-        with held_down(self.vm.qmp, down, up):
-            self._pass(move.keys[-1:])
+    def _make(self, move: Move) -> None:
+        """Keep the keys of a move down for its time, and do what the mouse does meanwhile."""
+        with self._keys_down(move.keys):
+            if move.mouse is None:
+                self._planned += move.lasts
+                self._pass(move.keys, self._planned)
+            else:
+                self._use_mouse(move, move.mouse)
 
-    def _pass(self, key: tuple[str, ...]) -> None:
-        """Let the time of the move pass; a key that is down comes again, as from a keyboard."""
-        repeat = self._ran() + REPEAT_AFTER_S if key else math.inf
-        while (left := self._planned - self._ran()) > _NOW_S:
+    def _keys_down(self, keys: tuple[str, ...]) -> AbstractContextManager[None]:
+        if not keys:
+            return contextlib.nullcontext()
+        down, up = key_events(keys, down=True), key_events(keys[::-1], down=False)
+        return held_down(self.vm.qmp, down, up)
+
+    def _use_mouse(self, move: Move, mouse: Mouse) -> None:
+        """Bring the pointer there first: the time of the move begins then."""
+        if mouse.path:
+            self._lead(mouse.path[0])
+        begin = max(self._planned, self._ran())
+        end, self._planned = begin + move.seconds, begin + move.lasts
+        drag = len(mouse.path) > 1
+        if mouse.double:
+            with self._button_down(mouse, move.keys):
+                self._check_pressed(mouse)
+                self._pass(move.keys, begin + move.seconds / 3)
+            self._pass(move.keys, begin + move.seconds * 2 / 3)
+        with self._button_down(mouse, move.keys, drag=drag):
+            self._check_pressed(mouse)
+            if mouse.way:
+                self.leader.move_by(mouse.way)
+            if drag:
+                self._drag(move, mouse.path, begin)
+            self._pass(move.keys, end)
+            if drag:
+                with _called_off():
+                    self.leader.check_there("before the button went up")
+        self._pass(move.keys, self._planned)
+
+    def _check_pressed(self, mouse: Mouse) -> None:
+        """Look whether it was the right place: that goes off the time the button stays down."""
+        if mouse.button and not mouse.path:
+            self.leader.taken()  # down and up must not come together
+        elif mouse.button:
+            with _called_off() if len(mouse.path) > 1 else contextlib.nullcontext():
+                self.leader.check_pressed()
+
+    def _button_down(
+        self, mouse: Mouse, keys: tuple[str, ...], *, drag: bool = False
+    ) -> AbstractContextManager[None]:
+        """Hold the button, if there is one. A drag that fails is called off: nothing is dropped."""
+        if mouse.button is None:
+            return contextlib.nullcontext()
+        self.leader.taken()  # the keys too: the program is to hear of them before the button
+        down, up = (button_events(mouse.button, down=each) for each in (True, False))
+        off = call_off_events(mouse.button, keys) if drag else None
+        return held_down(self.vm.qmp, down, up, off)
+
+    def _drag(self, move: Move, path: tuple[Place, ...], begin: float) -> None:
+        """Go from place to place, and rest at each: a program may look only now and then.
+
+        A way of one stretch has a stop in its middle: many a program takes the first move only for
+        the sign that something is dragged.
+        """
+        start, *stops = path
+        if len(stops) == 1:
+            stops.insert(0, ((start[0] + stops[0][0]) // 2, (start[1] + stops[0][1]) // 2))
+        rest = move.seconds / (len(stops) + 1)
+        for number, stop in enumerate(stops, 1):
+            self._pass(move.keys, begin + rest * number)
+            with _called_off():
+                self._lead(stop)
+
+    def _lead(self, place: Place) -> None:
+        with self._leading():  # all ways of a turn together have the limit that its moves have
+            self.leader.lead(place, min(LEAD_S, LONGEST_TURN_S - self.led))
+
+    @contextlib.contextmanager
+    def _leading(self) -> Iterator[None]:
+        """Count this time for itself."""
+        start = self._ran()
+        try:
+            yield
+        finally:
+            took = self._ran() - start
+            self.led += took
+            self._before -= took
+
+    def _pass(self, keys: tuple[str, ...], end: float) -> None:
+        """Let the time pass; the last key that is down comes again, as from a keyboard."""
+        repeat = self._ran() + REPEAT_AFTER_S if keys else math.inf
+        while (left := end - self._ran()) > _NOW_S:
             self.sleep(
                 max(0.0, min(left, repeat - self._ran(), self._next_picture() - self._ran()))
             )
@@ -185,7 +307,7 @@ class _Clock:
                 self._take_picture()
             if repeat - self._ran() < _NOW_S:
                 if not unread(self.vm):  # see keep_down
-                    self.vm.qmp.execute("input-send-event", key_events(key, down=True))
+                    self.vm.qmp.execute("input-send-event", key_events(keys[-1:], down=True))
                 repeat = self._ran() + REPEAT_S
 
     def _next_picture(self) -> float:
@@ -195,13 +317,28 @@ class _Clock:
         return self.turn.seconds * number / frames if number < frames else math.inf
 
     def _take_picture(self) -> None:
+        with self._standing():
+            self.pictures.append(self.vm.frame())
+
+    @contextlib.contextmanager
+    def _standing(self) -> Iterator[None]:
+        """Let the guest stand still for something, and its time too."""
         self.vm.qmp.execute("stop")
         self._before = self._ran()
         try:
-            self.pictures.append(self.vm.frame())
+            yield
         finally:  # the keys can go up only while the machine runs
             _run_on(self.vm.qmp)
             self._since = time.monotonic()
+
+
+@contextlib.contextmanager
+def _called_off() -> Iterator[None]:
+    """Say what becomes of a drag that fails; `held_down` does it."""
+    try:
+        yield
+    except NotClickedError as error:
+        raise NotClickedError(f"the drag was called off with esc: {error}") from error
 
 
 def _run_on(qmp: QmpClient) -> None:
