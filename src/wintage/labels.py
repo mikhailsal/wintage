@@ -10,8 +10,8 @@ alarm is worse than none, so all of this must hold:
 
 - the place is bare: of a dialog or of a window of the program's own making, with nothing but static
   texts and group boxes there, and the window takes clicks at all;
-- what stands nearest to the text, of all that the window holds, is a push button that can be
-  pressed, no farther than half its height, in the same row or right above or below;
+- what stands clearly nearest to the text, of all that the window holds, is a push button that can
+  be pressed, no farther than half its height, in the same row or right above or below;
 - the button is as small as a picture, and no text is on it: it has no title, or does not show it;
 - no other text is nearer to the button, or as near on another side of it.
 
@@ -52,6 +52,7 @@ if TYPE_CHECKING:
 
 DEPTH_MAX = 32  # windows in windows; more means that the lists are broken
 WIDEST = 2  # times its height: an icon is about as wide as high, a button with words is wider
+CLEARLY = 4  # pixels: what is less far apart than that stands as near as the other
 REACH, LINE = 400, 24  # pixels: a label is not wider, a line of it not higher
 STATIC, BUTTON = "Static", "Button"
 # Windows' own windows with texts that do take clicks: tabs, bars, lists, fields, the shell, pages.
@@ -302,10 +303,11 @@ def _button_of(
         return None
     if gap > button.region.height // 2:
         return None
-    if len(near) > 1 and _gap(text, near[1].region) == gap:
+    if len(near) > 1 and _gap(text, near[1].region) < gap + CLEARLY:
         return None
     for other in others:
         distance = _gap(other, button.region)
-        if distance < gap or (distance == gap and _side(other, button.region) != side):
+        same_side = _side(other, button.region) == side  # another line of the label
+        if distance < (gap if same_side else gap + CLEARLY):
             return None
     return button

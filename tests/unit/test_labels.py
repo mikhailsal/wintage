@@ -183,7 +183,8 @@ def test_a_hidden_button_is_not_told(tmp_path: Path) -> None:
         ("Static", (321, 184, 480, 220), NOTIFY),  # a static text that takes clicks
         ("SysListView32", (270, 180, 600, 400), 0),
         ("Edit", (466, 184, 600, 220), 0),  # the label of a field: nearer than the button
-        ("Edit", (471, 184, 600, 220), 0),  # as near
+        ("Edit", (473, 184, 600, 220), 0),  # about as near
+        ("Button", (473, 184, 509, 220), 0),  # between two buttons
     ],
 )
 def test_a_text_that_belongs_to_something_else_is_not_told(
@@ -197,7 +198,7 @@ def test_a_text_that_belongs_to_something_else_is_not_told(
     "other",
     [
         (200, 190, 72, 16),  # nearer to the button, on its other side
-        (200, 190, 69, 16),  # as near there
+        (200, 190, 67, 16),  # about as near there
         (285, 194, 20, 16),  # on the button
     ],
 )
