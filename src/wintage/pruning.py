@@ -29,6 +29,11 @@ def owned(folder: Path) -> Iterator[None]:
         yield
 
 
+def is_owned(folder: Path) -> bool:
+    """Tell whether the program that will delete a folder still runs."""
+    return (folder / OWNER).exists() and not is_left(folder)
+
+
 def is_left(folder: Path) -> bool:
     """Tell whether the program that owned a folder is gone."""
     try:

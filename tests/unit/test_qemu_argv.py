@@ -39,6 +39,14 @@ def test_win98se_command_line(tmp_path: Path) -> None:
     assert option(argv, "-boot") == ["order=c,once=d"]
 
 
+def test_a_run_goes_on_with_what_it_has_printed(tmp_path: Path) -> None:
+    machine = load_machine(REPO_MACHINES, "win98se")
+    paths = machine_paths(tmp_path, "r", base=tmp_path)
+    argv = build_argv(machine, paths)
+    assert option(argv, "-parallel") == ["chardev:lpt1"]
+    assert option(argv, "-chardev") == [f"file,id=lpt1,path={paths.parallel_file},append=on"]
+
+
 def test_bios_only_command_line(tmp_path: Path) -> None:
     machine = load_machine(REPO_MACHINES, "bios-only")
     argv = build_argv(machine, machine_paths(tmp_path, machine.name))

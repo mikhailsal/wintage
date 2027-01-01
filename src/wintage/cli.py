@@ -22,7 +22,7 @@ wintage save win98se installed       # whole machine state, inside its disk
 wintage load win98se installed
 wintage down win98se
 
-wintage up win98se@try1              # a throwaway run: a layer over the disk, which stays as is
+wintage up win98se@try1              # a throwaway run over the disk; once stopped: again
 wintage ready win98se@try1 desktop   # freeze the run: a point to start other runs from
 wintage up win98se@try2 --ready desktop                    # goes on from there, no boot
 wintage down win98se@try2            # stop the run and delete what it wrote
@@ -119,7 +119,7 @@ def cmd_machines(workspace: Workspace, _args: argparse.Namespace) -> int:
 
 
 def cmd_up(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Start a machine, or a throwaway run of it (``name@run``)."""
+    """Start a machine, or a throwaway run of it (``name@run``), a stopped one too."""
     cdrom = Path(args.cdrom) if args.cdrom else None
     options = StartOptions(args.ready, args.vnc, cdrom, args.boot_once)
     print(bring_up(workspace, args.machine, options))
@@ -340,7 +340,7 @@ def build_parser() -> argparse.ArgumentParser:
         command = sub.add_parser(name, help=text)
         command.add_argument("machine")
         command.set_defaults(handler=handler)
-    up = sub.add_parser("up", help="start a machine")
+    up = sub.add_parser("up", help="start a machine; a stopped run boots again")
     up.add_argument("machine")
     up.add_argument(
         "--cdrom", help="ISO to insert, not the definition's (with --host: of that computer)"

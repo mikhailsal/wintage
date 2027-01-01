@@ -353,17 +353,6 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Effort:** S
 **Priority:** P4
 
-### Two unit tests fail now and then on a busy computer
-
-**What:** Make `test_calls_at_once_keep_their_files_apart` (`tests/unit/test_mcp_relay.py`) and `test_what_cannot_go_is_told_before_anything_is_done` (`tests/unit/test_remote.py`) independent of who is quicker.
-
-**Why:** They stop a push that has nothing to do with them. The second one failed 7 times of 23 with all processors busy.
-
-**Context:** In the first one a call is answered though it was to be cancelled while it waited in line: if the relay begins with it before it reads its cancellation, it is answered. Cancel the waiting one first, perhaps. In the second one the picture that is missing for `--image` is noticed only when it is packed, after ssh has been started; the test wants no ssh at all. `cargo_of` in `src/wintage/remote.py` could look for it, as `check_sources` does for `put`.
-
-**Effort:** S
-**Priority:** P3
-
 ## Files
 
 ### Files out of the guest
@@ -430,6 +419,29 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P3
 **Depends on:** None
 
+### A test of `--host` fails now and then on a busy computer
+
+**What:** Look for the files that a command takes along before `ssh` is started, not after.
+
+**Why:** `test_what_cannot_go_is_told_before_anything_is_done` (`tests/unit/test_remote.py`) fails on a busy computer: 1 of 9 runs, 7 of 23 with all processors busy, and once in `make check`. With a picture that is not there, `ssh` is started for nothing.
+
+**Context:** `remote.run_there` starts `ssh`, and only `Cargo.pack` finds that the picture of `wait --image` is missing; then `ssh` is ended. The test wants to see that it has done nothing, but on a busy computer the stand-in for `ssh` has written its file by then. `Cargo.read` could refuse a missing file, as `Cargo.write` refuses a missing folder.
+
+**Effort:** S
+**Priority:** P3
+
+### A base machine that runs for a moment while a run starts
+
+**What:** Let `up` and `down` of a base machine take the lock that the starts of its runs share.
+
+**Why:** A start looks whether the base machine is off and its disk unchanged, and then starts QEMU. If the base machine is started, writes and is stopped between the two, the run stands on a disk that has changed under its layer. QEMU's own locks see only two machines at once.
+
+**Context:** `throwaway.start_run` and `again.start_again` check under `throwaway.lock`; `targets.bring_up` and `take_down` do not take it for a base machine. It takes a whole start and stop within a part of a second, and nobody has seen it.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
 ### Try LEMU in place of QEMU
 
 **What:** Run the integration tests and a copy of Windows 98 on LEMU (https://github.com/tenox7/lemu), a fork of QEMU for old machines.
@@ -457,6 +469,9 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 ### What lights up under the pointer is no change
 **Completed:** 2027-01-01. After a click `--change`, `until_change` and the wait for the reaction count from the screen with the pointer there and the item under it lit up, also if the program draws that up to 0.28 s late (`hover.py`; earlier, if a picture of the screen takes more than 0.12 s). The button goes down within 0.4 s, before a tooltip comes; if it is late, the message says so. It also says where the change is, whether it is gone again, and what still changed just before the click; a timeout of `--stable` says where the screen moved in the last 5 s.
+
+### Start a stopped run again
+**Completed:** 2027-01-01. `up name@run` of a run whose guest was shut down boots it from its own disk, with the same CD in the drive (`again.py`). Before, 10 minutes of an install were lost with such a run: all that was left was `down`.
 
 ### Windows 95
 **Completed:** 2027-01-01. `wintage build win95` makes the machine `win95` (OSR 2, Russian) from the owner's CD in 13 minutes with no key pressed and no product key. The ready points `desktop` and `browser` and the recipes `ie-setup` and `ie-open` work on it (`docs/win95-install.md`).

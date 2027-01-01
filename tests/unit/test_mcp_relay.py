@@ -241,8 +241,8 @@ def test_calls_at_once_keep_their_files_apart(agent: Agent, home: Path) -> None:
         call = {"name": "act", "arguments": {"machine": machine, **files}}
         agent.send("tools/call", call, 100 + width)
     answers = [agent.heard()]
+    agent.send("notifications/cancelled", {"requestId": 101})  # first, or it may get its turn
     agent.send("notifications/cancelled", {"requestId": 100})
-    agent.send("notifications/cancelled", {"requestId": 101})
     answers.append(agent.heard())
     assert [answer["id"] for answer in answers] == [103, 102]
     said = [answer["result"]["content"][0]["text"] for answer in answers]
