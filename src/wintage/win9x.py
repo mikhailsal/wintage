@@ -233,7 +233,8 @@ class Lists:
                 raise WindowsUnreadError("a broken link in the list of windows")
             yield offset, record
             offset = record.after
-        raise WindowsUnreadError("the list of windows has no end")
+        if offset:
+            raise WindowsUnreadError("the list of windows has no end")
 
     def title(self, record: Record) -> str:
         """Return the title of a window."""

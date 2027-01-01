@@ -341,7 +341,7 @@ class Vm:
         start = self.frame()
         with ready(self, click, start, time.sleep) as aimed:
             press(self, click, aimed, time.sleep)
-        log(self, look(self, click, aimed, start))
+        log(self, look(self, click, aimed, start), time.sleep)
 
     def _held(self, keys: tuple[str, ...]) -> AbstractContextManager[None]:
         """Keep keys down together.

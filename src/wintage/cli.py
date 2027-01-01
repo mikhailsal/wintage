@@ -73,6 +73,7 @@ from wintage.cli_wait import (
     before_input,
     health,
     region,
+    say_failure,
     spec_from_args,
     watch_time,
 )
@@ -478,20 +479,15 @@ def _run(handler: Handler, workspace: Workspace, args: argparse.Namespace) -> in
     try:
         return handler(workspace, args)
     except WaitTimeoutError as error:
-        print(f"wintage: timeout: {error}", file=sys.stderr)
-        return EXIT_TIMEOUT
+        return say_failure(error, EXIT_TIMEOUT, "timeout: ")
     except FailureSeenError as error:
-        print(f"wintage: {error}", file=sys.stderr)
-        return EXIT_FAILED
+        return say_failure(error, EXIT_FAILED)
     except MachineStateError as error:
-        print(f"wintage: {error}", file=sys.stderr)
-        return EXIT_MACHINE
+        return say_failure(error, EXIT_MACHINE)
     except UsageError as error:
-        print(f"wintage: {error}", file=sys.stderr)
-        return EXIT_USAGE
+        return say_failure(error, EXIT_USAGE)
     except (DefinitionError, LaunchError, QmpError, OSError, ValueError) as error:
-        print(f"wintage: {error}", file=sys.stderr)
-        return 1
+        return say_failure(error, 1)
 
 
 if __name__ == "__main__":

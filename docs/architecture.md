@@ -190,9 +190,13 @@
     is a bare place of a window, and the nearest thing to the text is such a button with no title of
     its own, the end of the step tells where the button is; nothing else is clicked and the exit code
     stays. It is told also if something has changed, for a clock or a figure that walks does that too,
-    but not if a text, a window or a picture that was waited for has come, or if the label is gone. A
-    false alarm is worse than a missed one: the whole rule stands at the top of the module. Where the
-    windows are not known (DOS, setup) nothing is asked;
+    but not if a text, a window or a picture that was waited for has come, though the screen may not
+    have come to rest after it, or if the label is gone. After a click with no wait the label is looked
+    at once more half a second later, only if there is something to tell. A false alarm is worse than a
+    missed one: the whole rule stands at the top of the module. Where the windows are not known (DOS,
+    setup) nothing is asked, and whatever goes wrong with the note leaves the step as it was: an error
+    of the step itself comes first on stderr. A machine that stands still between turns does so again
+    before the note is made;
   - a text that is not found may have the pointer on it, left there by the last click: `covering.py`
     puts it beside the text, at the same height (in the same item of a menu), for one more look.
   - a drag (`Drop` in `clicking.py`) looks for its end before the button goes down, and once more if

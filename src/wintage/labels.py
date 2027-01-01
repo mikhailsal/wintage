@@ -13,12 +13,18 @@ alarm is worse than none, so all of this must hold:
 - what stands clearly nearest to the text, of all that the window holds, is a push button that can
   be pressed, no farther than half its height, in the same row or right above or below. Something
   else that may have this label must be some pixels farther;
-- the button is as small as a picture, and no text is on it: it has no title, or does not show it;
-- no other text is nearer to the button, or as near on another side of it.
+- the button is as small as a picture, and no text is on it: it has no title, or only dots, or does
+  not show it;
+- no other text is nearer to the button, or as near on another side of it;
+- a click in the middle of the button would reach it: that is on the screen, with nothing over it.
 
 Windows is asked right after the click, which takes some 25 ms and delays no button. It is told at
 the end of the step, unless what was waited for has come, and only if all is still as it was: a
-window that took the click by itself has another page by then.
+window that took the click by itself has another page by then. So after a click with no wait it is
+looked at once more, half a second later.
+
+It is only a note: whatever goes wrong with it, there is none. Nor does it ask the proxy of a web
+page or search the memory for the windows, and a machine that stands still does not run for it.
 """
 
 from __future__ import annotations
@@ -29,10 +35,11 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from wintage.cells import text_mode
-from wintage.fontfiles import FontsMissingError
-from wintage.image import Region, crop
-from wintage.qmp import QmpError
+from wintage.covering import LEFT, RIGHT
+from wintage.image import Region, crop, diff_box
+from wintage.pagelink import PageView
 from wintage.screentext import ScreenText
+from wintage.turns import stands_still
 from wintage.win9x import (
     MENU,
     SHELL_MENU,
@@ -45,7 +52,7 @@ from wintage.win9x import (
 if TYPE_CHECKING:
     from wintage.clicking import Aimed, Click
     from wintage.png import RgbImage
-    from wintage.pointer import Place
+    from wintage.pointer import Place, Sleep
     from wintage.screentext import TextLine
     from wintage.vm import Vm
     from wintage.waiting import WaitSpec
@@ -55,6 +62,7 @@ DEPTH_MAX = 32  # windows in windows; more means that the lists are broken
 WIDEST = 2  # times its height: an icon is about as wide as high, a button with words is wider
 CLEARLY = 4  # pixels: what is less far apart than that stands as near as the other
 REACH, LINE = 400, 24  # pixels: a label is not wider, a line of it not higher
+LATER_S = 0.5  # a window that took the click has drawn something else by then
 STATIC, BUTTON = "Static", "Button"
 # Windows' own windows with texts that do take clicks: tabs, bars, lists, fields, the shell, pages.
 BUSY = (
@@ -104,7 +112,6 @@ class Bare:
     """A place where a window has nothing that takes clicks, but has a small button near."""
 
     place: Place
-    window: int
     inside: Region
     controls: tuple[Control, ...]
 
@@ -134,7 +141,7 @@ def look(vm: Vm, click: Click, aimed: Aimed, start: RgbImage) -> Missed | None:
         bare = read_known(vm, partial(_bare, target.place))
         if bare is None or text_mode(vm, aimed.frame):  # its windows are still in the memory
             return None
-    except (WindowsUnreadError, QmpError, OSError):  # a lost machine is told by what comes next
+    except Exception:  # noqa: BLE001 - a lost machine is told by what comes next
         return None
     return Missed(bare, aimed.frame, start, target.screen)
 
@@ -145,36 +152,50 @@ def tell(vm: Vm, missed: Missed | None, now: RgbImage | None = None) -> str:
         return ""
     try:
         return _tell(vm, missed, now)
-    except (WindowsUnreadError, FontsMissingError, QmpError, OSError):
+    except Exception:  # noqa: BLE001 - how the step went counts, and is told
         return ""
 
 
-def note(vm: Vm, missed: Missed | None, wait: WaitSpec | None, now: RgbImage | None = None) -> str:
-    """Tell it at the end of a step; ``wait`` is what has come by then, None if nothing has.
+def tell_later(vm: Vm, missed: Missed | None, sleep: Sleep) -> str:
+    """Say it after a click with no wait: the window may still be busy with that click."""
+    told = tell(vm, missed)
+    if not told:
+        return ""
+    try:
+        if stands_still(vm):  # nothing would change
+            return told
+    except Exception:  # noqa: BLE001 - as above
+        return ""
+    sleep(LATER_S)
+    return tell(vm, missed)
+
+
+def unless_came(missed: Missed | None, wait: WaitSpec | None) -> Missed | None:
+    """Forget a click if what it was for has come; ``wait`` is what has come, None if nothing has.
 
     A change proves nothing: a clock or a figure that walks makes one too. A text or a window does.
     """
-    if wait is not None and wait.has_condition and not wait.change:
-        return ""
-    return tell(vm, missed, now)
+    return None if wait is not None and wait.has_condition and not wait.change else missed
 
 
-def log(vm: Vm, missed: Missed | None) -> None:
+def log(vm: Vm, missed: Missed | None, sleep: Sleep) -> None:
     """Tell it to the log: pytest shows that with a test that fails."""
-    if told := tell(vm, missed):
+    if told := tell_later(vm, missed, sleep):
         _LOG.warning("%s", told)
 
 
 def _tell(vm: Vm, missed: Missed, now: RgbImage | None) -> str:
     bare = read_known(vm, partial(_bare, missed.bare.place))
-    if bare is None or bare.window != missed.bare.window:
+    if bare is None:
         return ""
-    screen = missed.screen or vm.read_screen(missed.start)
+    screen = missed.screen or vm.read_screen(missed.start, PageView())  # with no word of the proxy
     if not isinstance(screen, ScreenText):
         return ""
     spot = Region(*bare.place, 1, 1)
     label = next((line for line in screen.lines if line.region.contains(spot)), None)
-    if label is None or not _still_there(label.region, missed.frame, now or vm.frame()):
+    if label is None or not (missed.screen or _stayed(label.region, missed)):
+        return ""
+    if not _still_there(label.region, missed.frame, now or vm.frame()):
         return ""
     others = [
         line.region
@@ -184,7 +205,30 @@ def _tell(vm: Vm, missed: Missed, now: RgbImage | None) -> str:
     button = _button_of(label, others, bare.controls)
     if button is None or button.handle not in {each.handle for each in missed.bare.controls}:
         return ""
-    return _words(label, button)
+    return _words(label, button) if _can_be_clicked(vm, button, missed.frame) else ""
+
+
+def _can_be_clicked(vm: Vm, button: Control, frame: RgbImage) -> bool:
+    """Tell whether a click at the place that is told would reach the button."""
+    x, y = button.region.center
+    if not (0 <= x < frame.width and 0 <= y < frame.height):
+        return False
+    reached = read_known(vm, partial(_reached, (x, y)))
+    return reached is not None and reached[0] == button.handle
+
+
+def _stayed(label: Region, missed: Missed) -> bool:
+    """Tell whether a text stood there until the click: it was read before the pointer set out.
+
+    What the pointer may cover is left out. If the text is no wider than that, nobody knows.
+    """
+    left, right = missed.bare.place[0] - LEFT, missed.bare.place[0] + RIGHT
+    parts = [
+        replace(label, width=left - label.x),
+        replace(label, x=right, width=label.x + label.width - right),
+    ]
+    seen = [part for part in parts if part.width > 0]
+    return bool(seen) and not any(diff_box(missed.start, missed.frame, part) for part in seen)
 
 
 def _still_there(label: Region, before: RgbImage, now: RgbImage) -> bool:
@@ -213,6 +257,22 @@ def _plain(title: str) -> str:
 
 def _bare(place: Place, lists: Lists, tops: Tops) -> Bare | None:
     """Return the window at a place if nothing there takes the click, but a button near may."""
+    reached = _reached(place, lists, tops)
+    if reached is None:
+        return None
+    _, record, taking = reached
+    if lists.kind(record).startswith((*BUSY, MENU, SHELL_MENU)):
+        return None
+    controls = tuple(_control(lists, at, child) for at, child in taking)
+    near = any(each.small_button and _near(place, each.region) for each in controls)
+    return Bare(place, _region(record.client), controls) if near else None
+
+
+def _reached(place: Place, lists: Lists, tops: Tops) -> tuple[int, Record, Tops] | None:
+    """Return the window that a click at a place reaches, with what in it takes clicks.
+
+    None if it reaches none, or only the frame of one, or one that takes no clicks now.
+    """
     handle, record = next(
         ((at, top) for at, top in tops if _shown(top) and _holds(top.corners, place)), (0, None)
     )
@@ -225,11 +285,7 @@ def _bare(place: Place, lists: Lists, tops: Tops) -> Bare | None:
         taking = [(at, child) for at, child in children if not _passes(lists, child)]
         inner = next(((at, each) for at, each in taking if _holds(each.corners, place)), None)
         if inner is None:
-            if lists.kind(record).startswith((*BUSY, MENU, SHELL_MENU)):
-                return None
-            controls = tuple(_control(lists, at, child) for at, child in taking)
-            near = any(each.small_button and _near(place, each.region) for each in controls)
-            return Bare(place, handle, _region(record.client), controls) if near else None
+            return handle, record, taking
         handle, record = inner
     raise WindowsUnreadError("windows without end in each other")
 

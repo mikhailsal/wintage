@@ -4,26 +4,38 @@ from __future__ import annotations
 
 import argparse
 import logging
-from contextlib import contextmanager, nullcontext
-from typing import TYPE_CHECKING, cast
+import struct
+import time
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, NoReturn, cast
 
 import pytest
-from guest98 import CAPTION, DISABLED, VISIBLE, Guest98
+from guest98 import CAPTION, DESKTOP, DISABLED, HEAP, VISIBLE, Drawn, Guest98
 
 from wintage import labels
 from wintage.acting import Step, perform
+from wintage.cli import _run
 from wintage.cli_wait import after_input
 from wintage.clicking import NO_BUTTON, Aimed, Click, Drop, _Target
+from wintage.covering import RIGHT
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region
+from wintage.pagelink import PageView
 from wintage.png import RgbImage
 from wintage.qemu import machine_paths
-from wintage.qmp import QmpError
+from wintage.qmp import QmpClosedError, QmpError
 from wintage.screentext import ScreenText, TextLine
 from wintage.textscreen import TextScreen, VideoState
 from wintage.vm import Vm
-from wintage.waiting import WaitResult, WaitSpec, WaitTimeoutError
+from wintage.waiting import (
+    FailureSeenError,
+    UnwatchedError,
+    WaitResult,
+    WaitSpec,
+    WaitTimeoutError,
+)
 from wintage.win9x import read_front
+from wintage.workspace import Workspace
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -49,10 +61,16 @@ def text(words: str, x: int, y: int, width: int, height: int) -> TextLine:
 class Setup(Guest98):
     """The window of a setup program; its texts are drawn, or static controls too."""
 
-    def __init__(self, paths: Path, kind: str = "SetupClass", **rest: int) -> None:
+    def __init__(
+        self,
+        paths: Path,
+        kind: str = "SetupClass",
+        style: int = VISIBLE | CAPTION,
+        corners: Corners = WINDOW,
+        client: Corners | None = None,
+    ) -> None:
         super().__init__(machine_paths(paths, "m"))
-        style = rest.get("style", VISIBLE | CAPTION)
-        self.window = self.add(kind, "Setup", WINDOW, style=style)
+        self.window = self.add(kind, "Setup", corners, style=style, client=client or corners)
         self.lines = [text("Install", *LABEL)]
         self.shown = GREY
         self.cells: TextScreen | None = None
@@ -61,6 +79,9 @@ class Setup(Guest98):
         self.did: list[str] = []
         self.end: WaitResult | Exception = WaitResult(GREY, None, None, 1.0)
         self.on_press: Callable[[], object] = lambda: None
+        self.state = "running"
+        self.unanswered = False
+        self.given: list[object] = []  # what was given to the reader as the word of the proxy
         self.qmp = self
 
     def child(self, kind: str, title: str, corners: Corners, style: int = 0) -> int:
@@ -73,7 +94,10 @@ class Setup(Guest98):
         return self
 
     def status(self) -> str:
-        return "running"
+        return self.state
+
+    def execute(self, command: str) -> None:
+        self.did.append(command)
 
     def frame(self) -> RgbImage:
         return self.shown
@@ -81,8 +105,10 @@ class Setup(Guest98):
     def text_screen(self) -> TextScreen | None:
         return self.cells
 
-    def read_screen(self, frame: RgbImage, _page: object = None) -> AnyScreen:
+    def read_screen(self, frame: RgbImage, page: object = None) -> AnyScreen:
         self.read += 1
+        self.given.append(page)
+        self.did.append("read")
         if frame is self.unread:
             return ScreenText(())
         return ScreenText(tuple(self.lines))
@@ -148,6 +174,28 @@ def test_a_label_may_stand_over_or_under_its_button(
 ) -> None:
     setup.lines = [text("Install", *label)]
     assert clicked(setup, (295, label[1] + 15)).endswith(f"stands at 295,202 {where} it")
+
+
+def test_a_button_with_dots_for_a_title_is_told(tmp_path: Path) -> None:
+    guest = Setup(tmp_path)
+    guest.child("Button", "...", ICON)
+    assert "a button '...' stands at 295,202 beside it" in clicked(guest.known())
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        (321, 222, 142, 16),  # askew, and near
+        (321, 214, 142, 16),  # beside it, but most of it stands lower
+        (290, 222, 142, 16),  # under it, but most of it stands farther right
+        (279, 222, 10, 16),  # under it, but not under its middle
+    ],
+)
+def test_a_text_askew_to_a_button_is_not_told(
+    setup: Setup, label: tuple[int, int, int, int]
+) -> None:
+    setup.lines = [text("Install", *label)]
+    assert not clicked(setup, (label[0] + 5, label[1] + 8))
 
 
 @pytest.mark.parametrize(
@@ -227,6 +275,48 @@ def test_the_label_of_the_next_button_is_no_rival(tmp_path: Path) -> None:
     assert "a button stands at 460,446 below it" in clicked(guest.known(), (454, 431))
 
 
+def test_a_text_of_another_window_is_no_rival(tmp_path: Path) -> None:
+    guest = Setup(tmp_path, corners=(272, 46, 720, 526))
+    guest.child("Button", "", ICON)
+    guest.lines.append(text("Other", 200, 190, 70, 16))  # nearer to the button, but outside
+    assert clicked(guest.known()) == TOLD
+
+
+@pytest.mark.parametrize(
+    ("window", "client", "button", "label"),
+    [
+        ((-100, 46, 720, 526), None, (-27, 184, 9, 220), (17, 190, 142, 16)),  # off the screen
+        ((80, 46, 720, 700), None, (277, 590, 313, 626), (270, 572, 50, 14)),
+        ((80, 46, 720, 526), (300, 70, 717, 523), ICON, LABEL),  # its middle is cut off
+    ],
+)
+def test_a_button_whose_middle_cannot_be_clicked_is_not_told(
+    tmp_path: Path, window: Corners, client: Corners | None, button: Corners, label: Corners
+) -> None:
+    guest = Setup(tmp_path, corners=window, client=client)
+    guest.child("Button", "", button)
+    guest.lines = [text("Install", *label)]
+    assert not clicked(guest.known(), (label[0] + 30, label[1] + 8))
+
+
+@pytest.mark.parametrize("inside", [True, False])
+def test_a_button_under_another_window_is_not_told(setup: Setup, inside: bool) -> None:  # noqa: FBT001
+    setup.add("Pane", "", (270, 180, 300, 224), parent=setup.window if inside else DESKTOP)
+    assert not clicked(setup)
+
+
+def test_a_hidden_window_on_top_is_as_if_it_were_not_there(setup: Setup) -> None:
+    setup.add("Pane", "", WINDOW, style=0)
+    assert clicked(setup) == TOLD
+
+
+def test_a_text_on_the_frame_of_a_window_is_not_told(tmp_path: Path) -> None:
+    guest = Setup(tmp_path, client=(83, 200, 717, 523))
+    guest.child("Button", "", ICON)
+    assert clicked(guest.known()) == TOLD
+    assert not clicked(guest, (392, 195))  # in its title, perhaps
+
+
 @pytest.mark.parametrize("kind", ["Shell_TrayWnd", "#32768", "BaseBar", "SysTabControl32"])
 def test_windows_with_texts_that_take_clicks_are_not_told(tmp_path: Path, kind: str) -> None:
     guest = Setup(tmp_path, kind)
@@ -250,6 +340,30 @@ def test_a_label_is_read_with_the_pointer_still_elsewhere(setup: Setup) -> None:
     assert labels.tell(as_vm(setup), missed) == TOLD
 
 
+@pytest.mark.parametrize(
+    ("changed", "width", "told"),
+    [
+        ((325, 195), 142, False),  # the text went away before the button went down
+        ((450, 195), 142, False),
+        ((395, 200), 142, True),  # the pointer lies there
+        ((325, 195), 20, False),  # it covers all of the text: nobody knows
+    ],
+)
+def test_a_text_that_was_gone_before_the_click_is_not_told(
+    setup: Setup,
+    changed: tuple[int, int],
+    width: int,
+    told: bool,  # noqa: FBT001
+) -> None:
+    place = (392, 198) if width > RIGHT else (327, 198)
+    setup.lines = [text("Install", 321, 190, width, 16)]
+    at = (changed[1] * WIDTH + changed[0]) * 3
+    setup.shown = RgbImage(WIDTH, HEIGHT, GREY.pixels[:at] + b"\xff" + GREY.pixels[at + 1 :])
+    aimed = Aimed(setup.shown, targets=(_Target(place),))
+    missed = labels.look(as_vm(setup), Click(at=place), aimed, GREY)
+    assert bool(labels.tell(as_vm(setup), missed)) == told
+
+
 def test_a_place_with_no_text_is_not_told(setup: Setup) -> None:
     assert not clicked(setup, (340, 212))
 
@@ -264,6 +378,16 @@ def test_what_the_click_changed_is_not_told(setup: Setup) -> None:
     assert not labels.tell(as_vm(setup), missed)
     setup.shown = GREY
     setup.add("#32770", "Question", (300, 150, 600, 400))  # a box over it
+    assert not labels.tell(as_vm(setup), missed)
+
+
+def test_another_button_in_the_place_of_the_old_one_is_not_told(setup: Setup) -> None:
+    (old,) = struct.unpack("<I", setup.read_linear(HEAP + setup.window + 4, 4))
+    aimed = Aimed(GREY, targets=(_Target((392, 205), screen=ScreenText(tuple(setup.lines))),))
+    missed = labels.look(as_vm(setup), Click("x"), aimed, GREY)
+    setup.child("Button", "", ICON, OWNER_DRAWN)
+    setup.record(old, Drawn("Button", "", ICON, parent=setup.window, style=0))
+    assert clicked(setup) == TOLD  # a new click would be
     assert not labels.tell(as_vm(setup), missed)
 
 
@@ -306,24 +430,54 @@ def test_an_ordinary_click_costs_a_few_looks_at_the_memory(setup: Setup) -> None
     assert not setup.read
 
 
-@pytest.mark.parametrize("error", [QmpError("no"), OSError("full"), FontsMissingError("none")])
+ERRORS = [
+    QmpError("no"),
+    QmpClosedError("gone"),
+    OSError("full"),
+    ConnectionError("reset"),
+    TimeoutError("no answer"),
+    ValueError("not a PPM image"),
+    FontsMissingError("none"),
+    struct.error("a damaged font"),
+]
+
+
+def failing(error: Exception) -> Callable[..., NoReturn]:
+    def fail(*_args: object) -> NoReturn:
+        raise error
+
+    return fail
+
+
+@pytest.mark.parametrize("error", ERRORS, ids=lambda error: type(error).__name__)
 def test_an_error_never_spoils_the_click(
     setup: Setup, monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
-    def fail(*_args: object) -> bytes:
-        raise error
+    aimed = Aimed(GREY, targets=(_Target((392, 205)),))
+    for part in ("read_linear", "text_screen"):
+        with monkeypatch.context() as patch:
+            patch.setattr(setup, part, failing(error))
+            assert labels.look(as_vm(setup), Click("x"), aimed, GREY) is None
+    missed = labels.look(as_vm(setup), Click("x"), aimed, GREY)
+    assert labels.tell(as_vm(setup), missed) == TOLD
+    for part in ("read_linear", "read_screen", "frame"):
+        with monkeypatch.context() as patch:
+            patch.setattr(setup, part, failing(error))
+            assert not labels.tell(as_vm(setup), missed)
+    monkeypatch.setattr(setup, "status", failing(error))
+    assert not labels.tell_later(as_vm(setup), missed, lambda _seconds: None)
 
-    monkeypatch.setattr(setup, "read_screen", fail)
-    assert not clicked(setup, read=False)
-    if not isinstance(error, FontsMissingError):
-        monkeypatch.setattr(setup, "read_linear", fail)
-        assert not clicked(setup)
 
+def test_windows_without_end_in_each_other_are_no_place(setup: Setup) -> None:
+    def nest(depth: int) -> None:
+        pane = setup.window
+        for _ in range(depth):
+            pane = setup.add("Pane", "", WINDOW, parent=pane)
+        setup.add("Button", "", ICON, parent=pane)
 
-def test_windows_in_a_circle_are_no_place(setup: Setup) -> None:
-    first = setup.child("Pane", "", WINDOW)
-    for _ in range(labels.DEPTH_MAX + 2):
-        first = setup.add("Pane", "", WINDOW, parent=first)
+    nest(labels.DEPTH_MAX - 2)  # the button itself is one more, and the window too
+    assert clicked(setup) == TOLD
+    nest(labels.DEPTH_MAX)
     assert not clicked(setup)
 
 
@@ -345,18 +499,50 @@ def pressed(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> Setup:
     return setup
 
 
-LATE = WaitTimeoutError("nothing changed", "", GREY)
+def missed_by(guest: Setup) -> labels.Missed | None:
+    aimed = Aimed(GREY, targets=(_Target((392, 205), screen=ScreenText(tuple(guest.lines))),))
+    return labels.look(as_vm(guest), Click("Install"), aimed, GREY)
+
+
+def came() -> WaitResult:
+    return WaitResult(GREY, None, None, 1.0)
+
+
+def late(*, but_came: bool = False) -> WaitTimeoutError:
+    """Return the error of a wait; with ``but_came`` nothing was missing but the stillness."""
+    error = WaitTimeoutError("nothing changed", "", GREY)
+    error.came = but_came
+    return error
+
+
+def broken(*, but_came: bool = False) -> FailureSeenError:
+    error = FailureSeenError("the screen shows 'Error'", "", GREY)
+    error.came = but_came
+    return error
+
+
+def unread() -> UnwatchedError:
+    return UnwatchedError(came(), None)
 
 
 @pytest.mark.parametrize(
     ("wait", "end", "told"),
     [
-        (None, WaitResult(GREY, None, None, 1.0), True),
-        (WaitSpec(change=True), WaitResult(GREY, None, None, 1.0), True),  # a clock may do that
-        (WaitSpec(change=True), LATE, True),
-        (WaitSpec(text="Done"), LATE, True),
-        (WaitSpec(text="Done"), WaitResult(GREY, None, None, 1.0), False),
-        (WaitSpec(window="Done"), WaitResult(GREY, None, None, 1.0), False),
+        (None, came(), True),
+        (WaitSpec(change=True), came(), True),  # a clock may do that
+        (WaitSpec(change=True), late(), True),
+        (WaitSpec(change=True, stable=1), late(but_came=True), True),
+        (WaitSpec(stable=1), late(but_came=True), True),
+        (WaitSpec(text="Done"), late(), True),
+        (WaitSpec(text="Done", fail_text="Error"), broken(), True),
+        (WaitSpec(text="Done"), came(), False),
+        (WaitSpec(window="Done"), came(), False),
+        (WaitSpec(text="Done", stable=1), late(but_came=True), False),
+        (WaitSpec(window="Done", stable=1), late(but_came=True), False),
+        (WaitSpec(highlighted="Done", stable=1), late(but_came=True), False),
+        (WaitSpec(image=GREY, stable=1), late(but_came=True), False),
+        (WaitSpec(text="Done", stable=1, fail_text="Error"), broken(but_came=True), False),
+        (WaitSpec(window="Done", fail_text="Error"), unread(), False),
     ],
 )
 def test_a_step_tells_it_unless_what_was_waited_for_came(
@@ -366,28 +552,101 @@ def test_a_step_tells_it_unless_what_was_waited_for_came(
     end: WaitResult | Exception,
     told: bool,  # noqa: FBT001
 ) -> None:
+    only_still = wait is not None and not wait.has_condition
+    if not only_still:  # else the first change, which is waited for too, would fail already
+        pressed.end = end
+        step = Step(click=Click("Install"), wait=wait)
+        outcome = perform(as_vm(pressed), step, lambda _seconds: None)
+        assert pressed.did.count("left") == 1  # once, and where it was asked for
+        assert outcome.message.endswith(f"; {TOLD}") == told
+        assert outcome.ok == isinstance(end, WaitResult)
+
     pressed.end = end
-    step = Step(click=Click("Install"), wait=wait)
-    outcome = perform(as_vm(pressed), step, lambda _seconds: None)
-    assert pressed.did == ["left"]  # once, and where it was asked for
-    assert outcome.message.endswith(f"; {TOLD}") == told
-    assert outcome.ok == (end is not LATE)
-
-    missed = labels.look(
-        as_vm(pressed),
-        Click("Install"),
-        Aimed(GREY, targets=(_Target((392, 205), screen=ScreenText(tuple(pressed.lines))),)),
-        GREY,
-    )
+    done = Step(click=Click("Install"), wait=wait, missed=missed_by(pressed))
     args = argparse.Namespace(shot=None)
-    done = Step(click=Click("Install"), wait=wait, missed=missed)
-    with pytest.raises(WaitTimeoutError) if end is LATE and wait else nullcontext():
-        assert after_input(as_vm(pressed), done, args, GREY) == 0  # the exit code stays
-    assert capsys.readouterr().err == (f"wintage: {TOLD}\n" if told else "")
+    code = _run(
+        lambda _workspace, args: after_input(as_vm(pressed), done, args, GREY),
+        Workspace(pressed.paths.folder),
+        args,
+    )
+    lines = capsys.readouterr().err.splitlines()
+    codes = {WaitTimeoutError: 3, FailureSeenError: 5, UnwatchedError: 1}
+    assert code == (codes[type(end)] if isinstance(end, Exception) and wait else 0)
+    assert lines[code != 0 :] == ([f"wintage: {TOLD}"] if told else [])  # the failure comes first
+    if code:
+        assert str(end).splitlines()[0] in lines[0]
 
 
-def test_a_test_finds_it_in_the_log(pressed: Setup, caplog: pytest.LogCaptureFixture) -> None:
+def test_a_failure_to_make_the_note_leaves_the_exit_code(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    done = Step(click=Click("Install"), wait=WaitSpec(text="Done"), missed=missed_by(setup))
+    monkeypatch.setattr(setup, "frame", failing(ValueError("not a PPM image")))
+    for end, code in ((late(), 3), (came(), 0)):
+        setup.end = end
+        assert (
+            _run(
+                lambda _workspace, args: after_input(as_vm(setup), done, args, GREY),
+                Workspace(setup.paths.folder),
+                argparse.Namespace(shot=None),
+            )
+            == code
+        )
+    assert capsys.readouterr().err == "wintage: timeout: nothing changed; \n"
+
+
+@pytest.mark.parametrize("gone", [False, True])
+def test_after_a_click_with_no_wait_it_is_looked_at_once_more(
+    pressed: Setup,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    gone: bool,  # noqa: FBT001
+) -> None:
+    slept = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        if gone:  # the window had taken the click by itself
+            pressed.shown = RgbImage(WIDTH, HEIGHT, b"\xff" * (WIDTH * HEIGHT * 3))
+
+    monkeypatch.setattr("time.sleep", sleep)
     with caplog.at_level(logging.WARNING):
         Vm.click(as_vm(pressed), "Install")
     assert pressed.did == ["left"]
-    assert TOLD in caplog.text
+    assert (TOLD in caplog.text) == (not gone)
+
+    pressed.shown = GREY
+    done = Step(click=Click("Install"), missed=missed_by(pressed))
+    after_input(as_vm(pressed), done, argparse.Namespace(shot=None), None)
+    assert capsys.readouterr().err == ("" if gone else f"wintage: {TOLD}\n")
+    assert slept == [labels.LATER_S] * 2
+
+
+def test_a_click_with_no_note_waits_for_nothing(
+    pressed: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("time.sleep", failing(AssertionError("no time for that")))
+    labels.log(as_vm(pressed), None, time.sleep)
+    missed = missed_by(pressed)
+    pressed.shown = RgbImage(WIDTH, HEIGHT, b"\xff" * (WIDTH * HEIGHT * 3))
+    labels.log(as_vm(pressed), missed, time.sleep)
+    pressed.shown, pressed.state = GREY, "paused"  # it stands still: nothing would change
+    assert labels.tell_later(as_vm(pressed), missed, time.sleep) == TOLD
+
+
+def test_a_machine_that_stands_still_does_not_run_for_the_note(
+    pressed: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    @contextmanager
+    def ready(*_args: object) -> Iterator[Aimed]:
+        yield Aimed(GREY, targets=(_Target((392, 198)),))
+
+    monkeypatch.setattr("wintage.acting.ready", ready)
+    pressed.state, pressed.copies = "paused", 0
+    step = Step(click=Click(at=(392, 198)))
+    outcome = perform(as_vm(pressed), step, lambda _seconds: None)
+    assert outcome.message.endswith(f"; the machine stands still again; {TOLD}")
+    assert pressed.did == ["cont", "left", "stop", "read"]
+    assert pressed.given == [PageView()]  # so the proxy is not asked
+    assert not pressed.copies  # nor is the memory searched
