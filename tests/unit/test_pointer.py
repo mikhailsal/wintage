@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from wintage.png import RgbImage
-from wintage.pointer import KNOWN, NotClickedError, Pointer
+from wintage.pointer import KNOWN, LOOK_S, PACKET_S, NotClickedError, Pointer
 from wintage.qemu import MachinePaths, machine_paths
 
 if TYPE_CHECKING:
@@ -87,6 +87,21 @@ def test_the_pointer_comes_exactly_whatever_the_guest_makes_of_the_moves(
         go(guest, *place)
         assert guest.place == place
     assert guest.searches == 1  # the memory is searched once
+
+
+def test_it_tells_how_long_ago_the_last_move_was(
+    paths: MachinePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """To see that the pointer has come takes looks, each after a pause."""
+    guest, clock = Guest(paths), [0.0]
+    monkeypatch.setattr("wintage.pointer.monotonic", lambda: clock[0])
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    for place in ((300, 180), (40, 50)):  # found in the memory first, then known
+        rested = Pointer(guest, sleep).move_to(place)
+        assert rested == pytest.approx(PACKET_S + 2 * LOOK_S)
 
 
 def test_a_guest_started_anew_is_searched_again(paths: MachinePaths) -> None:

@@ -468,7 +468,7 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 ## Completed
 
 ### What lights up under the pointer is no change
-**Completed:** 2027-01-01. After a click `--change`, `until_change` and the wait for the reaction count from the screen with the pointer there and the item under it lit up, also if the program draws that up to 0.28 s late (`hover.py`; earlier, if a picture of the screen takes more than 0.12 s). The button goes down within 0.4 s, before a tooltip comes; if it is late, the message says so. It also says where the change is, whether it is gone again, and what still changed just before the click; a timeout of `--stable` says where the screen moved in the last 5 s.
+**Completed:** 2027-01-01. After a click `--change`, `until_change` and the wait for the reaction count from the screen with the pointer there and the item under it lit up, also if the program draws that up to 0.36 s after the pointer's last move (`hover.py`; less, if a picture of the screen takes more than 0.12 s). The button goes down within some 0.48 s, before a tooltip comes; if it is late, the message says so. It also says where the change is, whether it is gone again, and what still changed just before the click; a timeout of `--stable` says where the screen moved in the last 5 s.
 
 ### Start a stopped run again
 **Completed:** 2027-01-01. `up name@run` of a run whose guest was shut down boots it from its own disk, with the same CD in the drive (`again.py`). Before, 10 minutes of an install were lost with such a run: all that was left was `down`.

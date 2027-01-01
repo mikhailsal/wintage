@@ -76,6 +76,7 @@ class Step:
     wheel: int = 0  # notches: down above 0, up below
     hold_seconds: float = 0.0  # how long each of the keys stays down; 0: only a press
     turn: Turn | None = None  # instead of all that: a turn of a machine that then stands still
+    doubt: str = ""  # once it is done: what else than its click may have changed the screen
 
     @property
     def acts(self) -> bool:
@@ -230,8 +231,8 @@ def _give(
             doubt = hover.doubt() if hover else ""
             press(vm, step.click, aimed, sleep)
         done.append("click")
-        if step.wait:
-            step = replace(step, wait=replace(step.wait, doubt=doubt))
+        told = replace(step.wait, doubt=doubt) if step.wait else None
+        step = replace(step, wait=told, doubt=doubt)
     if step.wait and before and step.acts:  # not before the click: reading takes a while
         step = replace(step, wait=_knowing_old_failure(vm, step.wait, before, page, dos))
     if before and not step.click and (_only_stable(step.wait) or (step.wait and step.wait.change)):
@@ -285,7 +286,9 @@ def _knowing_old_failure(
 def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str, RgbImage | None]:
     """Wait as the step says: whether it has come, how it went, and the last frame if taken."""
     spec = step.wait
+    doubted = ""
     if step.acts and _only_stable(spec):
+        doubted = f" ({step.doubt})" if step.doubt else ""
         change = (
             WaitSpec(change=True, timeout=REACT_S)
             if spec is None
@@ -296,7 +299,7 @@ def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str
             message = f"NOTHING CHANGED on the screen in {change.timeout:g} s after the input"
             return spec is None, message, None
         if spec is None:
-            return True, _settle(vm, sleep), None
+            return True, _settle(vm, sleep) + doubted, None
         left = max(0.0, spec.timeout - reaction.elapsed)
         spec = replace(spec, timeout=left, old_failures=reaction.old_failures)
     if spec is None:
@@ -304,7 +307,7 @@ def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str
     # Without an input the wait takes its own reference, once QEMU has finished what it does.
     result = vm.wait(spec, before if spec.change and step.acts else None, sleep)
     place = f" at {result.found_at[0]},{result.found_at[1]}" if result.found_at else ""
-    sure = spec.how_sure(result)
+    sure = spec.how_sure(result) + doubted
     return True, f"{spec.describe()}: seen{place} after {result.elapsed:.1f} s{sure}", result.frame
 
 

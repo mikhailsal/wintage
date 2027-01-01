@@ -171,10 +171,11 @@
     counts from the screen just before the button goes down: a button that does nothing is not taken
     for one that did. A program may light its item up only some time after the pointer has come. So
     `hover.py` looks on until two looks are the same but for a cursor or a digit of the clock. The
-    last look, the one that counts, begins 0.28 s after the pointer has come or later, and is over
-    after 0.4 s. What a look costs is reckoned with: if it takes more than 0.12 s, the last one
-    begins earlier, for the end is what matters. Windows shows a tooltip some 0.5-0.6 s after the
-    pointer has come, unless a button goes down before. If the button is late all the same (one look
+    last look, the one that counts, begins 0.36 s after the last move of the pointer or later, and is
+    over after 0.48 s. It counts from the move, as Windows does: to see that the pointer has come
+    takes another 0.1 s. What a look costs is reckoned with: if it takes more than 0.12 s, the last
+    one begins earlier, for the end is what matters. Windows 98 showed its tooltip 0.6-0.9 s after
+    the last move; a button that goes down before calls it off. If the button is late all the same (one look
     took very long, keys are held, a web page was asked), the message says that a tooltip may have
     come or gone. All this is time of the host: a guest that lags behind it shows its tooltip later
     as a rule, but it may also light up later than any look. Only a click that is followed by a

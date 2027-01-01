@@ -35,8 +35,9 @@ LIT: Box = (10, 10, 40, 10)  # the item under the pointer
 NEXT: Box = (0, 0, 120, 30)  # a new screen
 BOX: Box = (60, 12, 9, 9)  # a checkbox: as small as a cursor
 TIP: Box = (30, 50, 60, 8)
-TIP_LAG_S = 0.52  # from the pointer's arrival to the tooltip: as on Windows 98
-LAG_S = 0.28  # from the pointer's arrival to the light; a click looks 0.15 s after it
+TIP_LAG_S = 0.55  # from the pointer's last move to the tooltip: on Windows 98 0.6 s and more
+LAG_S = 0.35  # from the pointer's last move to the light
+SEEN_S = 0.1  # from there until the pointer is seen to have come: as on a real computer
 ENDLESS_S = 1000.0  # and as many frames: nobody waits for so long
 ALWAYS = float("inf")
 REGISTERS = (
@@ -69,6 +70,7 @@ class Guest:
         self.lag, self.does, self.late, self.lasts = lag, does, late, lasts
         self.walks = walks
         self.cost = 0.0  # seconds that a frame takes
+        self.seen = SEEN_S
         self.taken = self.looks = 0
         self.t = 0.0
         self.came: float | None = None  # the pointer
@@ -125,10 +127,12 @@ class Guest:
     def front(self, _frame: RgbImage | None = None) -> None:
         raise WindowsUnreadError("not Windows")
 
-    def move_to(self, place: tuple[int, int], _sleep: Sleep) -> None:
-        self.t += 1
+    def move_to(self, place: tuple[int, int], sleep: Sleep) -> float:
+        self.t += 1 - self.seen
         self.came = self.t
+        sleep(self.seen)
         self.did.append(f"to {place[0]},{place[1]}")
+        return self.seen
 
     def pointer_place(self) -> None:
         return None
@@ -236,20 +240,20 @@ def test_where_nothing_lights_up_a_click_takes_two_looks_longer() -> None:
 
 @pytest.mark.parametrize("lag", [99, 0.2])
 def test_a_click_is_quicker_than_a_tooltip(lag: float) -> None:
-    """Of Windows 98, measured: 0.58 s after the pointer came, and looks take their time too."""
+    """Of Windows 98, measured: 0.6 s after the pointer moved, and looks take their time too."""
     guest = Guest(lag)
     act(guest, Step(click=ITEM, wait=CHANGE))
     assert guest.acted is not None
     assert guest.came is not None
-    assert guest.acted - guest.came < 0.45
+    assert guest.acted - guest.came < TIP_LAG_S
 
 
 def test_a_digit_of_the_clock_does_not_hold_up_the_press() -> None:
-    guest = Guest(0.28, light=(60, 12, 5, 9))
+    guest = Guest(LAG_S, light=(60, 12, 5, 9))
     act(guest, Step(click=ITEM, wait=CHANGE))
     assert guest.acted is not None
     assert guest.came is not None
-    assert guest.acted - guest.came < 0.45
+    assert guest.acted - guest.came < TIP_LAG_S
 
 
 def test_without_a_frame_to_measure_from_a_click_does_not_wait() -> None:
@@ -276,7 +280,7 @@ def test_a_screen_that_moves_by_itself_is_not_waited_for_but_told() -> None:
     guest = Guest(lag=0, walks=ALWAYS)
     outcome = act(guest, Step(click=ITEM, wait=CHANGE))
     assert guest.acted is not None
-    assert guest.down == pytest.approx(1 + LAST_S)
+    assert guest.down == pytest.approx(1 - SEEN_S + LAST_S)
     assert outcome.ok  # something has changed; what has made it nobody knows
     moving = outcome.message.partition(" (")[2]
     assert moving.endswith(" changed before the click too)")
@@ -292,10 +296,10 @@ def test_only_the_last_place_the_pointer_was_brought_to_counts() -> None:
     guest.came = 0
     hover = Hover(cast("Vm", guest), guest.sleep)
     with its_clock(guest):
-        hover.settle()
+        hover.settle(0)
         assert hover.moving is not None
         guest.walks = 0
-        hover.settle()
+        hover.settle(0)
         assert hover.moving is None
 
 
@@ -339,11 +343,33 @@ def test_however_long_a_frame_takes_the_button_is_quicker_than_a_tooltip(
     assert guest.came is not None
     assert guest.down - guest.came <= LAST_S + 1e-6
     assert "tooltip" not in outcome.message
-    if not walks:  # a light drawn after 0.28 s is on the look that counts, up to 0.12 s a frame
+    if not walks:  # a light drawn after 0.35 s is on the look that counts, up to 0.12 s a frame
         assert outcome.ok == (cost > LAST_S - LAG_S)
 
 
-def test_a_button_that_was_too_late_for_a_tooltip_is_told() -> None:
+@pytest.mark.parametrize("seen", [0.1, 0.233, 0.33])
+def test_the_time_until_the_pointer_was_seen_to_have_come_counts_too(seen: float) -> None:
+    """Windows reckons from the last move; to read the pointer's place takes its time."""
+    guest = Guest(late=99)
+    guest.seen, guest.cost = seen, 0.009
+    outcome = act(guest, Step(click=ITEM, wait=CHANGE))
+    assert guest.down is not None
+    assert guest.came is not None
+    assert guest.down - guest.came < TIP_S
+    assert outcome.message.startswith("TIMEOUT")
+
+
+@pytest.mark.parametrize(
+    ("wait", "begins"),
+    [
+        (CHANGE, "a change: seen"),
+        (WaitSpec(stable=0.5, timeout=20), "0.5 s without a change: seen"),
+        (None, "the screen changed and came to rest"),
+    ],
+)
+def test_a_button_that_was_too_late_for_a_tooltip_is_told(
+    wait: WaitSpec | None, begins: str
+) -> None:
     """One look took long, after the quick ones had been reckoned with."""
     guest = Guest(late=99)
 
@@ -352,12 +378,13 @@ def test_a_button_that_was_too_late_for_a_tooltip_is_told() -> None:
         return Guest.frame(guest)
 
     guest.frame = slow_now_and_then  # type: ignore[method-assign]
-    outcome = act(guest, Step(click=ITEM, wait=CHANGE))
+    outcome = act(guest, Step(click=ITEM, wait=wait))
     assert guest.down is not None
     assert guest.down - 1 > TIP_S
-    assert (
-        "(the button went down 0.6 s after the pointer had come: a tooltip may have come or gone)"
-        in outcome.message
+    assert outcome.ok
+    assert outcome.message.startswith(begins)
+    assert outcome.message.endswith(
+        "(the button went down 0.7 s after the pointer had come: a tooltip may have come or gone)"
     )
 
 
