@@ -117,6 +117,16 @@ class Record:
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise LaunchError(f"cannot use {file} ({error!r})") from error
 
+    @property
+    def cd_file(self) -> Path | None:
+        """The CD's file."""
+        return Path(str(self.cdrom["file"])) if self.cdrom else None
+
+    def booted_again(self, machine: Machine, cdrom: Path | None) -> Record:
+        """Return the record of a new boot from the same disks: any CD and any QEMU will do."""
+        hardware = {**self.hardware, "emulator": _emulator_version(machine)}
+        return Record(hardware, self.disks, _fingerprint(cdrom) if cdrom else None)
+
     def check(self, machine: Machine, advice: str) -> None:
         """Refuse when the hardware or a file has changed since."""
         now = _hardware(machine)
@@ -235,7 +245,13 @@ def _load_ready(machine: Machine, base: MachinePaths, tag: str) -> tuple[ReadyPo
     except LaunchError as error:
         raise LaunchError(f"{error}: {advice}") from error
     record.check(machine, advice)
-    return point, Path(str(record.cdrom["file"])) if record.cdrom else None
+    return point, record.cd_file
+
+
+def check_base_is_off(machine: Machine, base: MachinePaths) -> None:
+    """Refuse to start a run while the disk under it may change."""
+    if running_pid(base) is not None:
+        raise LaunchError(f"{machine.name} itself runs and may write to its disk: stop it first")
 
 
 def start_run(
@@ -246,13 +262,14 @@ def start_run(
     *,
     claim: Callable[[Path], object] | None = None,
 ) -> MachinePaths:
-    """Start a throwaway run and return its state folder. Nothing is left if it fails.
+    """Start a new throwaway run and return its state folder. Nothing is left if it fails.
+
+    One that exists and has stopped goes on with :func:`wintage.again.start_again`.
 
     ``claim`` is called with the run's folder before anything runs in it.
     """
     options = options or RunOptions()
-    if running_pid(base) is not None:
-        raise LaunchError(f"{machine.name} itself runs and may write to its disk: stop it first")
+    check_base_is_off(machine, base)
     paths = run_paths(base, run)
     with _locked(base, fcntl.LOCK_SH):
         # Absolute: the ready point made from this run is used from other folders too.
@@ -327,13 +344,14 @@ def discard_left(base: MachinePaths, run: str) -> bool:
     with _locked(base, fcntl.LOCK_EX):
         if not is_left(paths.folder):  # another one of this name may have come meanwhile
             return False
-        if running_pid(paths) is None and _answers(paths):
+        if running_pid(paths) is None and answers(paths):
             raise LaunchError(f"its QEMU runs, but {paths.pidfile} does not tell the pid")
         _delete(paths)
     return True
 
 
-def _answers(paths: MachinePaths) -> bool:
+def answers(paths: MachinePaths) -> bool:
+    """Tell whether a QEMU listens there, also one whose pid file is gone."""
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(1)
         try:
@@ -399,7 +417,7 @@ def _freeze(vm: Vm, record: Record, point: ReadyPoint, new: ReadyPoint) -> Path 
     """Write a run's memory and record, stop it, return its disk layer. On failure it goes on."""
     layer = vm.paths.disk(vm.machine.disk.file) if vm.machine.disk else None
     cdrom = cd_in_drive(vm)
-    if is_ours(vm, cdrom):  # it goes with the run
+    if is_ours(vm.paths, cdrom):  # it goes with the run
         raise LaunchError("the CD in the drive is one of `put`: first `wintage put ... --back`")
     still = stands_still(vm)
     shutil.rmtree(new.folder, ignore_errors=True)

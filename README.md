@@ -78,7 +78,8 @@ their own tests.
 - Throwaway runs: `wintage up win98se@try1` runs the machine on a temporary layer over its disk,
   and `down` deletes it. `wintage ready` freezes a run (disk layer and memory) into a ready point,
   and `up name@run --ready TAG` goes on from there: a Windows 98 desktop in about 1-3 s instead
-  of a boot of about a minute. Several runs work side by side. For pytest there is a
+  of a boot of about a minute. A run whose guest was shut down keeps its disk, and `up name@run` boots it
+  again. Several runs work side by side. For pytest there is a
   `wintage_run` fixture (`wintage.pytest_plugin`), whose machines may be on
   [another computer](docs/other-computer.md) too; `wintage prune` deletes what a killed test
   session left.

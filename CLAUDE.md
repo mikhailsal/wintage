@@ -9,7 +9,7 @@ interface.
 ## Layout
 - `src/wintage/`: the library and the `wintage` command (Python 3.11.4+, standard library only).
   `qmp.py` (QMP client), `qemu.py` (command line, start/stop), `vm.py` (screen, keys, states),
-  `throwaway.py` (runs, ready points), `pruning.py` (what killed programs left), `pytest_plugin.py`, `textscreen.py`,
+  `throwaway.py` (runs, ready points), `again.py` (a stopped run boots again), `pruning.py` (what killed programs left), `pytest_plugin.py`, `textscreen.py`,
   `reading.py` (text off a graphics screen), `found.py` (which finds are text), `strokes.py` ("I" before a text, dotted frames), `screentext.py` (its lines, search), `matching.py`
   (regular expressions with a time limit), `fonts.py`, `keys.py`, `png.py`,
   `layouts.py` (US and Russian), `typist.py` (the guest's layout: read, changed),
@@ -129,6 +129,7 @@ uv run wintage ready win98se@prep desktop [--replace]      # freeze it; the run 
 uv run wintage machines                     # also lists runs, ready points and recipes
 uv run wintage play win98se@try1 ie-open url=http://10.0.2.2:8000/ title=Home   # or own.toml
 uv run wintage draft win98se@try1 > my.toml # a recipe out of what was done with the run
+uv run wintage up win98se@try1              # its guest was shut down: boots again from its own disk
 uv run wintage down win98se@try1            # stop and delete
 uv run wintage prune                        # delete runs whose test session was killed; never those of `up`
 ```
@@ -137,6 +138,11 @@ uv run wintage prune                        # delete runs whose test session was
 - A run can be frozen only while its definition, its CD and the disks under it are as they were at
   its start: after an edit of `machines/<name>.toml`, or `ready --replace` of the point it came
   from, start a new run.
+- A guest that was shut down ends its machine, not its run: all that is on its disk stays until `down`. `up name@run`
+  with no `--ready` (that is refused, and deletes nothing) boots it again, with the same CD in the drive, that of `put` too;
+  `--cdrom`, `--boot-once` and `--vnc` hold for this start only. It is refused once the base disk, the ready point under it or
+  the definition has changed. After `ie-proxy` the browser still goes through the proxy: do not play it again, that
+  switches it off.
 - Before `ready`, wait until the desktop is idle: a picture of the Start button, then
   `--stable 5`. Stillness alone is not enough: the boot stands still for over 12 s.
 - The guest's clock goes on from the moment the point was saved, not from the current time

@@ -565,6 +565,13 @@ def test_a_played_recipe_is_a_remark() -> None:
     assert steps == [{"until_text": "x"}]
 
 
+def test_a_boot_in_between_parts_an_input_from_a_look() -> None:
+    off = entry({"keys": ["ret"]}, "Shut down?")
+    text, steps = draft(off, entry({"up": "again"}), entry({"until_text": "Start"}))
+    assert "# Here the machine had stopped, and `wintage up` booted it again" in text
+    assert steps[-1] == {"until_text": "Start"}
+
+
 def test_files_that_were_put_are_a_remark() -> None:
     given, back = entry({"put": ["/a/x.exe", "/b"]}), entry({"put": []}, failed="no files")
     text, steps = draft(given, entry({"until_text": "x"}), back)

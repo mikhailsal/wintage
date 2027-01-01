@@ -23,11 +23,13 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from wintage.pointer import Sleep
+    from wintage.qemu import MachinePaths
     from wintage.vm import Vm
 
 CD_DEVICE = "ide1-cd0"  # QEMU's name for the drive qemu.py puts the CD into
 OURS = "put-*.iso"
 BEFORE = "cd-before.json"  # which CD was in the drive before the files
+NOW = "cd-now.json"  # which one is in it since the last change: QEMU cannot tell once it has ended
 LOCKED_S = 10.0  # QEMU asks the guest to open the tray; a guest at work takes its time
 SEEN_S = 4.0  # Windows 98 looks every 2-3 s, but not before the drive was first used
 LOOK_S = 0.25
@@ -66,12 +68,21 @@ def cd_in_drive(vm: Vm) -> str | None:
     return None
 
 
-def is_ours(vm: Vm, cdrom: str | None) -> bool:
+def last_cd(paths: MachinePaths, first: Path | None) -> Path | None:
+    """Return the CD that was in the drive when the machine stopped; it started with ``first``."""
+    try:
+        now = json.loads((paths.scratch / NOW).read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):  # never changed; or cut off by a full disk
+        return first
+    return None if now is None else Path(now)
+
+
+def is_ours(paths: MachinePaths, cdrom: str | Path | None) -> bool:
     """Tell whether it is a CD made by ``put``: it is deleted with the run."""
     if cdrom is None:
         return False
     file = Path(cdrom)
-    return file.match(OURS) and file.parent == vm.paths.scratch.resolve()
+    return file.match(OURS) and file.parent == paths.scratch.resolve()
 
 
 def put(vm: Vm, files: Sequence[Path], sleep: Sleep = time.sleep) -> Put:
@@ -83,7 +94,7 @@ def put(vm: Vm, files: Sequence[Path], sleep: Sleep = time.sleep) -> Put:
     disc = vm.paths.scratch.resolve() / OURS.replace("*", secrets.token_hex(4))
     try:
         size = make_disc(files, disc)
-        if not is_ours(vm, now):
+        if not is_ours(vm.paths, now):
             (vm.paths.scratch / BEFORE).write_text(json.dumps(now), encoding="utf-8")
         reads = _reads(vm)
         _change(vm, disc, sleep)
@@ -92,12 +103,12 @@ def put(vm: Vm, files: Sequence[Path], sleep: Sleep = time.sleep) -> Put:
     end = time.monotonic() + SEEN_S
     while not (seen := _reads(vm) > reads) and time.monotonic() < end:
         sleep(LOOK_S)
-    return Put(tuple(name_of(file) for file in files), size, seen, is_ours(vm, now))
+    return Put(tuple(name_of(file) for file in files), size, seen, is_ours(vm.paths, now))
 
 
 def put_back(vm: Vm, sleep: Sleep = time.sleep) -> str | None:
     """Take the CD with files out, and put in the one that was there before; return its file."""
-    if not is_ours(vm, now := cd_in_drive(vm)):
+    if not is_ours(vm.paths, now := cd_in_drive(vm)):
         raise NoCdError(f"no CD of `put` is in the drive, but {now or 'nothing'}")
     before = json.loads((vm.paths.scratch / BEFORE).read_text(encoding="utf-8"))
     cdrom = None if before is None else Path(before)
@@ -125,7 +136,9 @@ def _change(vm: Vm, disc: Path | None, sleep: Sleep) -> None:
                 raise NoCdError(f"a program in the guest holds the CD: {error}") from error
             sleep(LOOK_S)
         else:
-            return
+            break
+    said = json.dumps(None if disc is None else str(disc))
+    (vm.paths.scratch / NOW).write_text(said, encoding="utf-8")
 
 
 def _delete_others(vm: Vm) -> None:

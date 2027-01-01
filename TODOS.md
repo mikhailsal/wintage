@@ -433,6 +433,9 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 ## Completed
 
+### Start a stopped run again
+**Completed:** 2027-01-01. `up name@run` of a run whose guest was shut down boots it from its own disk, with the same CD in the drive (`again.py`). Before, 10 minutes of an install were lost with such a run: all that was left was `down`.
+
 ### Windows 95
 **Completed:** 2027-01-01. `wintage build win95` makes the machine `win95` (OSR 2, Russian) from the owner's CD in 13 minutes with no key pressed and no product key. The ready points `desktop` and `browser` and the recipes `ie-setup` and `ie-open` work on it (`docs/win95-install.md`).
 

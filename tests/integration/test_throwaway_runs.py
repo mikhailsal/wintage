@@ -9,8 +9,10 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import shutil
+import socket
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -18,8 +20,16 @@ from typing import TYPE_CHECKING
 import pytest
 
 from wintage import cli
+from wintage.again import start_again
 from wintage.machine import Disk, Machine, load_machine
-from wintage.qemu import LaunchError, MachinePaths, create_disk, machine_paths, running_pid
+from wintage.qemu import (
+    VNC_BASE_PORT,
+    LaunchError,
+    MachinePaths,
+    create_disk,
+    machine_paths,
+    running_pid,
+)
 from wintage.qmp import QmpError
 from wintage.throwaway import (
     RunOptions,
@@ -189,6 +199,55 @@ def test_a_broken_memory_file_fails_the_start_and_leaves_nothing(
     with pytest.raises(LaunchError, match="could not load"):
         start_run(machine, base, "r", RunOptions(ready="menu"))
     assert run_names(base) == []
+
+
+def power_off(machine: Machine, paths: MachinePaths) -> None:
+    """End QEMU as a guest that switches itself off does: nobody tidies up after it."""
+    pid = running_pid(paths)
+    with connect(machine, paths) as vm:
+        vm.qmp.execute("quit")
+    for _ in range(100):
+        if not Path(f"/proc/{pid}").exists():
+            return
+        time.sleep(0.1)
+    raise AssertionError("QEMU did not end")
+
+
+def test_a_stopped_run_boots_again_from_its_own_disk(machine: Machine, base: MachinePaths) -> None:
+    make_menu_point(machine, base)
+    paths = start_run(machine, base, "r", RunOptions(ready="menu"))
+    with connect(machine, paths) as vm:
+        write(vm, 70)
+    power_off(machine, paths)
+    start_again(machine, base, "r")
+    with connect(machine, paths) as vm:
+        vm.wait_for_text("Press ESC for boot menu", timeout=60)  # a boot, not the point's memory
+        assert holds(vm, 70)
+        vm.press("esc")
+        vm.wait_for_text(MENU, timeout=30)
+        save_ready(vm, base, "later")  # its record is that of the new start
+    with throwaway(machine, base, RunOptions(ready="later")) as vm:
+        assert holds(vm, 70)
+
+
+def test_a_start_that_fails_keeps_the_disk_of_a_stopped_run(
+    machine: Machine, base: MachinePaths
+) -> None:
+    machine = dataclasses.replace(machine, parallel_file=True)
+    paths = start_run(machine, base, "r")
+    with connect(machine, paths) as vm:
+        write(vm, 71)
+    power_off(machine, paths)
+    paths.parallel_file.write_text("printed")
+    with socket.create_server(("127.0.0.1", 0)) as taken:  # so QEMU itself does not start
+        display = taken.getsockname()[1] - VNC_BASE_PORT
+        with pytest.raises(LaunchError, match="QEMU did not start"):
+            start_again(machine, base, "r", RunOptions(vnc_display=display))
+    assert run_names(base) == ["r"]
+    start_again(machine, base, "r")
+    with connect(machine, paths) as vm:
+        assert holds(vm, 71)
+    assert paths.parallel_file.read_text() == "printed"
 
 
 def test_discard_stops_a_running_machine(machine: Machine, base: MachinePaths) -> None:

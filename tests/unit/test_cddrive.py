@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage import cddrive, cli, targets
-from wintage.cddrive import NoCdError, put, put_back
+from wintage.cddrive import NoCdError, last_cd, put, put_back
 from wintage.iso9660 import open_iso
 from wintage.mcp_server import Cancel
 from wintage.mcp_tools import Toolbox
@@ -98,11 +98,28 @@ def test_files_are_put_in_and_the_cd_comes_back(tmp_path: Path, note: Path) -> N
         put_back(vm)
 
 
+def test_the_last_cd_is_known_when_qemu_is_gone(tmp_path: Path, note: Path) -> None:
+    own = tmp_path / "windows.iso"
+    own.touch()
+    drive = Drive(str(own))
+    vm = machine_with(drive, tmp_path)
+    assert last_cd(vm.paths, own) == own  # nobody has changed it
+    put(vm, [note])
+    assert str(last_cd(vm.paths, None)) == drive.cdrom
+    drive.locked, drive.error = 1, "no such device"
+    with pytest.raises(QmpError):
+        put(vm, [note])
+    assert str(last_cd(vm.paths, None)) == drive.cdrom  # the one that stayed in
+    put_back(vm)
+    assert last_cd(vm.paths, None) == own
+
+
 def test_an_empty_drive_is_empty_again(tmp_path: Path, note: Path) -> None:
     drive = Drive()
     vm = machine_with(drive, tmp_path)
     put(vm, [note])
     assert put_back(vm) is None
+    assert last_cd(vm.paths, note) is None
     assert drive.cdrom is None
 
 

@@ -45,6 +45,7 @@ _BREAKS = re.compile(r"[\u2500-\u259f|]+|\s{3,}")  # frames and columns of text 
 _LETTERS = re.compile(r"[^\W\d_]")
 _ENOUGH = 3  # letters: fewer may be a drive or a clock
 _CLOCK = re.compile(r"\d\d?:\d\d")
+TOLD = {"play", "put", "up"}  # no steps: the draft only remarks on them
 NO_LETTER = "\N{REPLACEMENT CHARACTER}"
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 # In a pattern: a character by its name, another escaped one, half of a character.
@@ -149,7 +150,7 @@ def _joined(entries: Sequence[Entry]) -> list[_Drafted | str]:
             last.over |= bool(entry.did) and "turn" not in entry.did
         if _refused(entry):
             continue
-        if "play" in entry.did or "put" in entry.did:
+        if entry.did.keys() & TOLD:
             items.append(_told(entry))
             continue
         if any(name in entry.did for name in INPUT):
@@ -195,6 +196,8 @@ def _drafted(entry: Entry) -> _Drafted:
 
 def _told(entry: Entry) -> str:
     """Return a comment about what no step does."""
+    if "up" in entry.did:
+        return "# Here the machine had stopped, and `wintage up` booted it again from its disk.\n"
     return _played(entry) if "play" in entry.did else _put(entry)
 
 
