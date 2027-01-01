@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -16,9 +17,20 @@ from wintage.targets import UsageError, running
 from wintage.turns import Turn
 
 if TYPE_CHECKING:
-    import argparse
-
     from wintage.workspace import Workspace
+
+MOVES = """Play in turns: the machine runs only for these moves, then it stands still, as its clock.
+
+  up:0.5  left-up:0.2         keys that are down together, and seconds (0.1 without them)
+  :0.3                        let the time pass, press nothing
+  click@300,200               lead the pointer to a pixel, press the left button there for 0.1 s
+  right-click@300,200:0.5     the other button, for so long; also double-click@, shift-click@
+  move@799,300:1              lead the pointer there, press nothing
+  drag@100,100..300,250:0.5   hold the button from one pixel to the other; right-drag@, shift-drag@
+  drag@100,100..+200,+150     or so far from the start; several stops: 9,9..90,9..90,90
+  click:0.5  right-click      press a button where the pointer is
+  aim@+40,0                   move the mouse itself by units of its own (a game that aims by it)
+  w-click-aim@+40,-5:0.3      with a key and a button down meanwhile"""
 
 
 def cmd_turn(workspace: Workspace, args: argparse.Namespace) -> int:
@@ -34,30 +46,34 @@ def cmd_turn(workspace: Workspace, args: argparse.Namespace) -> int:
             outcome = perform(vm, step)
             result.take(outcome)
         print(outcome.message)
-        if not outcome.ok:
+        if outcome.frame is None:
             return EXIT_MACHINE
+        code = 0 if outcome.ok else 1  # the mouse could not do its part
         if args.shot is not None:
             try:
                 picture = sheet([crop(frame, args.region) for frame in outcome.frames])
             except ValueError as error:  # the moves are made: that is no failure of the turn
                 print(f"NO PICTURE: {error}", file=sys.stderr)
-                return 0
+                return code
             width, height = save_png(picture, here(args.shot))
             print(f"{args.shot}: {width}x{height}")
-    return 0
+    return code
 
 
 def add_turn_command(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """Add ``turn``."""
     turn = sub.add_parser(
-        "turn", help="play in turns: hold keys for so long, then the machine stands still"
+        "turn",
+        help="play in turns, by keys or mouse: after its moves the machine stands still",
+        description=MOVES,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     turn.add_argument("machine")
     turn.add_argument(
         "moves",
         nargs="*",
-        metavar="keys:seconds",
-        help="up:0.5, left-up:0.2, spc (0.1 s), :0.3 (press nothing); none: only stand still",
+        metavar="move",
+        help="as above; none: only stand still",
     )
     turn.add_argument("--shot", type=Path, metavar="PNG", help="save the screen at the end")
     turn.add_argument(

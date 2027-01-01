@@ -126,20 +126,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P3
 **Depends on:** None
 
-### The mouse in a turn
-
-**What:** `turn` with moves of the mouse and its buttons, such as `@+40,0:0.2`.
-
-**Why:** Some games are played with the mouse, and a program of 1998 may aim by it. Now a `click` between turns
-lets the machine run for as long as the pointer needs to get there, a second or more.
-
-**Context:** `src/wintage/turns.py`: a move is keys and seconds. The pointer is led by looking where it is
-(`pointer.py`), which takes time from the guest; a game wants relative moves instead, sent at once.
-
-**Effort:** M
-**Priority:** P3
-**Depends on:** None
-
 ### Turns that end between two pictures of a game
 
 **What:** Let `turn` end when the program has finished drawing, or say that the picture may be half drawn.
@@ -153,6 +139,20 @@ most; with a game that draws all the time that never comes. The beam of the VGA 
 
 **Effort:** M
 **Priority:** P3
+**Depends on:** None
+
+### The wheel, and a button kept down, from turn to turn
+
+**What:** A move for the wheel in `turn`, and a button that stays down when the machine stops, until a later turn.
+
+**Why:** Some games choose a weapon or a distance with the wheel. And an agent that drags something may want to look at the
+picture half-way before it says where to drop it.
+
+**Context:** `moves.py`, `turns.py`. Between turns nothing is pressed, and that is what makes a failure harmless: a button that
+stays down needs somebody who lets it go when the agent never comes back. The wheel is `wheel_events` in `keys.py`.
+
+**Effort:** M
+**Priority:** P4
 **Depends on:** None
 
 ### Texts under the pointer in `find` and `wait`
@@ -521,6 +521,9 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Depends on:** None
 
 ## Completed
+
+### The mouse in a turn
+**Completed:** 2027-01-01. `turn` takes moves of the mouse, in the command, MCP, tests and recipes: `click@300,200`, `right-click@`, `double-click@`, `shift-click@`, `move@799,300:1`, `drag@100,100..300,250`, and `aim@+40,0` for a game that aims with it (`moves.py`). The pointer's way is computed, not felt out (`leading.py`), and the answer tells how much of the guest's time it took.
 
 ### A click on the label of a button
 **Completed:** 2027-01-01. A click on a text that only names a small button with a picture beside it did nothing and said nothing; an agent lost many minutes with that in the setup of a game. Now the message tells where the button is (`labels.py`), from the command, MCP, recipes and tests alike; nothing else is clicked.
