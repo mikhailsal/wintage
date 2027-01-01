@@ -23,6 +23,7 @@ from wintage.win9x import WindowsUnreadError
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
+    from wintage.hover import Hover
     from wintage.pagelink import PageView
     from wintage.png import RgbImage
     from wintage.pointer import Place, Sleep
@@ -174,11 +175,13 @@ class Aimed:
     page: PageView | None = None  # what a web page told then, if it was asked
 
 
-def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> Aimed:
+def aim(
+    vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep, hover: Hover | None = None
+) -> Aimed:
     """Bring the pointer to what is to be clicked, and look where to drag it."""
     drop = click.drop
     if drop is None:
-        now, start = _aim(vm, click, frame, sleep)
+        now, start = _aim(vm, click, frame, sleep, hover)
         return Aimed(now, targets=(start,))
     if text_mode(vm, frame):  # nothing would tell where the pointer is on its way
         raise NotClickedError("the screen is in a text mode: nothing can be dragged there")
@@ -193,7 +196,7 @@ def aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep = time.sleep) -> Aim
             told, end = end, _target(vm, Click(drop.text, drop.at), frame)
             if told != end or end.moved:
                 continue
-        now, start = _aim(vm, click, frame, sleep)
+        now, start = _aim(vm, click, frame, sleep, hover)
         if end is None or _stays(vm, frame, now, end):
             way = drop.by or (0, 0)
             place = end.place if end else (start.place[0] + way[0], start.place[1] + way[1])
@@ -210,9 +213,14 @@ def _stays(vm: Vm, frame: RgbImage, now: RgbImage, target: _Target) -> bool:
 
 
 @contextlib.contextmanager
-def ready(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> Iterator[Aimed]:
-    """Bring the pointer there and hold the keys; what is yielded is the last look before."""
-    aimed = aim(vm, click, frame, sleep)
+def ready(
+    vm: Vm, click: Click, frame: RgbImage, sleep: Sleep, hover: Hover | None = None
+) -> Iterator[Aimed]:
+    """Bring the pointer there and hold the keys; what is yielded is the last look before.
+
+    With ``hover`` what lights up under the pointer is waited for, and is on that look.
+    """
+    aimed = aim(vm, click, frame, sleep, hover)
     with vm.holding(click.hold, sleep):
         yield _look_again(vm, aimed, "-".join(click.hold), sleep) if click.hold else aimed
 
@@ -256,7 +264,9 @@ def _look_again(vm: Vm, aimed: Aimed, held: str, sleep: Sleep) -> Aimed:
     return replace(aimed, frame=now, page=page)
 
 
-def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage, _Target]:
+def _aim(
+    vm: Vm, click: Click, frame: RgbImage, sleep: Sleep, hover: Hover | None
+) -> tuple[RgbImage, _Target]:
     """Bring the pointer to what is to be clicked; return the screen as it is then, and that.
 
     The way takes a second or more. So a text is looked for again if the picture of its line has
@@ -272,6 +282,8 @@ def _aim(vm: Vm, click: Click, frame: RgbImage, sleep: Sleep) -> tuple[RgbImage,
         if target.place != pointer:
             vm.move_to(target.place, sleep)
             sleep(DRAWN_S)
+            if hover:
+                hover.settle()
             pointer = target.place
         settled = not target.on_page or (told == target and not target.moved)
         if not settled:

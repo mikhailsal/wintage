@@ -342,6 +342,28 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P4
 **Depends on:** None
 
+### A button drawn pressed passes for what the click did
+
+**What:** Tell a program's drawing of the press itself (a button goes down, a frame shows the focus) from what the click brings.
+
+**Why:** `click ... --change` in a menu of a game was done at once, with the old menu on the picture: the button stayed down for the 3 s that the new one took to load.
+
+**Context:** What lights up under the pointer is waited for before the press (`hover.py`). Nothing tells a pressed button from a checkbox that was clicked, though, so it counts, and the message says where the change is. A wait for a text, a window or a picture of the new screen has no such doubt. Perhaps a wait for a change outside a region (`--not-region`) would do, or one for a change of a given size; neither should become the default.
+
+**Effort:** S
+**Priority:** P4
+
+### A test of the MCP relay fails now and then
+
+**What:** Make `test_calls_at_once_keep_their_files_apart` (`tests/unit/test_mcp_relay.py`) independent of who is quicker.
+
+**Why:** It failed once in some seven runs on a busy computer: call 101 was answered, though it was to be cancelled while it waited in line.
+
+**Context:** The long call and the one behind it are cancelled one right after the other. If the relay begins with the second one before it reads its cancellation, the second one is answered. Cancel the waiting one first, perhaps.
+
+**Effort:** S
+**Priority:** P3
+
 ## Files
 
 ### Files out of the guest
@@ -432,6 +454,9 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Depends on:** None
 
 ## Completed
+
+### What lights up under the pointer is no change
+**Completed:** 2027-01-01. After a click `--change`, `until_change` and the wait for the reaction count from the screen with the pointer there and the item under it lit up, also if the program draws that up to 0.45 s late (`hover.py`). The message says where the change is and what was moving before the click; a timeout of `--stable` says where the screen moved in the last 5 s.
 
 ### Windows 95
 **Completed:** 2027-01-01. `wintage build win95` makes the machine `win95` (OSR 2, Russian) from the owner's CD in 13 minutes with no key pressed and no product key. The ready points `desktop` and `browser` and the recipes `ie-setup` and `ie-open` work on it (`docs/win95-install.md`).

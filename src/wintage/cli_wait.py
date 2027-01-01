@@ -78,7 +78,10 @@ def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> 
         help=then + "until such a line of a menu or a list is the highlighted one",
     )
     parser.add_argument(
-        "--change", action="store_true", help=then + "until the screen (or --region) changes"
+        "--change",
+        action="store_true",
+        help=then + "until the screen (or --region) is not as it was before the input; for a "
+        "click: as it was with the pointer there, just before the button went down",
     )
     parser.add_argument(
         "--stable", type=float, default=0.0, metavar="S", help=then + "until it holds S seconds"
@@ -170,7 +173,7 @@ def _report(spec: WaitSpec, result: WaitResult) -> None:
         x, y = result.found_at
         print(f"found at {x},{y} after {result.elapsed:.1f} s")
     else:
-        print(f"{spec.describe()}: after {result.elapsed:.1f} s")
+        print(f"{spec.describe()}: after {result.elapsed:.1f} s{spec.how_sure(result)}")
 
 
 def run_wait(

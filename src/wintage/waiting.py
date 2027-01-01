@@ -32,11 +32,12 @@ from wintage.covering import told_cover
 from wintage.fontfiles import FontsMissingError
 from wintage.health import PASSING, Probe, hung, verdict
 from wintage.highlight import highlighted, is_highlighted
-from wintage.image import Region, crop, diff_box, find
+from wintage.image import Region, find
 from wintage.matching import spans
 from wintage.pagelink import has_page
 from wintage.qmp import QmpClosedError, QmpError
 from wintage.screentext import ScreenText
+from wintage.stillness import Change, Stillness
 from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
@@ -50,16 +51,18 @@ if TYPE_CHECKING:
     AnyScreen = TextScreen | ScreenText
 
 PROBE_EVERY_S = 2.0
-BLINK_PERSIST_S = 1.0  # a cursor-sized change must last this long to count (a blink does not)
+LATELY_S = 5.0  # before the end of a wait for stillness: what moved then is told
 
 
 class WaitTimeoutError(TimeoutError):
     """The screen did not do what we waited for in time."""
 
-    def __init__(self, reason: str, seen: str, frame: RgbImage | None) -> None:
-        """Say what did not come and what the screen shows; keep the last frame."""
+    def __init__(self, reason: str, seen: str, frame: RgbImage | None, moved: str = "") -> None:
+        """Say what did not come, what kept moving and what the screen shows; keep that frame."""
+        reason += moved
         super().__init__(f"{reason}; {seen}")
         self.reason = reason
+        self.moved = moved
         self.frame = frame
 
 
@@ -155,6 +158,7 @@ class WaitSpec:
     image_file: Path | None = None  # where the image came from, for the journal
     window: str | None = None
     highlighted: str | None = None
+    moving: Region | None = None  # what moved by itself before the click that a change is to follow
 
     def __post_init__(self) -> None:
         """Refuse a wait with no condition or with competing ones."""
@@ -232,6 +236,13 @@ class WaitSpec:
         where = f" in {self.region}" if self.region else ""
         return " then ".join(parts) + where
 
+    def how_sure(self, result: WaitResult) -> str:
+        """Tell where a change was, and what speaks against it: nobody knows what has made it."""
+        where = f", in {result.changed}" if result.changed else ""
+        if not self.change or self.moving is None:
+            return where
+        return f"{where}; but {self.moving} was moving before the click too"
+
 
 @dataclass(frozen=True)
 class WaitResult:
@@ -242,6 +253,7 @@ class WaitResult:
     found_at: tuple[int, int] | None  # where the image was found
     elapsed: float
     old_failures: frozenset[str] = frozenset()  # those of the spec that never went away
+    changed: Region | None = None  # after a wait for a change: what is not as it was before
 
 
 @dataclass
@@ -260,7 +272,8 @@ class _Run:
     front: Front | None = None
     no_front: str | None = None  # why it is not known
     old_failures: frozenset[str] = frozenset()
-    small_since: float | None = None  # when a cursor-sized change against the reference began
+    still: Stillness | None = None  # once it waits for that
+    change: Change | None = None  # against the reference
     _first: Probe | None = None
     _last_probe: float = float("-inf")
     passing: str | None = None  # the state of QEMU that is sat through now
@@ -351,7 +364,9 @@ class _Run:
         if self.now() - self._last_probe < PROBE_EVERY_S:
             return
         while (probe := self.source.probe()).status in PASSING:
-            self._first, self.small_since, self.passing = None, None, probe.status
+            self._first, self.passing = None, probe.status
+            if self.change is not None:
+                self.change.small_since = None
             self.pause_or_fail()
         if self.passing is not None:
             self.passing, self.resumed = None, self.now()
@@ -401,17 +416,23 @@ class _Run:
             told += [line.describe() for line in lines] or ["nothing is highlighted"]
         return "".join(f"; {each}" for each in told) + told_cover(self.source, self.screen)
 
+    def _moved(self) -> str:
+        """Tell where the screen kept moving, for who may leave that out with a region."""
+        lately = min(LATELY_S, self.now() - self.start)
+        box = self.still.moved(self.now() - lately) if self.still else None
+        return f"; in the last {lately:.1f} s it changed in {box}" if box else ""
+
     def pause_or_fail(self) -> None:
         """Sleep one interval, or raise the timeout if the time is up."""
         left = self.deadline - self.now()
         if left <= 0:
             reason = f"{self.spec.describe()}: not seen in {self.spec.timeout:g} s"
             reason += f"; QEMU is in the state {self.passing}" if self.passing else self._instead()
-            raise WaitTimeoutError(reason, self.seen(), self.frame)
+            raise WaitTimeoutError(reason, self.seen(), self.frame, self._moved())
         self.sleep(min(self.spec.interval, left))
 
 
-def _condition_met(run: _Run, reference: RgbImage | None) -> tuple[bool, tuple[int, int] | None]:
+def _condition_met(run: _Run) -> tuple[bool, tuple[int, int] | None]:
     spec = run.spec
     if spec.reads:
         return run.said(), None
@@ -420,47 +441,20 @@ def _condition_met(run: _Run, reference: RgbImage | None) -> tuple[bool, tuple[i
     if spec.image is not None:
         found = find(run.frame, spec.image, spec.region)
         return found is not None, found
-    if spec.change and reference is not None:
-        return _changed(run, reference), None
+    if run.change is not None:
+        return run.change.counts(run.frame, run.now()), None
     return True, None
-
-
-def _changed(run: _Run, reference: RgbImage) -> bool:
-    box = diff_box(reference, run.picture(), run.spec.region)
-    if box is None:
-        run.small_since = None
-        return False
-    if not box.cursor_sized:
-        return True
-    if run.small_since is None:
-        run.small_since = run.now()
-    return run.now() - run.small_since >= BLINK_PERSIST_S
 
 
 def _until_stable(run: _Run) -> None:
     run.look(need_frame=True)
-    held, since = run.picture(), run.frame_at
-    blink: Region | None = None  # where a cursor may blink; its toggling is not a change
-    looks: tuple[RgbImage, ...] = ()  # the blink box before and after: cursor on and off
+    run.still = still = Stillness(run.picture(), run.frame_at, run.spec.region)
     while True:
         run.pause_or_fail()
-        before = held
         run.look(need_frame=True)
-        held = run.picture()
-        box = diff_box(before, held, run.spec.region)
-        # A cursor only toggles between two looks; a digit or a spinner shows new ones.
-        blinked = (
-            box is not None
-            and blink is not None
-            and blink.contains(box)
-            and crop(held, blink) in looks
-        )
-        if box is not None and not blinked:
-            since = run.frame_at
-            blink = box if box.cursor_sized else None
-            looks = (crop(before, box), crop(held, box)) if blink else ()
-        since = max(since, run.resumed)
-        if run.frame_at - since >= run.spec.stable:
+        still.look(run.picture(), run.frame_at)
+        still.since = max(still.since, run.resumed)
+        if run.frame_at - still.since >= run.spec.stable:
             return
 
 
@@ -479,20 +473,24 @@ def wait(
     run = _Run(source, spec, now, sleep, start=now(), old_failures=spec.old_failures)
     # Only a text can do without a picture; a failure is shown as it was.
     need_frame = spec.patterns != [spec.text]
-    if spec.change and reference is None:
-        run.watch()
-        reference = source.frame()
+    if spec.change:
+        if reference is None:
+            run.watch()
+            reference = source.frame()
+        run.change = Change(reference, spec.region)
     found: tuple[int, int] | None = None
     if spec.has_condition:
         while True:
             run.look(need_frame=need_frame)
-            met, found = _condition_met(run, reference)
+            met, found = _condition_met(run)
             if met:
                 break
             run.pause_or_fail()
     if spec.stable > 0:
         _until_stable(run)
-    result = WaitResult(run.frame, run.screen, found, now() - run.start, run.old_failures)
+    changed = run.change.where(run.picture()) if run.change else None
+    elapsed = now() - run.start
+    result = WaitResult(run.frame, run.screen, found, elapsed, run.old_failures, changed)
     if spec.fail_text is not None and run.screen is None:
         raise UnwatchedError(result, run.unread)
     return result

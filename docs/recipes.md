@@ -69,7 +69,7 @@ timeout = 90
 | `until_window` | a regular expression that must match the title of the active window (Windows 95 and 98) |
 | `until_highlighted` | a regular expression that must match a highlighted line of a menu or a list; in a graphics mode only the active window and its menus are looked at |
 | `until_image` | a PNG next to the recipe that must show exactly (never one of Windows in git) |
-| `until_change` | `true`: the screen must change |
+| `until_change` | `true`: the screen must change, against what it was before the keys; for a click, against what it was with the pointer already there and the item under it lit up. A button drawn pressed counts: better wait for what the new screen has |
 | `stable` | seconds without a change; alone, or after what is above |
 | `region` | `"x,y,w,h"`: the part of the picture to look at (for `until_image`, `until_change` and `stable`) |
 | `fail_text` | a regular expression that means failure: the step ends at once |
