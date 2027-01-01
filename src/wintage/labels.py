@@ -18,13 +18,14 @@ alarm is worse than none, so all of this must hold:
 - no other text is nearer to the button, or as near on another side of it;
 - a click in the middle of the button would reach it: that is on the screen, with nothing over it.
 
-Windows is asked right after the click, which takes some 25 ms and delays no button. It is told at
+Windows is asked right after the click, which takes 20-65 ms and delays no button. It is told at
 the end of the step, unless what was waited for has come, and only if all is still as it was: a
 window that took the click by itself has another page by then. So after a click with no wait it is
 looked at once more, half a second later.
 
 It is only a note: whatever goes wrong with it, there is none. Nor does it ask the proxy of a web
-page or search the memory for the windows, and a machine that stands still does not run for it.
+page or search the memory for the windows. A machine that stands still between turns runs for that
+first look, before the page can change, and stands still again when the note is made.
 """
 
 from __future__ import annotations
@@ -203,7 +204,8 @@ def _tell(vm: Vm, missed: Missed, now: RgbImage | None) -> str:
         if line is not label and bare.inside.contains(Region(*line.region.center, 1, 1))
     ]
     button = _button_of(label, others, bare.controls)
-    if button is None or button.handle not in {each.handle for each in missed.bare.controls}:
+    stood = {(each.handle, each.region) for each in missed.bare.controls}
+    if button is None or (button.handle, button.region) not in stood:
         return ""
     return _words(label, button) if _can_be_clicked(vm, button, missed.frame) else ""
 
@@ -220,7 +222,7 @@ def _can_be_clicked(vm: Vm, button: Control, frame: RgbImage) -> bool:
 def _stayed(label: Region, missed: Missed) -> bool:
     """Tell whether a text stood there until the click: it was read before the pointer set out.
 
-    What the pointer may cover is left out. If the text is no wider than that, nobody knows.
+    What the pointer may cover is left out. If nothing of the text is beside that, nobody knows.
     """
     left, right = missed.bare.place[0] - LEFT, missed.bare.place[0] + RIGHT
     parts = [
@@ -228,7 +230,15 @@ def _stayed(label: Region, missed: Missed) -> bool:
         replace(label, x=right, width=label.x + label.width - right),
     ]
     seen = [part for part in parts if part.width > 0]
-    return bool(seen) and not any(diff_box(missed.start, missed.frame, part) for part in seen)
+    return any(_drawn(missed.start, part) for part in seen) and not any(
+        diff_box(missed.start, missed.frame, part) for part in seen
+    )
+
+
+def _drawn(frame: RgbImage, part: Region) -> bool:
+    """Tell whether there is anything but one colour: the margin of a letter says nothing."""
+    pixels = crop(frame, part).pixels
+    return pixels != pixels[:3] * (len(pixels) // 3)
 
 
 def _still_there(label: Region, before: RgbImage, now: RgbImage) -> bool:

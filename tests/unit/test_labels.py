@@ -46,7 +46,10 @@ if TYPE_CHECKING:
     from wintage.waiting import AnyScreen
 
 WIDTH, HEIGHT = 800, 600
-GREY = RgbImage(WIDTH, HEIGHT, bytes(WIDTH * HEIGHT * 3))
+GREY = RgbImage(
+    WIDTH, HEIGHT, bytes([0, 0, 0, 9, 9, 9]) * (WIDTH * HEIGHT // 2)
+)  # no part is blank
+BLANK = RgbImage(WIDTH, HEIGHT, bytes(WIDTH * HEIGHT * 3))
 WINDOW: Corners = (80, 46, 720, 526)
 ICON: Corners = (277, 184, 313, 220)  # a button of 36x36 points
 LABEL = (321, 190, 142, 16)
@@ -364,6 +367,14 @@ def test_a_text_that_was_gone_before_the_click_is_not_told(
     assert bool(labels.tell(as_vm(setup), missed)) == told
 
 
+def test_a_text_of_which_only_the_margin_is_seen_is_not_told(setup: Setup) -> None:
+    setup.shown = BLANK
+    aimed = Aimed(BLANK, targets=(_Target((392, 198)),))
+    missed = labels.look(as_vm(setup), Click(at=(392, 198)), aimed, BLANK)
+    assert missed
+    assert not labels.tell(as_vm(setup), missed)
+
+
 def test_a_place_with_no_text_is_not_told(setup: Setup) -> None:
     assert not clicked(setup, (340, 212))
 
@@ -387,6 +398,19 @@ def test_another_button_in_the_place_of_the_old_one_is_not_told(setup: Setup) ->
     missed = labels.look(as_vm(setup), Click("x"), aimed, GREY)
     setup.child("Button", "", ICON, OWNER_DRAWN)
     setup.record(old, Drawn("Button", "", ICON, parent=setup.window, style=0))
+    assert clicked(setup) == TOLD  # a new click would be
+    assert not labels.tell(as_vm(setup), missed)
+
+
+def test_buttons_that_changed_places_are_not_told(setup: Setup) -> None:
+    (first,) = struct.unpack("<I", setup.read_linear(HEAP + setup.window + 4, 4))
+    other: Corners = (277, 384, 313, 420)
+    second = setup.child("Button", "", other, OWNER_DRAWN)
+    missed = missed_by(setup)
+    assert labels.tell(as_vm(setup), missed) == TOLD
+    style = VISIBLE | OWNER_DRAWN
+    setup.record(second, Drawn("Button", "", ICON, parent=setup.window, style=style), first)
+    setup.record(first, Drawn("Button", "", other, parent=setup.window, style=style))
     assert clicked(setup) == TOLD  # a new click would be
     assert not labels.tell(as_vm(setup), missed)
 
@@ -580,8 +604,14 @@ def test_a_step_tells_it_unless_what_was_waited_for_came(
 def test_a_failure_to_make_the_note_leaves_the_exit_code(
     setup: Setup, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    done = Step(click=Click("Install"), wait=WaitSpec(text="Done"), missed=missed_by(setup))
-    monkeypatch.setattr(setup, "frame", failing(ValueError("not a PPM image")))
+    done = Step(click=Click("Install"), wait=WaitSpec(change=True), missed=missed_by(setup))
+    asked = []
+
+    def frame() -> RgbImage:
+        asked.append("frame")
+        raise ValueError("not a PPM image")
+
+    monkeypatch.setattr(setup, "frame", frame)
     for end, code in ((late(), 3), (came(), 0)):
         setup.end = end
         assert (
@@ -593,6 +623,7 @@ def test_a_failure_to_make_the_note_leaves_the_exit_code(
             == code
         )
     assert capsys.readouterr().err == "wintage: timeout: nothing changed; \n"
+    assert len(asked) == 2  # each time the note was being made
 
 
 @pytest.mark.parametrize("gone", [False, True])
