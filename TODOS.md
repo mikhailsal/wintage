@@ -41,6 +41,17 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Effort:** S
 **Priority:** P3
 
+### A greeting of another computer is told now and then as no answer
+
+**What:** In `farvm.Line.ask`, read what has come from there also when the pipe to it is broken already.
+
+**Why:** A computer with no such wintage that prints something and ends at once is told in two ways, by chance: "no parcel of wintage, but b'Welcome...'" or "gave no answer". The first says what is wrong. And `test_a_computer_with_no_such_wintage_is_told` fails for it: 2 runs of 40 on a busy computer, and once in the hook before a push.
+
+**Context:** Seen on 2027-01-01. The write raises `BrokenPipeError` if the other end is gone before it, and then `receive` is never called, though the greeting waits in the other pipe.
+
+**Effort:** S
+**Priority:** P3
+
 ### `ctrl-esc` takes 11 s on Windows 95
 
 **What:** Find out why `Uptake` does not see that Windows 95 has taken Ctrl+Esc, and let it see that.
