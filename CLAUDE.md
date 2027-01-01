@@ -237,19 +237,24 @@ Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` 
   `click:0.5` with no place presses where the pointer is. Not texts: `find` gives their pixels while the machine stands still.
 - A game that aims with the mouse: `aim@+40,0` moves the mouse itself by 40 of its units at once (each number with its sign; a
   game makes of them what it likes), `click-aim@+40,0:0.3` with the button down, `w-right-click-aim@+40,-5` with a key too.
-- `left` and `right` are buttons only right before `click` and `drag`; else the arrow keys. `right@300,200` is refused.
-- The pointer's way takes 0.02-0.1 s of the guest's time (now and then 0.2), and the answer tells how much. In a run where
+- `left` and `right` are buttons only right before `click` and `drag`; else the arrow keys: `right-right-click@` is the right
+  button with the right arrow held, `shift-right-left-click@` the left one with shift and that arrow. `right@300,200` and
+  `right-shift-click@300,200` are refused: the button or the arrow?
+- The pointer's way takes 0.02-0.1 s of the guest's time, and the answer tells how much. Some 0.5 s more where a report of the mouse
+  got lost (one in a hundred or fewer), once a turn where Windows has another speed of the pointer, and once a run. In a run where
   nobody has clicked yet the pointer is looked for first, through three corners of the screen, some 3 s: `click` once before the game.
+- A click that is told as done went down at its pixel, also in a guest that moves the pointer as late as 0.5 s after it has read
+  the mouse (0.05 s was the most seen, with the computer as busy as could be). Later than that is not promised.
 - The button goes down as soon as the pointer is there. If a program must see it there first: `move@300,200 click`. Two clicks
   at one place within 0.5 s are a double click: put `:0.5` between. No button stays down from one turn to the next, and there is no wheel.
 - `TURN BROKEN OFF` (exit 1): the pointer could not be led, or was not at its place when the button was down; the message names
   the move and says if the button went down. The moves after it were not made, nothing is pressed any more, the machine stands
-  still. Look before you repeat a click: it may have hit something else. A game that hides the pointer or puts it back wants `aim@`.
+  still. So it ends 2 s after the last report too if a program moves the pointer all the time, and after 20 s for one place. Look before you repeat a click: it may have hit something else. A game that hides the pointer or puts it back wants `aim@`.
 - `--frames 4` takes so many pictures (9 at most), evenly over the turn, to see how something moves: all in one PNG, in rows. In MCP each is a picture (`save_to`: all in one).
 - `text`, `find`, `front`, `shot` and a mere look work while it stands still. `click`, `key`, `type`, `wait`, `put` and recipes let
   it run for as long as they take, and then it stands still again. In a test so do `vm.perform` and `vm.put`, but not
   `vm.press` or `vm.wait_for_text`: call `vm.turn(go_on=True)` before those.
-- 60 s a turn at most, no Russian letters. Some games miss a key that goes down again at once: write `:0.05` between two of the same.
+- 60 s a turn at most, and as much for all ways of the pointer in it together; no Russian letters. Some games miss a key that goes down again at once: write `:0.05` between two of the same.
 - What the last key or click did may show only in the next turn: end with `:0.2` to see it.
 - A turn may end in the middle of a program's drawing: a picture of two halves, old and new, is not a bug of the game. Take
   another `:0.05`.

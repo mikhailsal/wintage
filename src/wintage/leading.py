@@ -8,13 +8,20 @@ four reports. Each goes out when the guest has taken the one before (two that co
 lose one). Then the place in the guest's memory tells whether the pointer is there.
 
 If it is not, either a report got lost all the same, or the guest is set up otherwise. A way that is
-too short looks alike in both. So the next report goes out alone, and the first one of a turn too:
-of a single one all comes or nothing, and that tells what the guest makes of a unit. To take a loss
-for a setting would send the pointer past its goal, and it may be seen there on its way.
+too short looks alike in both. So the first report of a turn goes out alone: of a single one all
+comes or nothing, and that tells what the guest makes of a unit. To take a loss for a setting would
+send the pointer past its goal, and it may be seen there on its way.
+
+Or the guest is only late: it has read the report and moves the pointer some time after. If another
+one went out in its place, both would come, and the pointer would be at its goal for a moment
+between them. So whenever the pointer is not where the reports should have brought it, nothing more
+is sent until all of them were read and it has stood still for `LATE_S`. Then nothing is under way
+any more, and a pointer that is at its goal stays there.
 """
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 from itertools import zip_longest
@@ -42,10 +49,12 @@ ROUNDS = 12
 FAST_ROUNDS = 8  # then only slow moves: they are sure, but hundreds of them
 PROBE = (1, 1, -2)  # pixels: no copy that is brought up to date now and then does these in time
 TRIES = 3  # with nothing that moves: a report may get lost
+SIDES = (1, 1, -1, 1)  # towards the goal, for it may be at an edge; the other way if that was wrong
 LOOK_S = 0.001
-FOLLOW_S = 0.25  # for the pointer to begin to move, once the guest has read of it
-QUIET_S = 0.1  # it has come to where the moves have taken it
-STAYS_S = 0.03  # a report was read, but the pointer moves only now: the longest that was seen
+LATE_S = 0.5  # from when a report is read until the pointer moves; 0.05 is the most ever seen
+REST_S = 2.0  # then it must have come to rest: a program may move it all the time
+LEAD_S = 20.0  # for one place, however busy the guest is
+STAYS_S = 0.03  # to see a program put the pointer elsewhere while the button goes down
 HIDDEN = "If a game hides the pointer or puts it back, move the mouse itself: aim@+40,0"
 HELP = (
     f"{HIDDEN}. If the guest was started anew, `click` once outside a turn: that looks for the "
@@ -69,6 +78,7 @@ class Leader:
     _spots: list[Spot] = field(default_factory=list)
     _pruned: bool = False  # fewer than are in the file
     _sure: bool = False  # what the guest makes of a unit was seen in this turn
+    _end: float = math.inf  # of the time for the place that it goes to now
     _follows: bool = False  # it has followed a move of this turn: the place is the pointer's
 
     def prepare(self, places: Sequence[Place]) -> None:
@@ -99,11 +109,12 @@ class Leader:
         except NotClickedError as error:
             raise NotClickedError(f"{error}. {HIDDEN}") from error
 
-    def lead(self, place: Place) -> None:
+    def lead(self, place: Place, seconds: float = LEAD_S) -> None:
         """Bring the pointer to a pixel, exactly, or raise NotClickedError."""
         self.goal = place
+        self._end = time.monotonic() + seconds
         if len(self._spots) > 1:
-            self._choose()
+            self._choose(place)
         now, stuck = self.place(), 0
         for attempt in range(ROUNDS):
             if now == place and self._follows:
@@ -111,7 +122,7 @@ class Leader:
             # It may lie there by chance, and be no pointer: one pixel aside, and back.
             way = (place[0] - now[0], place[1] - now[1]) if now != place else (_aside(place), 0)
             reports = _reports(way, self.gain if attempt < FAST_ROUNDS else 0)
-            if not self._sure and _is_fast(reports[0]):
+            if alone := not self._sure and _is_fast(reports[0]):
                 del reports[1:]
             came = self._go(now, reports)
             if came is None:
@@ -120,7 +131,8 @@ class Leader:
                     raise NotClickedError(f"the pointer does not follow the mouse. {HELP}")
                 continue
             self._follows, stuck = True, 0
-            self._learn(now, reports, came)
+            if alone:
+                self._learn(now, reports[0], came)
             now = came
         if now != place:
             raise NotClickedError(
@@ -153,9 +165,10 @@ class Leader:
 
     def move_by(self, way: Place) -> None:
         """Move the mouse by its own units, and look at nothing."""
-        self.goal = None
+        self.goal, self._end = None, math.inf
         for report in _together(*(_split(each, MOST) for each in way)):
             self._send(*report)
+        self.taken()  # or a button that goes up at once might come together with it
 
     def taken(self) -> None:
         """Wait until the guest has read all that the keyboard and the mouse have sent."""
@@ -182,6 +195,7 @@ class Leader:
 
     def _send(self, dx: int, dy: int) -> None:
         self.taken()
+        self._check_time(self._end)
         self.vm.move_mouse(dx, dy)
 
     def _go(self, now: Place, reports: list[tuple[int, int]]) -> Place | None:
@@ -189,23 +203,25 @@ class Leader:
         expected = self._leads_to(now, reports)
         for report in reports:
             self._send(*report)
+        self.taken()  # what is seen after that is not a place on the way
         last, since = now, time.monotonic()
-        read = False
-        while True:
-            # In this order: what is seen after all was read is not a place on the way.
-            if not read and not unread(self.vm):
-                read, since = True, time.monotonic()
-            at = self.place()
+        end = since + REST_S
+        while (at := self.place()) != expected:
             if at != last:
                 last, since = at, time.monotonic()
-            quiet = time.monotonic() - since
-            if read and at == expected != now:
-                return at
-            if read and quiet > (QUIET_S if at != now else FOLLOW_S):
+            if time.monotonic() > since + LATE_S:
                 return at if at != now else None
-            if not read and quiet > FOLLOW_S:  # a busy guest has not got to it yet
-                self.taken()
+            self._check_time(end)
             self.sleep(LOOK_S)
+        return at
+
+    def _check_time(self, end: float) -> None:
+        if time.monotonic() > end:
+            x, y = self.place()
+            raise NotClickedError(
+                f"the pointer does not come to rest, it is at {x},{y} now: a program moves it, or "
+                f"the guest is too busy. {HELP}"
+            )
 
     def _leads_to(self, now: Place, reports: list[tuple[int, int]]) -> Place:
         x, y = (
@@ -213,17 +229,23 @@ class Leader:
         )
         return now[0] + x, now[1] + y
 
-    def _choose(self) -> None:
+    def _choose(self, place: Place) -> None:
         """Keep the one place that follows at once: the others are copies.
 
         Windows brings those up to date 0.2 s later and more, so they tell of where the pointer was.
-        One of them may do that just now: so the pointer goes some pixels aside, and back.
+        What they still have to catch up with must not pass for a move of now: so a rest first, once
+        in a run. One of them may come just in time all the same: so the pointer goes some pixels
+        aside, and back.
         """
-        for attempt in range(TRIES):
+        self.sleep(LATE_S)
+        way = place[0] - self.place()[0]
+        room = sum(PROBE[:2])  # on that side of the goal, if the pointer is there already
+        side = 1 if way >= room or (abs(way) < room and place[0] < room) else -1
+        for turned in SIDES:
             quick = self._spots
             for way in PROBE:
-                if quick:  # the other way round next time: it may be at the edge
-                    quick = self._followers(quick, -way if attempt % 2 else way)
+                if quick:
+                    quick = self._followers(quick, way * side * turned)
             if quick:
                 self._spots, self._pruned, self._follows = quick[:1], True, True
                 return
@@ -234,7 +256,7 @@ class Leader:
         before = [spot.read(self.vm) for spot in spots]
         self._send(way, 0)
         self.taken()
-        end = time.monotonic() + FOLLOW_S
+        end = time.monotonic() + LATE_S
         while time.monotonic() < end:
             now = [spot.read(self.vm) for spot in spots]
             seen = zip(spots, before, now, strict=True)
@@ -243,15 +265,12 @@ class Leader:
             self.sleep(LOOK_S)
         return []
 
-    def _learn(self, start: Place, reports: list[tuple[int, int]], came: Place) -> None:
-        """See what the guest makes of a unit; of another gain only a report alone can tell."""
-        first = reports[0]
-        if not _is_fast(first):
-            return
-        self._sure = came == self._leads_to(start, reports)
-        if not self._sure and len(reports) == 1:
-            longer = max((0, 1), key=lambda axis: abs(first[axis]))
-            self.gain = max(1, round(abs((came[longer] - start[longer]) / first[longer])))
+    def _learn(self, start: Place, report: tuple[int, int], came: Place) -> None:
+        """See from a fast report that went out alone what the guest makes of a unit."""
+        self._sure = came == self._leads_to(start, [report])
+        if not self._sure:
+            longer = max((0, 1), key=lambda axis: abs(report[axis]))
+            self.gain = max(1, round(abs((came[longer] - start[longer]) / report[longer])))
 
 
 @dataclass(frozen=True)

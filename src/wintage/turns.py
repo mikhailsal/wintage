@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 
 from wintage.holding import REPEAT_AFTER_S, REPEAT_S, held_down
 from wintage.keys import button_events, call_off_events, key_events
-from wintage.leading import Leader
+from wintage.leading import LEAD_S, Leader
 from wintage.moves import LONGEST_TURN_S, Move
 from wintage.pointer import NotClickedError
 from wintage.qmp import QmpError
@@ -225,8 +225,6 @@ class _Clock:
 
     def _use_mouse(self, move: Move, mouse: Mouse) -> None:
         """Bring the pointer there first: the time of the move begins then."""
-        if move.keys:  # the program is to hear of them before the button
-            self.leader.taken()
         if mouse.path:
             self._lead(mouse.path[0])
         begin = max(self._planned, self._ran())
@@ -251,7 +249,9 @@ class _Clock:
 
     def _check_pressed(self, mouse: Mouse) -> None:
         """Look whether it was the right place: that goes off the time the button stays down."""
-        if mouse.button and mouse.path:
+        if mouse.button and not mouse.path:
+            self.leader.taken()  # down and up must not come together
+        elif mouse.button:
             with _called_off() if len(mouse.path) > 1 else contextlib.nullcontext():
                 self.leader.check_pressed()
 
@@ -261,7 +261,7 @@ class _Clock:
         """Hold the button, if there is one. A drag that fails is called off: nothing is dropped."""
         if mouse.button is None:
             return contextlib.nullcontext()
-        self.leader.taken()
+        self.leader.taken()  # the keys too: the program is to hear of them before the button
         down, up = (button_events(mouse.button, down=each) for each in (True, False))
         off = call_off_events(mouse.button, keys) if drag else None
         return held_down(self.vm.qmp, down, up, off)
@@ -282,8 +282,8 @@ class _Clock:
                 self._lead(stop)
 
     def _lead(self, place: Place) -> None:
-        with self._leading():
-            self.leader.lead(place)
+        with self._leading():  # all ways of a turn together have the limit that its moves have
+            self.leader.lead(place, min(LEAD_S, LONGEST_TURN_S - self.led))
 
     @contextlib.contextmanager
     def _leading(self) -> Iterator[None]:

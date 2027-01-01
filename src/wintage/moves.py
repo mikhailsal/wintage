@@ -31,6 +31,7 @@ MOST_UNITS = 2000  # of the mouse, in one move
 
 CLICK, MOVE, DRAG, AIM = ACTIONS = ("click", "move", "drag", "aim")
 _SIDES = ("left", "right")
+_HELD = ("shift", "ctrl", "control", "alt", "shift_r", "ctrl_r", "alt_r")  # held for a click
 _PLACE = re.compile(r"([0-9]{1,5})\s*,\s*([0-9]{1,5})")
 _WAY = re.compile(r"([+-][0-9]{1,5}|0)\s*,\s*([+-][0-9]{1,5}|0)")
 _KEYS_FORM = (
@@ -140,6 +141,8 @@ def _mouse(
         if (word := before[-1]) in how or (word in _SIDES and set(how) & set(_SIDES)):
             break  # the other one is the arrow key
         how.append(before.pop())
+    if presses and not set(how) & set(_SIDES):
+        _check_side(written, action, before, how, where)
     double = "double" in how
     button = ("right" if "right" in how else "left") if presses else None
     if (double and action != CLICK) or CLICK in before:
@@ -149,6 +152,23 @@ def _mouse(
     if where is None and action == CLICK:
         return before, Mouse(button=button, double=double)
     return before, Mouse(_path(written, action, where or ""), button=button, double=double)
+
+
+def _check_side(
+    written: str, action: str, before: list[str], how: list[str], where: str | None
+) -> None:
+    """Refuse ``right-shift-click``: the right button or the right arrow? Nobody can tell."""
+    for number, side in enumerate(before):
+        if side in _SIDES and (held := [word for word in before[number:] if word in _HELD]):
+            rest = [*before[:number], *before[number + 1 :]]
+            what = f"{CLICK}-{AIM}" if action == AIM else action
+            at = what if where is None else f"{what}@{where}"
+            button = "-".join([*rest, side, *how, at])
+            arrow = "-".join([*rest, side, "left", *how, at])
+            raise ValueError(
+                f"bad move {written!r}: is the {side} button meant? Then the word stands after "
+                f"{held[-1]}: {button}. With the {side} arrow key held and the left button: {arrow}"
+            )
 
 
 def _way(written: str, where: str | None) -> tuple[int, int]:

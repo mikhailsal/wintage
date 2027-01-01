@@ -43,6 +43,10 @@ def test_the_mouse_has_its_own_words(written: str, move: Move) -> None:
         ("right-right-click@1,1", ("right",), "right"),
         ("left-right-click@1,1", ("left",), "right"),
         ("up-move@1,1", ("up",), None),
+        ("shift-right-left-click@1,1", ("shift", "right"), "left"),  # the arrow, and shift
+        ("right-shift-left-click@1,1", ("right", "shift"), "left"),
+        ("right-a-click@1,1", ("right", "a"), "left"),
+        ("right-shift-aim@+1,0", ("right", "shift"), None),
     ],
 )
 def test_keys_are_down_with_the_mouse(
@@ -105,6 +109,44 @@ def test_keys_are_down_with_the_mouse(
 def test_what_is_unclear_is_refused(written: str, words: str) -> None:
     with pytest.raises(ValueError, match=words):
         Turn(("up", written))
+
+
+@pytest.mark.parametrize(
+    ("written", "button", "arrow"),
+    [
+        ("right-shift-click@3,4", "shift-right-click@3,4", "shift-right-left-click@3,4"),
+        ("left-ctrl-click", "ctrl-left-click", "ctrl-left-left-click"),
+        (
+            "ctrl-Right-alt-drag@1,2..3,4:1",
+            "ctrl-alt-right-drag@1,2..3,4",
+            "ctrl-alt-right-left-drag@1,2..3,4",
+        ),
+        (
+            "right-shift-double-click@3,4",
+            "shift-right-double-click@3,4",
+            "shift-right-left-double-click@3,4",
+        ),
+        (
+            "right-shift-click-aim@+4,0",
+            "shift-right-click-aim@+4,0",
+            "shift-right-left-click-aim@+4,0",
+        ),
+    ],
+)
+def test_the_right_button_or_the_right_arrow_with_shift(
+    written: str, button: str, arrow: str
+) -> None:
+    """It was a left click with the arrow held: the message names both, and both can be read."""
+    with pytest.raises(ValueError, match="button meant") as refused:
+        Turn((written,))
+    assert f": {button}. With the " in str(refused.value)
+    assert str(refused.value).endswith(f": {arrow}")
+    side = "left" if "left" in button else "right"
+    meant, other = Move.parse(button), Move.parse(arrow)
+    assert meant.mouse
+    assert other.mouse
+    assert (meant.mouse.button, side in meant.keys) == (side, False)
+    assert (other.mouse.button, side in other.keys) == ("left", True)
 
 
 def test_seconds_are_written_as_before() -> None:
