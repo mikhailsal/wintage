@@ -135,9 +135,10 @@ class Size:
                 before = first
 
     def leads(self, columns: list[int], x: int, y: int) -> Iterator[int]:
-        """Yield how far before this drawn column a cell may begin, with its top on row ``y``."""
-        if columns[x] >> y & self.mask not in self.firsts:
-            return
+        """Yield how far before this drawn column a cell may begin, with its top on row ``y``.
+
+        The column must be one of :attr:`firsts`.
+        """
         seconds = self.firsts[columns[x] >> y & self.mask]
         before, second, third = (
             columns[place] >> y & self.mask if 0 <= place < len(columns) else 0

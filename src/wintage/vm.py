@@ -14,6 +14,7 @@ from wintage.acting import Step, perform
 from wintage.carried import here
 from wintage.cddrive import Put, put, put_back
 from wintage.clicking import Click, Drop, press, ready
+from wintage.faces import load_faces
 from wintage.fontfiles import FontsMissingError
 from wintage.fonts import load_fonts
 from wintage.health import BIOS_TICKS, Probe, fpu_loop, parse_registers
@@ -144,7 +145,7 @@ class Vm:
     def read_screen(self, frame: RgbImage | None = None, page: PageView | None = None) -> AnyScreen:
         """Return the text on the screen in any mode; of this frame of it, if one is given.
 
-        A graphics mode is read with the bitmap fonts of the machine's own Windows; without
+        A graphics mode is read with the fonts of the machine's own Windows; without
         them this is a FontsMissingError. The text of a web page comes from the proxy, if the
         browser goes through one (see :mod:`wintage.pagelink`): what it says now, or what was
         seen of it before.
@@ -455,9 +456,9 @@ class Vm:
 
 def reader_of(machine: Machine, paths: MachinePaths) -> Reader:
     """Return what reads this machine's graphics screens; it need not run."""
-    folder = paths.fonts
-    stamp = folder.stat().st_mtime_ns if folder.is_dir() else 0
-    reader = _reader_for(folder, machine.codepage, stamp)
+    folders = paths.fonts, paths.faces
+    stamps = tuple(folder.stat().st_mtime_ns if folder.is_dir() else 0 for folder in folders)
+    reader = _reader_for(folders, machine.codepage, stamps)
     if not reader.fonts:
         message = "a graphics mode, and no fonts to read it with: run `wintage fonts"
         raise FontsMissingError(f"{message} {machine.name}`")
@@ -465,9 +466,9 @@ def reader_of(machine: Machine, paths: MachinePaths) -> Reader:
 
 
 @lru_cache(maxsize=4)
-def _reader_for(folder: Path, codepage: str, _stamp: int) -> Reader:
-    """Keep the readers: one takes a second to make. The stamp tells new fonts from old ones."""
-    return Reader(load_fonts(folder, codepage))
+def _reader_for(folders: tuple[Path, Path], codepage: str, _stamps: tuple[int, ...]) -> Reader:
+    """Keep the readers: one takes a second to make. The stamps tell new fonts from old ones."""
+    return Reader([*load_fonts(folders[0], codepage), *load_faces(folders[1])])
 
 
 def boot_order(drives: str) -> str:

@@ -1,4 +1,4 @@
-"""Text on the screen from the command line: ``text``, ``find`` and ``fonts``."""
+"""Text on the screen from the command line: ``text``, ``find`` and ``front``."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from wintage.cells import on_pixels, text_mode
 from wintage.cli_wait import print_screen
-from wintage.fontfiles import FontsMissingError, fetch_fonts
+from wintage.fontfiles import FontsMissingError
 from wintage.highlight import in_text, in_windows
 from wintage.layouts import layout_of
 from wintage.screentext import ScreenText
@@ -16,11 +16,8 @@ from wintage.targets import UsageError
 from wintage.textscreen import TextScreen
 
 if TYPE_CHECKING:
-    import argparse
-
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen
-    from wintage.workspace import Workspace
 
 
 def _screen(vm: Vm, *, active: bool) -> AnyScreen:
@@ -89,15 +86,3 @@ def print_places(vm: Vm, pattern: str, *, active: bool = False) -> int:
         where = "in the active window" if active else "on the screen"
         print(f"{pattern!r} is not {where}", file=sys.stderr)
     return 0 if matches else 1
-
-
-def cmd_fonts(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Copy the screen fonts from a machine's disk."""
-    name, is_run, _run = args.machine.partition("@")
-    if is_run:
-        raise UsageError(f"a run reads with its machine's fonts: wintage fonts {name}")
-    machine = workspace.machine(name)
-    paths = workspace.paths(machine)
-    names = fetch_fonts(machine, paths)
-    print(f"{paths.fonts}: {', '.join(names)}")
-    return 0

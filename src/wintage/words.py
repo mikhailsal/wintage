@@ -197,16 +197,19 @@ class Words:
             yield node.next[seen], ()
         if len(ink) == self._size.reach and not known:
             return
-        spills = [spill for spill in self._size.spills if spill & ~seen == 0]
+        room = len(ink) < self._size.reach
+        out = ~seen
+        spills = [s for s in self._size.spills if not s & out and (s or ink)] if room else []
+        if not spills and (ink or not known):
+            return  # so it is at most places: nothing leans over there
         for column, after in node.next.items():
-            if column & ~seen:
+            if column & out:
                 continue
             if known and not ink and column | known == seen:
                 yield after, ()
-            if len(ink) < self._size.reach:
-                for spill in spills:
-                    if (spill or ink) and column | known | spill == seen:
-                        yield after, (*ink, spill)
+            for spill in spills:
+                if column | known | spill == seen:
+                    yield after, (*ink, spill)
 
     def _read(self, font: int, x: int) -> Chain:
         """Return the split into letters that explains the most pixels, from here to the right.

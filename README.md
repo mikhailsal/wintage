@@ -28,7 +28,7 @@ their own tests.
    licensed copies. The repository holds definitions, scripts and notes only.
 3. **Text first.** A text screen is read straight from video memory (no guest cooperation,
    exact characters, cursor and colours). Browsers report script errors as text through a
-   proxy. In a graphics mode the letters are compared with the system's own bitmap fonts, dot by
+   proxy. In a graphics mode the letters are compared with the system's own fonts, dot by
    dot: no guessing. Pixels are for what has no text.
 4. **Tests never change a base machine.** A test starts from a saved state on a throwaway
    layer and is gone afterwards. An installed system is built once and reused.
@@ -55,8 +55,11 @@ their own tests.
   bitmap fonts that `wintage fonts win98se` copies once from the machine's own disk into `var/`
   (never into git): every line with its place, menus, bold titles and disabled buttons too, in
   1-2 s. Before the fonts are copied, `text` and `find` in a graphics mode end with an error that
-  names that command. What cannot be read, such as a letter under the mouse pointer, shows as "�". TrueType
-  text (WordPad, often a DOS window) is not read yet; web pages tell theirs through the proxy (below).
+  names that command. What cannot be read, such as a letter under the mouse pointer, shows as "�".
+- Text in TrueType fonts (a DOS window, WordPad, a setup, a game) is read in ten usual faces and sizes, whose
+  letters `wintage fonts` draws as Windows 95 and 98 do. `wintage fonts win98se --look x,y,w,h` finds the face
+  and size of any other text on the screen and reads with it from then on. Not with smoothed edges.
+  See [docs/fonts.md](docs/fonts.md); web pages tell their text through the proxy (below).
 - What is in front: `wintage front` tells the active window and the control with the focus by their
   real titles, read from the memory of Windows 98, and the highlighted line of a menu or a list, in
   text modes too. `text --active` and `find --active` leave out the windows behind, and a click on a

@@ -277,13 +277,25 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P4
 **Depends on:** None
 
-### Text in TrueType fonts outside web pages
+### Fonts that a program has installed in a run
 
-**What:** Read text that Windows 9x draws with TrueType fonts in WordPad, Word and other programs. Web pages are done: `wintage page`.
+**What:** Take the TrueType fonts from the disk of a stopped run, as `wintage fonts NAME` does from the machine's own.
 
-**Why:** `text`, `find` and `wait` read bitmap fonts only (menus, dialogs, Notepad), so an agent still needs a screenshot there.
+**Why:** A program or game may install its font into `C:\WINDOWS\FONTS` of the run; for `--add` somebody must find the file first.
 
-**Context:** At a fixed size without smoothing the letters are fixed pictures too, but the rasterizer with its hinting makes them. A way: draw each needed face and size once in the guest and cut the glyphs from the screen (kept in `var/`, like the fonts). `Reader` takes any `Font`, and its letters may reach out of their cells (`Glyph.before`, `after`), so only the glyphs are missing. Trim the cells to the height of plain letters: in TrueType lines they overlap.
+**Context:** `fetch_fonts` in `src/wintage/fontfiles.py` reads a disk with `qemu-img convert` and mtools; a run's disk is a layer over others, which `qemu-img` follows by itself. Only the fonts that the machine has not yet would be copied, into the same `var/<name>/faces/`. A file of a game's CD can be added with `--add` today.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
+### Bold and slanted letters that Windows makes itself
+
+**What:** Draw the bold or slanted letters of a TrueType font that has no file for them, as Windows does (Tahoma slanted, a game's only font in bold).
+
+**Why:** Such text is not read, and `--look` refuses it.
+
+**Context:** For bitmap fonts the bold face is imitated already (`Font.emboldened`). How Windows 95 and 98 do it for outlines must be measured on pictures of the guests, as the rest of `src/wintage/truetype.py` was.
 
 **Effort:** M
 **Priority:** P4
@@ -295,7 +307,7 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 **Why:** An agent that worked in it had to look at pictures only.
 
-**Context:** Seen when programs from an old collection were tried on Windows 98. Its menus and dialogs are read. The font was not found out: it may be a bitmap font of its own that the setup puts into `C:\WINDOWS\FONTS`, where a base machine's `wintage fonts` does not see it, for the program is installed only in a run.
+**Context:** Seen when programs from an old collection were tried on Windows 98. Its menus and dialogs are read. The font was not found out: it may be a bitmap font of its own that the setup puts into `C:\WINDOWS\FONTS`, where a base machine's `wintage fonts` does not see it, for the program is installed only in a run. If it is a TrueType one, `wintage fonts NAME@run --look` finds it, or `--add` and then `--look`.
 
 **Effort:** S
 **Priority:** P4
@@ -331,11 +343,11 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 **Why:** The rest of that word is lost up to the next space; in an upright font only the covered letter is.
 
-**Context:** A word is begun where a stroke has nothing to its left (`Starts.on` in `src/wintage/glyphtree.py`), and its first column must be the letter's alone. In a slanted font the neighbour draws into that column. It matters only once slanted TrueType fonts are read.
+**Context:** A word is begun where a stroke has nothing to its left (`Starts.on` in `src/wintage/glyphtree.py`), and its first column must be the letter's alone. In a slanted font the neighbour draws into that column. It matters only where a slanted face was added with `--look` or `--face`: none is read by default.
 
 **Effort:** S
 **Priority:** P4
-**Depends on:** Text in TrueType fonts outside web pages
+**Depends on:** None
 
 ### A first word "I" in a slanted font
 
@@ -343,11 +355,11 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 **Why:** `strokes.py` finds it by the pixels of its cell alone, and a slanted one has some outside, so such a font is left out there: the text comes without its "I".
 
-**Context:** `_is_stroke` and `_is_drawn` would have to look at `Glyph.before` and `after` too, and the space after it holds ink of the "I" and of the next letter. To be done first when TrueType fonts are read.
+**Context:** `_is_stroke` and `_is_drawn` would have to look at `Glyph.before` and `after` too, and the space after it holds ink of the "I" and of the next letter. It matters only where a slanted face was added with `--look` or `--face`: none is read by default.
 
 **Effort:** S
-**Priority:** P3
-**Depends on:** Text in TrueType fonts outside web pages
+**Priority:** P4
+**Depends on:** None
 
 ### The active window: known gaps
 
@@ -581,6 +593,9 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Depends on:** None
 
 ## Completed
+
+### Text in TrueType fonts outside web pages
+**Completed:** 2027-01-02. `text`, `find`, `wait` and `click` read ten usual TrueType faces, a DOS window among them, and any other one after `wintage fonts NAME --look x,y,w,h`, which finds the face and size of a text on the screen (`faces.py`, `facelook.py`). The letters are drawn by our own code as the guests draw them (`truetype.py`), not cut from the screen. Smoothed edges are not read.
 
 ### Text on the ground of a game
 **Completed:** 2027-01-01. On a screen with more than 32 colours `text`, `find`, `wait` and `click` also look at the 20 that Windows always has and at 32 more that have the most upright strokes, so most texts of two letters and more over grass, stone and photos are no longer passed by, and most such screens are read in about half the time (`colours.py`, `glyphtree.py`, `words.py`). On any screen a letter whose left edge looks like another one is read at the beginning of a word ("Цена" in MS Serif was `l�ена`). A single letter that stands alone there is mostly still not read: it has ink of its colour next to it. A few such screens with up to 64 colours take longer than before (the slowest one seen: 5.4 s instead of 3.7 for the whole command).

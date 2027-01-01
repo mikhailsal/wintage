@@ -46,10 +46,15 @@
     `wintage fonts` from the machine's own disk to `var/<name>/fonts/`; runs use them too. The
     disk is only read: `qemu-img convert` to a temporary raw file, then mtools. It refuses while the
     machine runs, and when `var/<name>/fonts` holds anything but plain `.fon` files;
+  - faces (`faces.py`, `cli_fonts.py`, `facelook.py`): the same copy gives the TrueType fonts, which go to
+    `var/<name>/faces/` with a file of letters for each face and size that is looked for, in JSON. Reading needs
+    only those. `--look` tries every font in the sizes that the height of the letters allows: first a few
+    frequent letters, by the shapes of touching pixels that they are made of, then the whole text with the
+    eight best. It keeps a face only if no other one reads nearly as much, or that one reads the same;
   - TrueType letters (`truetype.py`, `sfnt.py`, `ttoutline.py`, `ttmachine.py`, `ttstate.py`, `ttmoves.py`,
     `ttpoints.py`, `ttfill.py`): `draw(font, size, chars)` gives a face at a size as a `Font`, each letter pixel
     for pixel as Windows 95 and 98 draw it without smoothing. An outline is scaled, fitted to the pixels by the
-    font's own instructions, and filled. Nothing uses it yet but the tests. What goes wrong with a
+    font's own instructions, and filled. What goes wrong with a
     font is a `FontError`; a damaged letter is left out. A font is data from a disk that we do not
     control: every offset is checked, and its instructions, calls, points and crossings have limits;
   - keyboard (`uptake.py`): QMP `input-send-event` with QEMU qcodes. QEMU keeps 16 bytes for the
@@ -272,7 +277,7 @@
   vnc-controller's `vnc_text_screenshot`, which works this way with VMware today.
 - **The guest's own fonts, not OCR, for graphics modes.** General OCR guesses, and is weak at
   letters 7 pixels high. Exact comparison never takes one letter for another and needs no
-  library. The price: it reads bitmap fonts only, so web pages in TrueType need another way
+  library. The price: each TrueType face and size must be known beforehand, so web pages need another way
   (the browser tells their text, see below). The fonts are Microsoft's: they stay in `var/`, and the tests
   draw letters of their own (`tests/unit/letters.py`).
 - **TrueType letters are drawn here, in plain Python.** FreeType would be a dependency, and with it
@@ -281,6 +286,10 @@
   pictures of what both guests draw where the specification leaves a choice: how a half is rounded, which pixel
   stands for a thin part, how a line's height is found. Of 16 faces of Windows 98 at 18 sizes each 99.5% of the letters are the
   same pixel for pixel; none of the others is the picture of another letter.
+- **Ten TrueType faces by default, others when asked for.** Each face takes time at every reading, and what
+  fonts a program uses nobody knows beforehand. The ten are those found on some 130 screens of programs, games
+  and sites; together they make a desktop 0.1 s slower to read and a screen full of text 0.5 s. All 27 fonts
+  in all sizes would take minutes.
 - **Standard library only in the core.** No Pillow, no VNC library, no MCP package: the core is small and runs
   wherever Python 3.11.4 runs. Dev tools are pinned in `pyproject.toml`, `uv.lock`.
 - **Software CPU (TCG).** Windows 9x often breaks under KVM, and the host may have no KVM. TCG

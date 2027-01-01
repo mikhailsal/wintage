@@ -1,4 +1,4 @@
-"""Read text off a graphics screen by exact comparison with the system's bitmap fonts.
+"""Read text off a graphics screen by exact comparison with the letters of the system's fonts.
 
 Old Windows draws a letter as the same pixels every time, so nothing is guessed:
 
@@ -109,6 +109,8 @@ class Reader:
             for size, top in starts:
                 y = row - top
                 if y < 0 or y + size.height > height:
+                    continue
+                if columns[x] >> y & size.mask not in size.firsts:  # four times of five
                     continue
                 leads = list(size.leads(columns, x, y))
                 if leads and (size.height, y) not in words:

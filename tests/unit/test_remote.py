@@ -163,6 +163,14 @@ def test_files_and_folders_of_put_go_along(capsys: pytest.CaptureFixture[str]) -
 
 
 @pytest.mark.usefixtures("there")
+def test_a_font_to_add_goes_along(capsys: pytest.CaptureFixture[str]) -> None:
+    Path("Game.ttf").write_bytes(b"no font")
+    assert call("fonts", "win98se", "--add", "Game.ttf") == 1
+    assert "Game.ttf: " in (said := capsys.readouterr().err)
+    assert "No such file" not in said
+
+
+@pytest.mark.usefixtures("there")
 def test_a_recipe_goes_along_with_its_pictures(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

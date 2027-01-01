@@ -77,6 +77,8 @@ def cargo_of(args: argparse.Namespace) -> Cargo:
         cargo.read(args.image)
     if str(named.get("recipe", "")).endswith(SUFFIX):  # else the name of one that is there
         cargo.read_recipe(Path(args.recipe))
+    if named.get("add") is not None:
+        cargo.read(args.add)
     if named.get("files"):
         check_sources(args.files)
         for file in args.files:
