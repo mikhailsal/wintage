@@ -191,7 +191,7 @@ class _Clock:
         if self.led:
             found = ", which had to be found first" if self.leader.searched else ""
             told += f", {self.led:.2f} s of them on the way of the pointer{found}"
-        return f"{told}{self.leader.strayed()}"
+        return f"{told}{self.leader.settle()}"
 
     def blame(self, error: NotClickedError) -> str:
         """Say which move could not be made."""

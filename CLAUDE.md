@@ -227,8 +227,8 @@ Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` 
 - A game that aims with the mouse: `aim@+40,0` moves the mouse itself by 40 of its units at once (each number with its sign; a
   game makes of them what it likes), `click-aim@+40,0:0.3` with the button down, `w-right-click-aim@+40,-5` with a key too.
 - `left` and `right` are buttons only right before `click` and `drag`; else the arrow keys. `right@300,200` is refused.
-- The pointer's way takes some hundredths of a second of the guest's time, and the answer tells how much. In a run where
-  nobody has clicked yet the pointer is looked for first, through three corners of the screen, 1-3 s: `click` once before the game.
+- The pointer's way takes 0.02-0.1 s of the guest's time (now and then 0.2), and the answer tells how much. In a run where
+  nobody has clicked yet the pointer is looked for first, through three corners of the screen, some 3 s: `click` once before the game.
 - The button goes down as soon as the pointer is there. If a program must see it there first: `move@300,200 click`. Two clicks
   at one place within 0.5 s are a double click: put `:0.5` between. No button stays down from one turn to the next, and there is no wheel.
 - `TURN BROKEN OFF` (exit 1): the pointer could not be led; the message names the move, those after it were not made, nothing

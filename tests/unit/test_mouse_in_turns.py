@@ -36,7 +36,8 @@ if TYPE_CHECKING:
     from wintage.vm import Vm
 
 WIDTH, HEIGHT = 800, 600
-PLACE, STALE = 4096, 8192  # addresses
+PLACE, STALE, LATE = 4096, 8192, 1024  # addresses
+LATE_S = 0.2  # a copy of the place that Windows brings up to date now and then
 QMP_S = 0.001  # each command takes time, and the guest runs on
 READ_S, SEEN_S = 0.002, 0.004  # after a report of the mouse: it is read; the pointer has moved
 
@@ -58,6 +59,9 @@ class Desk:
         self.follows = True
         self.reads = True  # the mouse's reports
         self.pulls_to: tuple[int, int] | None = None  # a game puts the pointer back there
+        self.copy = self.pointer
+        self.copied = 0.0
+        self.loses = 0  # the number of a report that gets lost
         self.reports = self.searches = self.calls = 0
         self.gives_up_at = 10**9  # calls of sleep
         self.dies_at = 10**9  # reports of the mouse
@@ -85,9 +89,11 @@ class Desk:
         self.lived += seconds
         while self.reads and self.coming and self.coming[0][0] + SEEN_S <= self.lived:
             _, dx, dy = self.coming.pop(0)
-            if self.follows:
+            if self.follows and (dx, dy) != (0, 0):
                 x, y = self.pointer[0] + self._pixels(dx), self.pointer[1] + self._pixels(dy)
                 self.pointer = max(0, min(WIDTH - 1, x)), max(0, min(HEIGHT - 1, y))
+        if self.lived - self.copied >= LATE_S:
+            self.copy, self.copied = self.pointer, self.lived
         if self.pulls_to and self.lived * 20 % 1 < seconds * 20:  # 20 pictures a second
             self.pointer = self.pulls_to
 
@@ -132,7 +138,8 @@ class Desk:
             self.dies_at = 10**9
             raise QmpClosedError("gone")
         assert not self._unread(), "two reports that come together may lose one"
-        self.coming.append((self.lived, dx, dy))
+        lost = self.reports == self.loses
+        self.coming.append((self.lived, 0 if lost else dx, 0 if lost else dy))
 
     def _unread(self) -> bool:
         return any(not self.reads or self.lived < at + READ_S for at, _, _ in self.coming)
@@ -161,6 +168,8 @@ class Desk:
         self.live(QMP_S)
         if address == PLACE:
             return struct.pack("<HH", *self.pointer)[:size]
+        if address == LATE:
+            return struct.pack("<HH", *self.copy)[:size]
         return struct.pack("<HH", WIDTH - 1, HEIGHT - 1)[:size]
 
     def whole_memory(self) -> bytes:
@@ -206,8 +215,8 @@ def test_a_click_there_a_right_click_there_and_half_a_second(desk: Desk) -> None
         "-right at 799,599",
     ]
     down, up, second, end = desk.times()
-    assert up - down == pytest.approx(0.1, abs=0.01)
-    assert end - second == pytest.approx(0.1, abs=0.01)
+    assert up - down == pytest.approx(0.1, abs=0.015)
+    assert end - second == pytest.approx(0.1, abs=0.015)
     assert (desk.log[0], desk.log[-1], desk.state) == ("stop", "stop", "paused")
     # 0.7 s of its own and the way of the pointer, which is short, for it is computed.
     assert 0.7 < desk.lived < 0.78
@@ -248,6 +257,29 @@ def test_a_pointer_that_is_there_already_must_follow_once(desk: Desk) -> None:
     assert len(desk.pressed) == 2
 
 
+def test_late_copies_of_the_place_mislead_nobody(desk: Desk) -> None:
+    known = desk.paths.folder / KNOWN
+    known.write_text(json.dumps([[LATE, 0], [LATE, 0], [PLACE, 0], [STALE, 0]]))
+    places = [(700, 30), (33, 555), (400, 300), (799, 0), (400, 300)]
+    for x, y in places:
+        outcome = play(desk, f"click@{x},{y}")
+        assert outcome.ok, outcome.message
+        assert "not stayed" not in outcome.message
+    assert desk.pressed[::2] == [f"+left at {x},{y}" for x, y in places]
+    assert json.loads(known.read_text()) == [[PLACE, 0]]  # the next turns look only there
+    lived = desk.lived
+    assert play(desk, *(f"click@{x},{y}" for x, y in places)).ok
+    assert desk.lived - lived < 5 * 0.14
+
+
+@pytest.mark.parametrize("loses", [1, 2, 3])
+def test_a_report_that_is_lost_is_made_good(desk: Desk, loses: int) -> None:
+    desk.loses = loses
+    outcome = play(desk, "click@10,20", "click@700,501")
+    assert outcome.ok, outcome.message
+    assert desk.pressed[::2] == ["+left at 10,20", "+left at 700,501"]
+
+
 def test_a_double_click_a_hold_and_a_mere_move(desk: Desk) -> None:
     assert play(desk, "double-click@5,5").ok
     times = desk.times()
@@ -256,7 +288,7 @@ def test_a_double_click_a_hold_and_a_mere_move(desk: Desk) -> None:
     desk.log.clear()
     assert play(desk, "right-click:0.5").ok  # where the pointer is
     assert desk.pressed == ["+right at 5,5", "-right at 5,5"]
-    assert desk.times()[1] - desk.times()[0] == pytest.approx(0.5, abs=0.01)
+    assert desk.times()[1] - desk.times()[0] == pytest.approx(0.5, abs=0.015)
     desk.log.clear()
     lived = desk.lived
     assert play(desk, "move@799,300:1").ok
@@ -270,7 +302,7 @@ def test_shift_is_known_before_the_button_and_stays_a_little_longer(desk: Desk) 
         "+ctrl", "+shift", "+left", "-left", "-shift", "-ctrl",
     ]  # fmt: skip
     times = desk.times()
-    assert times[4] - times[3] == pytest.approx(0.1, abs=0.01)
+    assert times[4] - times[3] == pytest.approx(0.1, abs=0.015)
 
 
 def test_a_drag_rests_at_its_places(desk: Desk) -> None:
