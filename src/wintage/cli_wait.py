@@ -18,6 +18,7 @@ from wintage.acting import come_to_rest
 from wintage.carried import here
 from wintage.health import ticks_between, verdict
 from wintage.image import Region, diff_box
+from wintage.labels import note
 from wintage.png import read_png, save_png
 from wintage.qmp import QmpError
 from wintage.screentext import ScreenText
@@ -228,6 +229,23 @@ def rest_for_shot(vm: Vm, step: Step, shot: Path | None, before: RgbImage | None
     except MachineStateError:
         save_failure(vm, shot, None)
         raise
+
+
+def after_input(vm: Vm, step: Step, args: argparse.Namespace, before: RgbImage | None) -> int:
+    """Wait as asked after an input; say at the end if a click hit only the label of a button."""
+    try:
+        rest_for_shot(vm, step, args.shot, before)
+        code = run_wait(vm, step.wait, args, before)
+    except (WaitTimeoutError, FailureSeenError, UnwatchedError):
+        _tell_label(vm, step, None)
+        raise
+    _tell_label(vm, step, step.wait)
+    return code
+
+
+def _tell_label(vm: Vm, step: Step, came: WaitSpec | None) -> None:
+    if told := note(vm, step.missed, came):
+        print(f"wintage: {told}", file=sys.stderr)
 
 
 def health(vm: Vm, seconds: float) -> int:

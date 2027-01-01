@@ -25,6 +25,7 @@ from wintage.keys import (
     move_events,
     parse_combo,
 )
+from wintage.labels import log, look
 from wintage.layouts import check_text
 from wintage.memoryfile import go_on, save_memory
 from wintage.mouse import BUTTON_HOLD_S, drag, holding, move_to, pointer_place, roll
@@ -339,6 +340,7 @@ class Vm:
         click = text if isinstance(text, Click) else Click(text, at, button, double, drop)
         with ready(self, click, self.frame(), time.sleep) as aimed:
             press(self, click, aimed, time.sleep)
+        log(self, look(self, click, aimed))
 
     def _held(self, keys: tuple[str, ...]) -> AbstractContextManager[None]:
         """Keep keys down together.

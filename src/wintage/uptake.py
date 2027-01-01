@@ -23,20 +23,22 @@ from __future__ import annotations
 
 import contextlib
 import re
+import struct
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from wintage.health import BIOS_TICKS, TICKS_PER_DAY
 from wintage.keys import BIOS_SHIFT_FLAGS, seen_down
 from wintage.qmp import QmpError
 from wintage.typist import NotTypedError
-from wintage.win9x import Guest, WindowsUnreadError, find_inbox
+from wintage.win9x import DOS_BOX, Guest, WindowsUnreadError, read, read_known
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from wintage.front import Front
-    from wintage.win9x import Inbox
+    from wintage.win9x import Lists, Memory, Tops
 
     Sleep = Callable[[float], None]
 
@@ -48,6 +50,9 @@ COME_TICKS = 2  # from the keyboard to the queue
 LOOK_S = 0.02  # each look takes time from the guest
 AGAIN_S = 0.5  # to find the program in front takes 0.1 s
 CLOCK = 1 << 32  # the time of an event, in ms, begins anew there
+# In the data of a queue of messages:
+QUEUE_WAITING = 6  # how many keys and mouse events wait for the program to take them
+QUEUE_TAKEN = 0x3C  # when the last event that it took had come, in ms
 
 _STATUS = "i /1bx 0x64"  # the keyboard controller's; to read it changes nothing
 _UNREAD = 0x01
@@ -69,6 +74,39 @@ class Keyboard(Guest, Protocol):
     def front(self) -> Front:
         """Return the active window; look for the lists of windows if they are not known."""
         ...
+
+
+@dataclass(frozen=True)
+class Inbox:
+    """The keys and mouse events that Windows keeps for a program until it takes them."""
+
+    at: int  # linear address
+
+    def look(self, memory: Memory) -> tuple[int, int]:
+        """Return how many wait, and the time of the last one taken."""
+        raw = read(memory, self.at, QUEUE_TAKEN + 4)
+        (waiting,) = struct.unpack_from("<H", raw, QUEUE_WAITING)
+        (taken,) = struct.unpack_from("<I", raw, QUEUE_TAKEN)
+        return waiting, taken
+
+
+def find_inbox(guest: Guest) -> Inbox | None:
+    """Find the inbox of the program that listens to the keyboard; None if it is a DOS one, or none.
+
+    A WindowsUnreadError tells that the lists are not where they were last seen. They are not
+    looked for here: that takes seconds, too long while a key is down.
+    """
+    return read_known(guest, _inbox)
+
+
+def _inbox(lists: Lists, tops: Tops) -> Inbox | None:
+    active, focus = lists.in_front(tops)
+    if not (focus or active):
+        return None
+    record = lists.record(focus or active)
+    if lists.kind(record) == DOS_BOX:
+        return None
+    return Inbox(lists.places.heap + lists.data(record.queue))
 
 
 def wait_read(guest: Keyboard, sleep: Sleep) -> float:

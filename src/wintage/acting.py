@@ -17,6 +17,7 @@ from wintage.fontfiles import FontsMissingError
 from wintage.hover import Hover
 from wintage.image import Region, diff_box
 from wintage.keys import parse_combo
+from wintage.labels import Missed, look, note
 from wintage.layouts import check_text
 from wintage.matching import SlowPatternError
 from wintage.pagelink import look_at_page
@@ -76,6 +77,7 @@ class Step:
     wheel: int = 0  # notches: down above 0, up below
     hold_seconds: float = 0.0  # how long each of the keys stays down; 0: only a press
     turn: Turn | None = None  # instead of all that: a turn of a machine that then stands still
+    missed: Missed | None = None  # once it is done: what the click may have hit but a button
 
     @property
     def acts(self) -> bool:
@@ -191,6 +193,8 @@ def _perform(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> Outcome:
             frame = frame or vm.frame()
     except MachineStateError as error:  # it may be meant: the last words of a shutdown were seen
         return Outcome(ok, f"{message}; then MACHINE STOPPED OR HUNG: {error}", None)
+    if told := note(vm, step.missed, step.wait if ok else None, frame):
+        message += f"; {told}"
     return Outcome(ok, message, frame, diff_box(before, frame), screen)
 
 
@@ -229,6 +233,7 @@ def _give(
                 dos = text_mode(vm, before)
             doubt = hover.doubt() if hover else ""
             press(vm, step.click, aimed, sleep)
+        step = replace(step, missed=look(vm, step.click, aimed))
         done.append("click")
         if step.wait:
             step = replace(step, wait=replace(step.wait, doubt=doubt))
