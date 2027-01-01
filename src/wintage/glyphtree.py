@@ -23,6 +23,7 @@ MAX_GLYPH_WIDTH = 48
 
 
 Sides = tuple[int | None, int | None]
+Alone = tuple[int | None, ...]  # columns; None: with ink of a neighbour, perhaps
 
 
 class Node:
@@ -59,7 +60,7 @@ class Size:
         self.firsts: dict[int, dict[int | None, dict[int, set[Sides]]]] = defaultdict(
             lambda: defaultdict(lambda: defaultdict(set))
         )
-        self._cells: list[tuple[int, list[int | None]]] = []  # letters: where the cell begins, ink
+        self._cells: dict[tuple[int, Alone], None] = {}  # letters: where the cell begins, ink
         # By font: the blank ones, and the dots and strokes as they look where something follows.
         self.blanks: dict[int, set[int]] = defaultdict(set)
         self.weak: dict[int, list[tuple[tuple[int, ...], Glyph]]] = defaultdict(list)
@@ -78,9 +79,9 @@ class Size:
                 self._leaf(columns).ends.append((font_index, glyph))
                 if not glyph.ink:
                     self.blanks[font_index].add(glyph.width)
-                if glyph.ink:
+                if glyph.distinct:
                     self._add_first(glyph, columns, len(columns) - reach)
-                if glyph.ink and not (glyph.distinct or glyph.after):
+                elif glyph.ink and not glyph.after:
                     self.weak[font_index].append(((*glyph.before, *columns), glyph))
 
     def _leaf(self, columns: tuple[int, ...]) -> Node:
@@ -94,24 +95,24 @@ class Size:
         return node
 
     def _add_first(self, glyph: Glyph, columns: tuple[int, ...], own: int) -> None:
-        """Note how a word with this glyph first begins; ``own``: columns no other one touches."""
-        whole = (*glyph.before, *columns, *glyph.after)
-        own += len(glyph.before)
-        alone = [column if x < own else None for x, column in enumerate(whole)] + [None, None]
-        if glyph.distinct:
-            self._cells.append((len(glyph.before), alone))
-        if glyph.distinct:
-            lead = next(x for x, column in enumerate(whole) if column)
-            sides = None, alone[lead + 2]
-            self.firsts[whole[lead]][alone[lead + 1]][lead - len(glyph.before)].add(sides)
+        """Note how a word with this letter first begins; ``own``: columns no other one touches."""
+        start = len(glyph.before)
+        whole = glyph.before + columns + glyph.after
+        alone = whole[: start + own] + (None,) * (len(whole) - start - own + 2)
+        self._cells[start, alone] = None
+        lead = next(x for x, column in enumerate(whole) if column)
+        self.firsts[whole[lead]][alone[lead + 1]][lead - start].add((None, alone[lead + 2]))
 
     def add_parts(self) -> None:
         """Note, once all are there, which letters look further on as a letter begins.
 
         Such a one is found by that part when its edge is covered.
         """
-        for start, columns in self._cells:
+        every = (leads for seconds in self.firsts.values() for leads in seconds.values())
+        reach = 3 + max(map(max, every), default=0)  # further on no letter begins
+        for start, cell in self._cells:
             before = None
+            columns = cell[: start + reach]
             threes = zip(columns, columns[1:], columns[2:], strict=False)
             for x, (first, second, third) in enumerate(threes):
                 seconds = self.firsts.get(first) if first else None
