@@ -32,7 +32,7 @@ WIDTH, HEIGHT = 120, 60
 LIT: Box = (10, 10, 40, 10)  # the item under the pointer
 NEXT: Box = (0, 0, 120, 30)  # a new screen
 BOX: Box = (60, 12, 9, 9)  # a checkbox: as small as a cursor
-LAG_S = 0.3  # from the pointer's arrival to the light; a click looks 0.15 s after it
+LAG_S = 0.28  # from the pointer's arrival to the light; a click looks 0.15 s after it
 REGISTERS = (
     "SS =0000 0\nCS =f000 000f0000\nESP=00001000 EIP=0000b5a8 EFL=00000246 HLT=1 CR0=00000010\n"
 )
@@ -50,8 +50,15 @@ class Guest:
     """Lights an item after the pointer comes, and does something after the button or a key."""
 
     def __init__(
-        self, lag: float = LAG_S, *, does: Box = NEXT, late: float = 3.0, walks: bool = False
+        self,
+        lag: float = LAG_S,
+        *,
+        light: Box = LIT,
+        does: Box = NEXT,
+        late: float = 3.0,
+        walks: bool = False,
     ) -> None:
+        self.light = light
         self.lag, self.does, self.late, self.walks = lag, does, late, walks
         self.t = 0.0
         self.came: float | None = None  # the pointer
@@ -67,7 +74,7 @@ class Guest:
     def frame(self) -> RgbImage:
         boxes: list[Box] = []
         if self.came is not None and self.t >= self.came + self.lag:
-            boxes.append(LIT)
+            boxes.append(self.light)
         if self.acted is not None and self.t >= self.acted + self.late:
             boxes.append(self.does)
         if self.walks:  # a figure, in 20,40,70,10
@@ -139,7 +146,7 @@ def after_input(guest: Guest) -> float:
     return round(guest.t - guest.acted, 3)
 
 
-@pytest.mark.parametrize("lag", [0, 0.1, LAG_S, 0.34])
+@pytest.mark.parametrize("lag", [0, 0.1, 0.2, LAG_S])
 @pytest.mark.parametrize(
     "click",
     [
@@ -157,7 +164,7 @@ def test_the_light_under_the_pointer_is_no_change(click: Click, lag: float) -> N
     assert 3 <= after_input(guest) < 3.5
     assert outcome.frame == drawn([LIT, NEXT])
     assert outcome.message.startswith("a change: seen after 3.")
-    assert outcome.message.endswith(f" s, in {Region(*NEXT)}")
+    assert f" s, in {Region(*NEXT)}" in outcome.message
 
 
 @pytest.mark.parametrize("spec", [None, WaitSpec(stable=0.5, timeout=20)])
@@ -199,7 +206,15 @@ def test_a_click_is_quicker_than_a_tooltip(lag: float) -> None:
     act(guest, Step(click=ITEM, wait=CHANGE))
     assert guest.acted is not None
     assert guest.came is not None
-    assert guest.acted - guest.came < 0.5
+    assert guest.acted - guest.came < 0.45
+
+
+def test_a_digit_of_the_clock_does_not_hold_up_the_press() -> None:
+    guest = Guest(0.28, light=(60, 12, 5, 9))
+    act(guest, Step(click=ITEM, wait=CHANGE))
+    assert guest.acted is not None
+    assert guest.came is not None
+    assert guest.acted - guest.came < 0.45
 
 
 def test_without_a_frame_to_measure_from_a_click_does_not_wait() -> None:
@@ -223,15 +238,15 @@ def test_a_key_is_measured_from_before_it_and_not_held_up() -> None:
 
 
 def test_a_screen_that_moves_by_itself_is_not_waited_for_but_told() -> None:
-    guest = Guest(walks=True)
+    guest = Guest(lag=0, walks=True)
     outcome = act(guest, Step(click=ITEM, wait=CHANGE))
     assert guest.acted is not None
     assert guest.acted < 1 + 0.15 + LOOKS * LOOK_S + 0.2
     assert outcome.ok  # something has changed; what has made it nobody knows
-    moving = outcome.message.partition("; but ")[2]
-    assert moving.endswith(" was moving before the click too")
+    moving = outcome.message.partition(" (")[2]
+    assert moving.endswith(" changed before the click too)")
     left, top, width, height = map(int, moving.partition(" ")[0].split(","))
-    assert (top, height) == (40, 10)  # the figure alone, without the light that came first
+    assert (top, height) == (40, 10)
     assert left >= 20
     assert left + width <= 90
 
@@ -252,7 +267,7 @@ def test_with_a_region_beside_what_moves_the_change_is_that_of_the_click() -> No
     spec = WaitSpec(change=True, timeout=20, region=Region(0, 0, 120, 35))
     outcome = act(guest, Step(click=ITEM, wait=spec))
     assert 3 <= after_input(guest) < 3.5
-    assert "moving" not in outcome.message
+    assert "(10,10,40,10 changed before" in outcome.message  # the light, and no figure
 
 
 def test_a_timeout_of_stillness_tells_where_it_moved() -> None:

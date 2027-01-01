@@ -158,7 +158,7 @@ class WaitSpec:
     image_file: Path | None = None  # where the image came from, for the journal
     window: str | None = None
     highlighted: str | None = None
-    moving: Region | None = None  # what moved by itself before the click that a change is to follow
+    moving: Region | None = None  # what changed just before the click that a change is to follow
 
     def __post_init__(self) -> None:
         """Refuse a wait with no condition or with competing ones."""
@@ -237,11 +237,11 @@ class WaitSpec:
         return " then ".join(parts) + where
 
     def how_sure(self, result: WaitResult) -> str:
-        """Tell where a change was, and what speaks against it: nobody knows what has made it."""
+        """Tell where a change was, and what may speak against it: nobody knows what made it."""
         where = f", in {result.changed}" if result.changed else ""
         if not self.change or self.moving is None:
             return where
-        return f"{where}; but {self.moving} was moving before the click too"
+        return f"{where} ({self.moving} changed before the click too)"
 
 
 @dataclass(frozen=True)

@@ -353,13 +353,13 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Effort:** S
 **Priority:** P4
 
-### A test of the MCP relay fails now and then
+### Two unit tests fail now and then on a busy computer
 
-**What:** Make `test_calls_at_once_keep_their_files_apart` (`tests/unit/test_mcp_relay.py`) independent of who is quicker.
+**What:** Make `test_calls_at_once_keep_their_files_apart` (`tests/unit/test_mcp_relay.py`) and `test_what_cannot_go_is_told_before_anything_is_done` (`tests/unit/test_remote.py`) independent of who is quicker.
 
-**Why:** It failed once in some seven runs on a busy computer: call 101 was answered, though it was to be cancelled while it waited in line.
+**Why:** They stop a push that has nothing to do with them. The second one failed 7 times of 23 with all processors busy.
 
-**Context:** The long call and the one behind it are cancelled one right after the other. If the relay begins with the second one before it reads its cancellation, the second one is answered. Cancel the waiting one first, perhaps.
+**Context:** In the first one a call is answered though it was to be cancelled while it waited in line: if the relay begins with it before it reads its cancellation, it is answered. Cancel the waiting one first, perhaps. In the second one the picture that is missing for `--image` is noticed only when it is packed, after ssh has been started; the test wants no ssh at all. `cargo_of` in `src/wintage/remote.py` could look for it, as `check_sources` does for `put`.
 
 **Effort:** S
 **Priority:** P3
@@ -456,7 +456,7 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 ## Completed
 
 ### What lights up under the pointer is no change
-**Completed:** 2027-01-01. After a click `--change`, `until_change` and the wait for the reaction count from the screen with the pointer there and the item under it lit up, also if the program draws that up to 0.3 s late (`hover.py`). The message says where the change is and what was moving before the click; a timeout of `--stable` says where the screen moved in the last 5 s.
+**Completed:** 2027-01-01. After a click `--change`, `until_change` and the wait for the reaction count from the screen with the pointer there and the item under it lit up, also if the program draws that up to 0.3 s late (`hover.py`). The message says where the change is and what changed just before the click too; a timeout of `--stable` says where the screen moved in the last 5 s.
 
 ### Windows 95
 **Completed:** 2027-01-01. `wintage build win95` makes the machine `win95` (OSR 2, Russian) from the owner's CD in 13 minutes with no key pressed and no product key. The ready points `desktop` and `browser` and the recipes `ie-setup` and `ie-open` work on it (`docs/win95-install.md`).

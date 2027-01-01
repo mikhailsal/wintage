@@ -258,7 +258,7 @@ Waiting (`wait`, and `click`/`key`/`type` with the same options):
 - `--change` after a click counts all that is drawn from the press on, a button that goes down too: that cannot be told from
   a checkbox. The message says where the change is: if it is only what you clicked, the new screen is yet to come. Better
   wait for a text, a window or a picture of the new screen.
-- Where something moves by itself `--change` is done at once; the message says what was moving before the click too. Give a
+- Where something moves by itself `--change` is done at once; the message says what changed just before the click too. Give a
   `--region` without it. So for `--stable`: its timeout says where the screen changed in the last 5 s.
 - A text that is already on the screen ends the wait at once, also after a click or keys: wait for one that only the new
   screen has.

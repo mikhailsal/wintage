@@ -158,13 +158,15 @@
     down: another one may have taken its place;
   - the pointer shows in the picture, and an item may light up under it, so for a click a change
     counts from the screen just before the button goes down: a button that does nothing is not taken
-    for one that did. A program that looks at the pointer 2-3 times a second lights its item up to
-    0.3 s after it has come. So `hover.py` looks on for 0.2 s, then until two looks are the same, 0.6 s at
-    most: a screen that still moves then moves by itself, and the message names the place. Longer would be
-    worse: Windows shows a tooltip some 0.6 s after the pointer has come, unless a button goes down before. Only a click
-    that is followed by a wait for a change or for stillness alone pays for that. What is drawn by the press
-    itself (a button goes down, a frame shows the focus) counts as a change: a checkbox changes no more
-    than that. The message tells where the change is instead;
+    for one that did. A program that looks at the pointer 3 times a second lights its item up to
+    0.3 s after it has come. So `hover.py` looks on for 0.15 s, then until two looks are the same but
+    for a cursor or a digit of the clock, 0.5 s at most: a screen that still moves then moves by
+    itself. Longer would be worse: Windows shows a tooltip some 0.5-0.6 s after the pointer has come,
+    unless a button goes down before. Only a click that is followed by a wait for a change or for
+    stillness alone pays for that;
+  - what is drawn by the press itself (a button goes down, a frame shows the focus) counts as a
+    change: a checkbox changes no more than that. Instead the message tells where the change is, and
+    what changed just before the button went down;
   - a text that is not found may have the pointer on it, left there by the last click: `covering.py`
     puts it beside the text, at the same height (in the same item of a menu), for one more look.
   - a drag (`Drop` in `clicking.py`) looks for its end before the button goes down, and once more if
