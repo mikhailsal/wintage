@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from wintage import cddrive, cli, targets
-from wintage.cddrive import NoCdError, last_cd, put, put_back
+from wintage.cddrive import NoCdError, last_cd, note_cd, put, put_back
 from wintage.iso9660 import open_iso
 from wintage.mcp_server import Cancel
 from wintage.mcp_tools import Toolbox
-from wintage.qemu import LaunchError, machine_paths
+from wintage.qemu import LaunchError, MachinePaths, machine_paths
 from wintage.qmp import QmpError
 from wintage.workspace import Workspace
 
@@ -103,15 +103,59 @@ def test_the_last_cd_is_known_when_qemu_is_gone(tmp_path: Path, note: Path) -> N
     own.touch()
     drive = Drive(str(own))
     vm = machine_with(drive, tmp_path)
-    assert last_cd(vm.paths, own) == own  # nobody has changed it
+    assert last_cd(vm.paths, own) == (own, True)  # nobody has changed it
     put(vm, [note])
-    assert str(last_cd(vm.paths, None)) == drive.cdrom
+    assert last_cd(vm.paths, None) == (Path(str(drive.cdrom)), True)
     drive.locked, drive.error = 1, "no such device"
     with pytest.raises(QmpError):
         put(vm, [note])
-    assert str(last_cd(vm.paths, None)) == drive.cdrom  # the one that stayed in
+    assert last_cd(vm.paths, None) == (Path(str(drive.cdrom)), True)  # the one that stayed in
     put_back(vm)
-    assert last_cd(vm.paths, None) == own
+    assert last_cd(vm.paths, None) == (own, True)
+
+
+def test_a_change_that_nobody_wrote_down_is_a_guess(
+    tmp_path: Path, note: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(_paths: MachinePaths, _cdrom: str | None) -> None:
+        raise OSError("No space left on device")
+
+    own = tmp_path / "windows.iso"
+    own.touch()
+    drive = Drive(str(own))
+    vm = machine_with(drive, tmp_path)
+    monkeypatch.setattr(cddrive, "note_cd", full)
+    for _ in range(2):  # the second one finds the marker of none, too
+        put(vm, [note])  # the files are in: that is no failure
+        assert last_cd(vm.paths, own) == (Path(str(drive.cdrom)), False)
+    put_back(vm)
+    assert last_cd(vm.paths, None) == (own, True)  # with the files gone it is clear again
+
+
+def test_a_killed_change_leaves_no_wrong_word(tmp_path: Path, note: Path) -> None:
+    class Killed(Drive):
+        """Changes the CD; then the command is killed, and nothing after it is done."""
+
+        gone = False
+
+        def execute(self, command: str, arguments: dict[str, str] | None = None) -> object:
+            if self.gone:
+                raise QmpError("no command is there to ask")
+            answer = super().execute(command, arguments)
+            if command == "blockdev-change-medium":
+                self.gone = True
+                raise KeyboardInterrupt
+            return answer
+
+    own = tmp_path / "windows.iso"
+    own.touch()
+    drive = Killed(str(own))
+    vm = machine_with(drive, tmp_path)
+    vm.paths.scratch.mkdir()
+    note_cd(vm.paths, str(own))  # as after an earlier change
+    with pytest.raises((KeyboardInterrupt, QmpError)):
+        put(vm, [note])
+    assert last_cd(vm.paths, own) == (Path(str(drive.cdrom)), False)
 
 
 def test_an_empty_drive_is_empty_again(tmp_path: Path, note: Path) -> None:
@@ -119,7 +163,7 @@ def test_an_empty_drive_is_empty_again(tmp_path: Path, note: Path) -> None:
     vm = machine_with(drive, tmp_path)
     put(vm, [note])
     assert put_back(vm) is None
-    assert last_cd(vm.paths, note) is None
+    assert last_cd(vm.paths, note) == (None, True)
     assert drive.cdrom is None
 
 

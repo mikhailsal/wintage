@@ -15,7 +15,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -82,12 +82,28 @@ def digest(base: MachinePaths) -> str:
 def write(vm: Vm, byte: int) -> None:
     vm.qmp.hmp(f'qemu-io ide0-hd0 "write -P {byte} 0 512"')
     assert holds(vm, byte)
+    assert not holds(vm, byte ^ 1)  # so the reading does tell
 
 
 def holds(vm: Vm, byte: int) -> bool:
-    """Whether the first sector is full of this byte (qemu-io reports a mismatch as text)."""
-    answer: str = vm.qmp.hmp(f'qemu-io ide0-hd0 "read -P {byte} 0 512"')
-    return "failed" not in answer.lower() and "error" not in answer.lower()
+    """Whether the first sector, as this QEMU has it, is full of this byte.
+
+    Not by ``qemu-io "read -P"``: it prints a mismatch to QEMU's own output, and the monitor's
+    answer is empty either way. So QEMU copies its disk, with all the layers that it has open.
+    """
+    copy = vm.paths.scratch / "copy.raw"
+    job = {"job-id": "copy", "device": "ide0-hd0", "target": str(copy), "format": "raw"}
+    vm.qmp.execute("drive-backup", {**job, "sync": "full", "auto-dismiss": False})
+    for _ in range(200):
+        (state,) = cast("list[dict[str, object]]", vm.qmp.execute("query-jobs"))
+        if state["status"] == "concluded":
+            break
+        time.sleep(0.05)
+    assert (state["status"], state.get("error")) == ("concluded", None)
+    vm.qmp.execute("job-dismiss", {"id": "copy"})
+    sector = copy.read_bytes()[:512]
+    copy.unlink()
+    return sector == bytes([byte]) * 512
 
 
 def make_menu_point(machine: Machine, base: MachinePaths, tag: str = "menu") -> None:

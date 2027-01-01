@@ -11,10 +11,12 @@ Nothing here deletes a run. One that cannot be started stays as it was.
 from __future__ import annotations
 
 import dataclasses
+import os
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from wintage.cddrive import NOW, is_ours, last_cd
+from wintage.cddrive import NOW, is_ours, last_cd, note_cd
 from wintage.journal import note
 from wintage.pointer import KNOWN as POINTER_SPOTS
 from wintage.pruning import OWNER, is_owned
@@ -30,6 +32,7 @@ from wintage.throwaway import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
     from wintage.machine import Machine
@@ -42,13 +45,21 @@ class CdDrive:
 
     cdrom: Path | None
     ours: bool = False  # the CD of a `put`
+    sure: bool = True  # else the change was cut off, and the CD from before may have been in
     lost: Path | None = None  # it was in the drive, and its file is gone
 
     def __str__(self) -> str:
         """Say it."""
         if self.lost:
             return f"nothing, for the CD that was there is gone: {self.lost}"
-        return "the files of the last `put`" if self.ours else str(self.cdrom or "nothing")
+        if not self.ours:
+            return str(self.cdrom or "nothing")
+        files = "the files of the last `put`"
+        if self.sure:
+            return files
+        return (
+            f"{files}, as far as can be told (`wintage put ... --back` puts in the CD from before)"
+        )
 
 
 def start_again(
@@ -61,30 +72,25 @@ def start_again(
     options = options or RunOptions()
     paths, name = run_paths(base, run), f"{machine.name}@{run}"
     with no_starts(base):
-        _check_stopped(name, paths, options)
+        _check_stopped(name, paths)
+        old = check_can_start(machine, name, paths)
+        if options.ready is not None:
+            raise LaunchError(
+                f"{name} exists already, and its machine is stopped: `wintage up {name}` without a "
+                f"ready point boots it again from its own disk; `wintage down {name}` deletes it, "
+                f"and then it can start from {options.ready!r}"
+            )
         check_base_is_off(machine, base)
-        if machine.disk and not paths.disk(machine.disk.file).is_file():
-            raise LaunchError(f"{name} has no disk any more: `wintage down {name}` deletes it")
-        advice = f"{name} is not started, and stays as it is; `wintage down {name}` deletes it"
-        try:
-            old = Record.read(paths.folder / RUN_RECORD)
-        except LaunchError as error:  # an install that was cut off has none
-            raise LaunchError(f"{error}: {advice}") from error
         drive = _drive(paths, old, options)
-        record = old.booted_again(machine, None if drive.ours else drive.cdrom)
-        record.check(machine, advice)
-        _boot(
-            dataclasses.replace(machine, vnc_display=options.vnc_display),
-            paths,
-            record,
-            drive,
-            options,
-        )
+        # The CD of `put` goes with the next one: the record keeps that from before.
+        record = old.booted_again(machine, old.cd_file if drive.ours else drive.cdrom)
+        machine = dataclasses.replace(machine, vnc_display=options.vnc_display)
+        _boot(machine, paths, record, drive, options)
     return drive
 
 
-def _check_stopped(name: str, paths: MachinePaths, options: RunOptions) -> None:
-    """Refuse a run that is not there, or is not ours to start, or is to begin anew."""
+def _check_stopped(name: str, paths: MachinePaths) -> None:
+    """Refuse a run that is not there, or that runs."""
     if not paths.folder.is_dir():
         raise LaunchError(f"{name} was deleted just now: give the command again for a new one")
     if running_pid(paths) is not None:
@@ -94,45 +100,79 @@ def _check_stopped(name: str, paths: MachinePaths, options: RunOptions) -> None:
         )
     if answers(paths):
         raise LaunchError(f"the QEMU of {name} runs, but {paths.pidfile} does not tell its pid")
+
+
+def check_can_start(machine: Machine, name: str, paths: MachinePaths) -> Record:
+    """Return the record of a stopped run; a LaunchError says why it cannot boot again."""
     if is_owned(paths.folder):
         raise LaunchError(
             f"{name} belongs to a test or a build that still runs, and will delete it"
         )
-    if options.ready is not None:
-        raise LaunchError(
-            f"{name} exists already, and its machine is stopped: `wintage up {name}` without a "
-            f"ready point boots it again from its own disk; `wintage down {name}` deletes it, and "
-            f"then it can start from {options.ready!r}"
-        )
+    if machine.disk and not paths.disk(machine.disk.file).is_file():
+        raise LaunchError(f"{name} has no disk any more: `wintage down {name}` deletes it")
+    advice = f"{name} cannot start again, and stays as it is; `wintage down {name}` deletes it"
+    try:
+        record = Record.read(paths.folder / RUN_RECORD)
+    except LaunchError as error:  # an install that was cut off has none
+        raise LaunchError(f"{error}: {advice}") from error
+    # A boot takes any CD and any QEMU, unlike the memory of a ready point.
+    dataclasses.replace(record.booted_again(machine, None), cdrom=None).check(machine, advice)
+    return record
 
 
 def _drive(paths: MachinePaths, record: Record, options: RunOptions) -> CdDrive:
     """Choose the CD: the one asked for, else the one that was in the drive at the end."""
     if options.cdrom is not None:
         return CdDrive(options.cdrom.resolve())
-    cdrom = last_cd(paths, record.cd_file)
+    cdrom, sure = last_cd(paths, record.cd_file)
     if cdrom is not None and not cdrom.is_file():
         return CdDrive(None, lost=cdrom)
-    return CdDrive(cdrom, ours=is_ours(paths, cdrom))
+    return CdDrive(cdrom, ours=is_ours(paths, cdrom), sure=sure)
 
 
 def _boot(
     machine: Machine, paths: MachinePaths, record: Record, drive: CdDrive, options: RunOptions
 ) -> None:
-    """Start QEMU, then forget what was true of the last start only."""
+    """Start QEMU, and forget what was true of the last start only."""
+    saved, pointer = paths.folder / RUN_RECORD, paths.folder / POINTER_SPOTS
+    owner, cd = paths.folder / OWNER, paths.scratch / NOW
     new = paths.folder / f"{RUN_RECORD}.new"  # a full disk must not cost the old one
-    try:
-        record.write(new)
-        start(machine, paths, cdrom=drive.cdrom, boot_once=options.boot_once)
-        new.replace(paths.folder / RUN_RECORD)
-        (paths.folder / POINTER_SPOTS).unlink(missing_ok=True)
+    with _all_or_nothing(paths, (saved, pointer, owner, cd)):
+        try:
+            record.write(new)
+            start(machine, paths, cdrom=drive.cdrom, boot_once=options.boot_once)
+            new.replace(saved)
+        finally:
+            new.unlink(missing_ok=True)
+        pointer.unlink(missing_ok=True)
         # Not the proxy: the browser keeps that setting on the disk.
-        if not drive.ours:
-            (paths.scratch / NOW).unlink(missing_ok=True)
+        note_cd(paths, None if drive.cdrom is None else str(drive.cdrom))
         # Left by a killed test, it is from now on a run of `wintage up`: nobody prunes it.
-        (paths.folder / OWNER).unlink(missing_ok=True)
+        owner.unlink(missing_ok=True)
+    note(paths, {"up": "again"})
+
+
+@contextmanager
+def _all_or_nothing(paths: MachinePaths, files: Sequence[Path]) -> Iterator[None]:
+    """If the start fails or is interrupted, stop QEMU and put these files back.
+
+    The old ones wait under a second name: that needs no space on a full disk.
+    """
+    kept = {file: file.with_name(f"{file.name}.old") for file in files}
+    for file, old in kept.items():
+        old.unlink(missing_ok=True)  # of a command that was killed
+        if file.exists():
+            os.link(file, old)
+    try:
+        yield
     except BaseException:
         stop(paths)
-        new.unlink(missing_ok=True)
+        for file, old in kept.items():
+            if old.exists():
+                old.replace(file)  # does nothing if both are still the same file
+                old.unlink(missing_ok=True)
+            else:
+                file.unlink(missing_ok=True)
         raise
-    note(paths, {"up": "again"})
+    for old in kept.values():
+        old.unlink(missing_ok=True)

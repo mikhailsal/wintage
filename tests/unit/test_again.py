@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import threading
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -21,14 +21,12 @@ from wintage.journal import read_journal
 from wintage.machine import Machine, parse_machine
 from wintage.mcp_server import Cancel
 from wintage.mcp_tools import Toolbox
+from wintage.pointer import KNOWN as POINTER
 from wintage.pruning import OWNER, owned
 from wintage.qemu import LaunchError, MachinePaths
 from wintage.targets import StartOptions, UsageError
 from wintage.throwaway import Record, RunOptions, discard, discard_left, run_names, start_run
 from wintage.workspace import Workspace
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 DEFINITION = '[qemu]\nmemory_mb = 16\n[disk]\nsize = "1M"\n'
 
@@ -157,7 +155,7 @@ def test_boot_and_vnc_options_hold_for_the_new_start(
     options = StartOptions(vnc=7, cdrom=other, boot_once="d")
     assert "VNC on 127.0.0.1:5907" in targets.bring_up(workspace, "m@r", options)
     assert qemu.starts == [{"vnc": 7, "cdrom": other, "boot_once": "d"}]
-    assert last_cd(stopped, None) is None  # the CD of `put` is not in the drive any more
+    assert last_cd(stopped, None) == (other, True)  # the CD of `put` is not in the drive any more
     assert Record.read(stopped.folder / "run.json").cd_file == other
 
 
@@ -191,8 +189,8 @@ def test_the_cd_of_put_is_still_in_the_drive(
         drive = start_again(machine, base, "r")
         assert str(drive) == "the files of the last `put`"
         assert qemu.starts[-1]["cdrom"] == disc
-        # Not in the record: the next `put` deletes the file, and `ready` would miss it.
-        assert Record.read(stopped.folder / "run.json").cdrom is None
+        # The next `put` deletes the file, and `ready` would miss it: the record has the own one.
+        assert Record.read(stopped.folder / "run.json").cd_file == own_cd
         qemu.runs.clear()
     assert json.loads((stopped.scratch / BEFORE).read_text()) == str(own_cd)  # for `put --back`
 
@@ -203,7 +201,8 @@ def test_the_last_change_of_the_cd_counts(
 ) -> None:
     (stopped.scratch).mkdir(exist_ok=True)
     (stopped.scratch / NOW).write_text(now)
-    found = last_cd(stopped, own_cd)
+    found, sure = last_cd(stopped, own_cd)
+    assert sure
     assert (str(found) if found else None) == (str(own_cd) if expected == "own" else expected)
 
 
@@ -218,6 +217,35 @@ def test_a_cd_that_changed_or_is_gone_does_not_cost_the_run(
     drive = start_again(machine, base, "r")
     assert str(drive) == f"nothing, for the CD that was there is gone: {own_cd}"
     assert qemu.starts[-1]["cdrom"] is None
+
+
+def test_a_cut_off_put_is_guessed_and_told(
+    machine: Machine, base: MachinePaths, qemu: Qemu, stopped: MachinePaths, own_cd: Path
+) -> None:
+    disc = put_disc(stopped, own_cd)
+    (stopped.scratch / NOW).unlink()  # killed in between, or `put` by an older wintage
+    drive = start_again(machine, base, "r")
+    assert str(drive).startswith("the files of the last `put`, as far as can be told (`wintage put")
+    assert qemu.starts[-1]["cdrom"] == disc  # `put --back` still knows the other one
+    assert json.loads((stopped.scratch / BEFORE).read_text()) == str(own_cd)
+
+
+def test_the_cd_from_before_put_is_not_taken_for_another(
+    machine: Machine, base: MachinePaths, qemu: Qemu, stopped: MachinePaths, own_cd: Path
+) -> None:
+    put_disc(stopped, own_cd)
+    own_cd.write_bytes(b"replaced while the machine was off")  # no matter: it boots
+    start_again(machine, base, "r")
+    record = Record.read(stopped.folder / "run.json")
+    record.check(machine, "")
+    own_cd.write_bytes(b"replaced while the guest may have it")
+    with pytest.raises(LaunchError, match=r"windows\.iso changed since"):  # so says `ready`
+        record.check(machine, "")
+    qemu.runs.clear()
+    own_cd.unlink()
+    known = Record.read(stopped.folder / "run.json").cdrom
+    start_again(machine, base, "r")
+    assert Record.read(stopped.folder / "run.json").cdrom == known
 
 
 def test_what_was_known_of_the_memory_is_forgotten_and_of_the_disk_kept(
@@ -235,10 +263,12 @@ def test_changed_disks_and_definitions_are_refused(
 ) -> None:
     before = files(stopped)
     bigger = replace(machine, qemu=replace(machine.qemu, memory_mb=32))
-    with pytest.raises(LaunchError, match=r"changed since \(qemu\): m@r is not started, and stays"):
+    with pytest.raises(
+        LaunchError, match=r"changed since \(qemu\): m@r cannot start again, and stays"
+    ):
         start_again(bigger, base, "r")
     base.disk("disk.qcow2").write_bytes(b"the base machine ran")
-    with pytest.raises(LaunchError, match=r"disk\.qcow2 changed since or is gone: m@r is not"):
+    with pytest.raises(LaunchError, match=r"disk\.qcow2 changed since or is gone: m@r cannot"):
         start_again(machine, base, "r")
     assert files(stopped) == before
     assert not qemu.starts
@@ -297,6 +327,33 @@ def test_a_failed_start_leaves_the_run_as_it_was(
     assert not qemu.runs  # a QEMU that came half-way up is stopped
     qemu.error = None
     start_again(machine, base, "r")
+
+
+@pytest.mark.parametrize("last", [POINTER, NOW, OWNER])
+def test_an_interrupt_at_the_last_steps_undoes_them_all(
+    machine: Machine, base: MachinePaths, qemu: Qemu, stopped: MachinePaths,
+    monkeypatch: pytest.MonkeyPatch, last: str,
+) -> None:  # fmt: skip
+    for name in (POINTER, OWNER):
+        (stopped.folder / name).write_text("old")
+    put_disc(stopped, base.folder / "windows.iso")
+    other = base.folder / "other.iso"
+    other.write_bytes(b"other")
+    before, unlink = files(stopped), Path.unlink
+    replaced: list[Path | None] = []
+
+    def interrupted(file: Path, *, missing_ok: bool = False) -> None:
+        unlink(file, missing_ok=missing_ok)
+        if file.name == last and not replaced:
+            replaced.append(Record.read(stopped.folder / "run.json").cd_file)
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(Path, "unlink", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        start_again(machine, base, "r", RunOptions(cdrom=other))
+    assert replaced == [other]  # it was after the new record had come
+    assert files(stopped) == before
+    assert not qemu.runs
 
 
 def test_a_full_disk_does_not_cost_the_record(
@@ -394,3 +451,35 @@ def test_others_tell_how_to_go_on(workspace: Workspace, qemu: Qemu, stopped: Mac
     assert "m@r  stopped (throwaway; `wintage up m@r` boots it again" in targets.overview(workspace)
     qemu.runs[stopped.folder] = 7
     assert "boots it again" not in targets.overview(workspace)
+
+
+def test_up_is_not_offered_where_it_cannot_work(
+    workspace: Workspace, base: MachinePaths, stopped: MachinePaths
+) -> None:
+    def said() -> str:
+        line = next(line for line in targets.overview(workspace).splitlines() if "m@r" in line)
+        assert line == "  m@r  stopped (throwaway; `wintage down m@r` deletes it)"
+        with pytest.raises(LaunchError) as error, targets.running(workspace, "m@r"):
+            pass
+        assert "wintage up" not in str(error.value)
+        return str(error.value)
+
+    with owned(stopped.folder):
+        assert "not running: its machine has stopped. m@r belongs to a test" in said()
+    disk = base.disk("disk.qcow2")
+    disk.write_bytes(b"the base machine ran")
+    assert "disk.qcow2 changed since" in said()
+    (stopped.folder / "run.json").unlink()  # an install that was cut off
+    assert "run.json" in said()
+
+
+def test_a_run_that_is_gone_at_once_is_not_said_to_run(
+    workspace: Workspace, qemu: Qemu, stopped: MachinePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def start_and_lose(*_args: object) -> None:
+        qemu.runs.clear()
+
+    monkeypatch.setattr(targets, "start_again", start_and_lose)
+    assert stopped.folder.is_dir()
+    with pytest.raises(LaunchError, match="m@r was started again, and has been stopped or"):
+        targets.bring_up(workspace, "m@r", StartOptions())

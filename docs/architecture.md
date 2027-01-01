@@ -99,13 +99,16 @@
   each other's way. If `ready` fails before the machine is switched off, the run goes on.
   A program that will delete its run itself, such as a test, holds a lock on `owner.lock` in the
   run's folder (`pruning.py`). It is free once the program is dead: then `wintage prune` deletes the run.
-  A run whose QEMU has ended goes on with `up name@run` (`again.py`): a boot from its own disk layer, never the
-  ready point's memory. The disks under the layer and the definition must be as `run.json` has them; the QEMU and
-  the CD may be others, and the record is written anew. The CD is the one that was in the drive: `cddrive.py`
-  writes each change down in `tmp/cd-now.json`, since QEMU cannot be asked any more. What was known of the memory
-  (`pointer.json`) is deleted; the port of the proxy stays, as the browser has it on its disk. This start holds the lock
-  alone, so of two at once the second finds the run running. If it fails, the run stays stopped, as it was. A run that a
-  killed test left belongs to nobody after such a start, and `prune` leaves it alone.
+  A run whose QEMU has ended goes on with `up name@run` (`again.py`): a boot from its own disk layer, never
+  the ready point's memory. The disks under the layer and the definition must be as `run.json` has them; the
+  QEMU and the CD may be others, and the record is written anew. The CD is the one that was in the drive:
+  `cddrive.py` writes each change down in `tmp/cd-now.json`, since QEMU cannot be asked any more. While a
+  change is under way nothing is written there; if it was cut off, a CD of `put` that is still there is taken,
+  and the answer calls it a guess. What was known of the memory (`pointer.json`) is deleted; the port of the
+  proxy stays, as the browser has it on its disk. This start holds the lock alone, so of two at once the
+  second finds the run running. If it fails or is interrupted, up to its last step, QEMU is stopped and the
+  files are put back as they were. A run that a killed test left belongs to nobody after such a start, and
+  `prune` leaves it alone.
 - **Installs** ([installs.md](installs.md)): `installing.py` reads `installs/<name>/`, makes the hard
   disk and the boot floppy on this computer (`iso9660.py` reads the CD, `fat.py` drives mtools) and
   runs the guest's setup as the run `<name>@build`. The guest says on LPT1 how far it is: that works

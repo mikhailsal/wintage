@@ -123,9 +123,16 @@ class Record:
         return Path(str(self.cdrom["file"])) if self.cdrom else None
 
     def booted_again(self, machine: Machine, cdrom: Path | None) -> Record:
-        """Return the record of a new boot from the same disks: any CD and any QEMU will do."""
+        """Return the record of a new boot from the same disks: any CD and any QEMU will do.
+
+        The CD may be out of the drive for one of ``put``. If its file is gone, what was known of it
+        stays: another file that comes in its place is not to be taken for it.
+        """
         hardware = {**self.hardware, "emulator": _emulator_version(machine)}
-        return Record(hardware, self.disks, _fingerprint(cdrom) if cdrom else None)
+        known = self.cdrom if cdrom == self.cd_file else None
+        if cdrom is not None and cdrom.is_file():
+            known = _fingerprint(cdrom)
+        return Record(hardware, self.disks, known)
 
     def check(self, machine: Machine, advice: str) -> None:
         """Refuse when the hardware or a file has changed since."""

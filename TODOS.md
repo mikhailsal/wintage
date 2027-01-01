@@ -408,6 +408,30 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P3
 **Depends on:** None
 
+### A base machine that runs for a moment while a run starts
+
+**What:** Let `up` and `down` of a base machine take the lock that the starts of its runs share.
+
+**Why:** A start looks whether the base machine is off and its disk unchanged, and then starts QEMU. If the base machine is started, writes and is stopped between the two, the run stands on a disk that has changed under its layer. QEMU's own locks see only two machines at once.
+
+**Context:** `throwaway.start_run` and `again.start_again` check under `throwaway.lock`; `targets.bring_up` and `take_down` do not take it for a base machine. It takes a whole start and stop within a part of a second, and nobody has seen it.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
+### A unit test of the MCP relay fails now and then
+
+**What:** In `test_calls_at_once_keep_their_files_apart` cancel call 101 before call 100: swap two lines.
+
+**Why:** Call 101 waits in line behind 100. The test cancels 100 first, and on a busy computer 101 gets its turn and answers before its own cancellation is read: `[103, 101] == [103, 102]`. That stops a push and the CI for nothing.
+
+**Context:** `tests/unit/test_mcp_relay.py`. With a load of 10 to 15 it failed 9 times out of 25, with the lines swapped 0 times out of 25. The relay does nothing wrong.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** None
+
 ### Try LEMU in place of QEMU
 
 **What:** Run the integration tests and a copy of Windows 98 on LEMU (https://github.com/tenox7/lemu), a fork of QEMU for old machines.

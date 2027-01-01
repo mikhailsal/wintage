@@ -8,6 +8,7 @@ first. A window of the drive that was open closes, or shows the old files until 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import secrets
 import time
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
 CD_DEVICE = "ide1-cd0"  # QEMU's name for the drive qemu.py puts the CD into
 OURS = "put-*.iso"
 BEFORE = "cd-before.json"  # which CD was in the drive before the files
-NOW = "cd-now.json"  # which one is in it since the last change: QEMU cannot tell once it has ended
+NOW = "cd-now.json"  # which one is in it: QEMU cannot tell once it has ended. None if unknown
 LOCKED_S = 10.0  # QEMU asks the guest to open the tray; a guest at work takes its time
 SEEN_S = 4.0  # Windows 98 looks every 2-3 s, but not before the drive was first used
 LOOK_S = 0.25
@@ -68,13 +69,27 @@ def cd_in_drive(vm: Vm) -> str | None:
     return None
 
 
-def last_cd(paths: MachinePaths, first: Path | None) -> Path | None:
-    """Return the CD that was in the drive when the machine stopped; it started with ``first``."""
-    try:
-        now = json.loads((paths.scratch / NOW).read_text(encoding="utf-8"))
-    except (FileNotFoundError, ValueError):  # never changed; or cut off by a full disk
-        return first
-    return None if now is None else Path(now)
+def last_cd(paths: MachinePaths, first: Path | None) -> tuple[Path | None, bool]:
+    """Return the CD that was in the drive when the machine stopped, and whether that is sure.
+
+    It started with ``first``. Nobody wrote it down if a change was cut off, or was made by an older
+    wintage. Then a CD of ``put`` that is still there is the better guess: ``put --back`` mends it.
+    """
+    for name in (NOW, BEFORE):
+        try:
+            cdrom = json.loads((paths.scratch / name).read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):  # the latter: cut off by a full disk
+            continue
+        if name == BEFORE and (discs := list(paths.scratch.resolve().glob(OURS))):
+            return max(discs, key=lambda disc: disc.stat().st_mtime_ns), False
+        return None if cdrom is None else Path(cdrom), True
+    return first, True
+
+
+def note_cd(paths: MachinePaths, cdrom: str | None) -> None:
+    """Write down which CD is in the drive."""
+    (paths.scratch / NOW).unlink(missing_ok=True)
+    (paths.scratch / NOW).write_text(json.dumps(cdrom), encoding="utf-8")
 
 
 def is_ours(paths: MachinePaths, cdrom: str | Path | None) -> bool:
@@ -120,6 +135,19 @@ def put_back(vm: Vm, sleep: Sleep = time.sleep) -> str | None:
 
 
 def _change(vm: Vm, disc: Path | None, sleep: Sleep) -> None:
+    """Change the CD, and write down what is in the drive then.
+
+    Meanwhile nothing is written there: whoever is killed here must not leave a wrong word.
+    """
+    (vm.paths.scratch / NOW).unlink(missing_ok=True)
+    try:
+        _ask_to_change(vm, disc, sleep)
+    finally:
+        with contextlib.suppress(OSError, QmpError):  # then it stays unknown
+            note_cd(vm.paths, cd_in_drive(vm))
+
+
+def _ask_to_change(vm: Vm, disc: Path | None, sleep: Sleep) -> None:
     """Change the CD; a guest that has locked the tray is asked to open it, and may refuse."""
     end = time.monotonic() + LOCKED_S
     while True:
@@ -136,9 +164,7 @@ def _change(vm: Vm, disc: Path | None, sleep: Sleep) -> None:
                 raise NoCdError(f"a program in the guest holds the CD: {error}") from error
             sleep(LOOK_S)
         else:
-            break
-    said = json.dumps(None if disc is None else str(disc))
-    (vm.paths.scratch / NOW).write_text(said, encoding="utf-8")
+            return
 
 
 def _delete_others(vm: Vm) -> None:
