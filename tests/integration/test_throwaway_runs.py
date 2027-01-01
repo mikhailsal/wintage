@@ -9,17 +9,27 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import shutil
+import socket
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
 from wintage import cli
+from wintage.again import start_again
 from wintage.machine import Disk, Machine, load_machine
-from wintage.qemu import LaunchError, MachinePaths, create_disk, machine_paths, running_pid
+from wintage.qemu import (
+    VNC_BASE_PORT,
+    LaunchError,
+    MachinePaths,
+    create_disk,
+    machine_paths,
+    running_pid,
+)
 from wintage.qmp import QmpError
 from wintage.throwaway import (
     RunOptions,
@@ -72,12 +82,28 @@ def digest(base: MachinePaths) -> str:
 def write(vm: Vm, byte: int) -> None:
     vm.qmp.hmp(f'qemu-io ide0-hd0 "write -P {byte} 0 512"')
     assert holds(vm, byte)
+    assert not holds(vm, byte ^ 1)  # so the reading does tell
 
 
 def holds(vm: Vm, byte: int) -> bool:
-    """Whether the first sector is full of this byte (qemu-io reports a mismatch as text)."""
-    answer: str = vm.qmp.hmp(f'qemu-io ide0-hd0 "read -P {byte} 0 512"')
-    return "failed" not in answer.lower() and "error" not in answer.lower()
+    """Whether the first sector, as this QEMU has it, is full of this byte.
+
+    Not by ``qemu-io "read -P"``: it prints a mismatch to QEMU's own output, and the monitor's
+    answer is empty either way. So QEMU copies its disk, with all the layers that it has open.
+    """
+    copy = vm.paths.scratch / "copy.raw"
+    job = {"job-id": "copy", "device": "ide0-hd0", "target": str(copy), "format": "raw"}
+    vm.qmp.execute("drive-backup", {**job, "sync": "full", "auto-dismiss": False})
+    for _ in range(200):
+        (state,) = cast("list[dict[str, object]]", vm.qmp.execute("query-jobs"))
+        if state["status"] == "concluded":
+            break
+        time.sleep(0.05)
+    assert (state["status"], state.get("error")) == ("concluded", None)
+    vm.qmp.execute("job-dismiss", {"id": "copy"})
+    sector = copy.read_bytes()[:512]
+    copy.unlink()
+    return sector == bytes([byte]) * 512
 
 
 def make_menu_point(machine: Machine, base: MachinePaths, tag: str = "menu") -> None:
@@ -189,6 +215,55 @@ def test_a_broken_memory_file_fails_the_start_and_leaves_nothing(
     with pytest.raises(LaunchError, match="could not load"):
         start_run(machine, base, "r", RunOptions(ready="menu"))
     assert run_names(base) == []
+
+
+def power_off(machine: Machine, paths: MachinePaths) -> None:
+    """End QEMU as a guest that switches itself off does: nobody tidies up after it."""
+    pid = running_pid(paths)
+    with connect(machine, paths) as vm:
+        vm.qmp.execute("quit")
+    for _ in range(100):
+        if not Path(f"/proc/{pid}").exists():
+            return
+        time.sleep(0.1)
+    raise AssertionError("QEMU did not end")
+
+
+def test_a_stopped_run_boots_again_from_its_own_disk(machine: Machine, base: MachinePaths) -> None:
+    make_menu_point(machine, base)
+    paths = start_run(machine, base, "r", RunOptions(ready="menu"))
+    with connect(machine, paths) as vm:
+        write(vm, 70)
+    power_off(machine, paths)
+    start_again(machine, base, "r")
+    with connect(machine, paths) as vm:
+        vm.wait_for_text("Press ESC for boot menu", timeout=60)  # a boot, not the point's memory
+        assert holds(vm, 70)
+        vm.press("esc")
+        vm.wait_for_text(MENU, timeout=30)
+        save_ready(vm, base, "later")  # its record is that of the new start
+    with throwaway(machine, base, RunOptions(ready="later")) as vm:
+        assert holds(vm, 70)
+
+
+def test_a_start_that_fails_keeps_the_disk_of_a_stopped_run(
+    machine: Machine, base: MachinePaths
+) -> None:
+    machine = dataclasses.replace(machine, parallel_file=True)
+    paths = start_run(machine, base, "r")
+    with connect(machine, paths) as vm:
+        write(vm, 71)
+    power_off(machine, paths)
+    paths.parallel_file.write_text("printed")
+    with socket.create_server(("127.0.0.1", 0)) as taken:  # so QEMU itself does not start
+        display = taken.getsockname()[1] - VNC_BASE_PORT
+        with pytest.raises(LaunchError, match="QEMU did not start"):
+            start_again(machine, base, "r", RunOptions(vnc_display=display))
+    assert run_names(base) == ["r"]
+    start_again(machine, base, "r")
+    with connect(machine, paths) as vm:
+        assert holds(vm, 71)
+    assert paths.parallel_file.read_text() == "printed"
 
 
 def test_discard_stops_a_running_machine(machine: Machine, base: MachinePaths) -> None:

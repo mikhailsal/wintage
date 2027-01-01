@@ -197,6 +197,11 @@ def recording(vm: Vm, did: Fields) -> Iterator[Result]:
                 os.close(run)
 
 
+def note(paths: MachinePaths, did: Fields) -> None:
+    """Write down what was done with a run while there was no screen to look at."""
+    _write(paths, did, Result(ok=True, message="done"), (None, None))
+
+
 def _still_there(paths: MachinePaths, run: int) -> bool:
     """Tell whether it is the same run: it may be deleted, and another one have its name."""
     try:
