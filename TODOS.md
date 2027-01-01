@@ -30,6 +30,17 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Effort:** S
 **Priority:** P4
 
+### The pointer does not come to its place now and then on Windows 95
+
+**What:** Find out why a click there ends with "the pointer is at 47,96 and does not come to 231,84", and wait it out if the guest was only busy.
+
+**Why:** Nothing is clicked and the step fails, though the next move comes through.
+
+**Context:** Seen 4 times on 2027-01-01, each at a click on a tab of a control panel sheet within 2 s after the last one (`control desk.cpl`, `main.cpl`, `mmsys.cpl`, `appwiz.cpl`), in a script that had opened some dozen of them; never on Windows 98 in the same script. Not looked into: a guess is that Windows 95 loads the page and takes no mouse meanwhile. `src/wintage/pointer.py` gives up after its tries.
+
+**Effort:** S
+**Priority:** P3
+
 ### `ctrl-esc` takes 11 s on Windows 95
 
 **What:** Find out why `Uptake` does not see that Windows 95 has taken Ctrl+Esc, and let it see that.
