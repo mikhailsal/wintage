@@ -115,6 +115,31 @@ def run(machine: Machine, spec: WaitSpec, reference: RgbImage | None = None) -> 
     return machine.t
 
 
+@pytest.mark.parametrize(
+    ("spec", "text", "came"),
+    [
+        (WaitSpec(text="Done", stable=1, timeout=3), "Done", True),  # the picture keeps moving
+        (WaitSpec(text="Done", stable=1, timeout=3), "Wait", False),
+        (WaitSpec(text="Done", stable=1, timeout=9, fail_text="Error"), "Done", True),
+        (WaitSpec(text="Done", stable=1, timeout=9, fail_text="Error"), "Wait", False),
+    ],
+)
+def test_an_error_tells_whether_only_the_stillness_was_missing(
+    spec: WaitSpec,
+    text: str,
+    came: bool,  # noqa: FBT001
+) -> None:
+    machine = Machine(
+        screen=lambda t: frame((int(t * 4) % 4 * 10, 0, 10, 10)),
+        text=lambda t: f"{text} Error" if t > 5 else text,
+    )
+    with pytest.raises((WaitTimeoutError, FailureSeenError)) as told:
+        run(machine, spec)
+    assert isinstance(told.value, WaitTimeoutError | FailureSeenError)
+    assert told.value.came == came
+    assert isinstance(told.value, FailureSeenError) == (spec.fail_text is not None)
+
+
 def test_text_wait_reads_no_pictures() -> None:
     machine = Machine(text=lambda t: "Setup is ready" if t >= 1.5 else "Loading...")
     assert 1.5 <= run(machine, WaitSpec(text="ready")) < 1.8

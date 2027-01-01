@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 from contextlib import AbstractContextManager, nullcontext
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -17,7 +18,7 @@ from wintage.layouts import RUSSIAN, US
 from wintage.machine import parse_machine
 from wintage.matching import SlowPatternError
 from wintage.png import RgbImage
-from wintage.qemu import machine_paths
+from wintage.qemu import MachinePaths, machine_paths
 from wintage.qmp import QmpClosedError
 from wintage.textscreen import TextScreen, VideoState
 from wintage.typist import NOTHING_DONE, HalfTypedError, NotTypedError
@@ -33,7 +34,6 @@ from wintage.win9x import WindowsUnreadError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from wintage.pagelink import PageView
     from wintage.vm import Vm
@@ -59,6 +59,7 @@ class FakeVm:
         self.did: list[str] = []
         self.waits: list[tuple[WaitSpec, RgbImage | None]] = []
         self.machine = parse_machine("m", {"qemu": {"memory_mb": 16}})
+        self.paths = MachinePaths(Path("none"))  # its windows were never seen
         self.layouts: list[int] = []  # of its Windows, the one that is on first
         self.sign = BLACK  # the screen with the sign of the other layout
 

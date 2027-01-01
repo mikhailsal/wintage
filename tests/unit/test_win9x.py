@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import struct
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -321,6 +322,18 @@ def test_a_list_without_an_end_is_given_up(guest: Guest98) -> None:
     guest.write(HEAP + window, struct.pack("<I", window))
     with pytest.raises(WindowsUnreadError):
         read_front(guest, SIZE)
+
+
+def test_a_list_may_be_as_long_as_the_limit(
+    guest: Guest98, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read_front(guest, SIZE)
+    for _ in range(7):  # the shell's window is there already
+        guest.add("SomeApp", "x", (0, 0, 9, 9))
+    for limit in (8, 7):
+        monkeypatch.setattr("wintage.win9x.WINDOWS_MAX", limit)
+        with nullcontext() if limit == 8 else pytest.raises(WindowsUnreadError):
+            read_front(guest, SIZE, search=False)
 
 
 def test_what_is_not_windows_costs_no_copy_of_the_memory(guest: Guest98) -> None:
