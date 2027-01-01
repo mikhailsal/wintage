@@ -52,6 +52,17 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Effort:** S
 **Priority:** P3
 
+### A test of a cut-off answer fails now and then
+
+**What:** In `test_an_answer_that_was_cut_off_is_not_taken_for_an_empty_drive` wait until the thread that plays QEMU is done before the drive is looked at.
+
+**Why:** It fails 2 runs of 25 on a busy computer, and a push is refused for it.
+
+**Context:** Seen on 2027-01-01 with `blockdev-change-medium`: `last_cd` names another CD than `drive.cdrom`. A guess from reading the test: the thread changes the drive while the test compares. Whether `cddrive.py` itself has a part in it was not looked into.
+
+**Effort:** S
+**Priority:** P3
+
 ### `ctrl-esc` takes 11 s on Windows 95
 
 **What:** Find out why `Uptake` does not see that Windows 95 has taken Ctrl+Esc, and let it see that.
