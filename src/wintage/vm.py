@@ -338,9 +338,10 @@ class Vm:
         if isinstance(text, Click) and beside:
             raise ValueError("a whole Click says it all: nothing goes beside it")
         click = text if isinstance(text, Click) else Click(text, at, button, double, drop)
-        with ready(self, click, self.frame(), time.sleep) as aimed:
+        start = self.frame()
+        with ready(self, click, start, time.sleep) as aimed:
             press(self, click, aimed, time.sleep)
-        log(self, look(self, click, aimed))
+        log(self, look(self, click, aimed, start))
 
     def _held(self, keys: tuple[str, ...]) -> AbstractContextManager[None]:
         """Keep keys down together.

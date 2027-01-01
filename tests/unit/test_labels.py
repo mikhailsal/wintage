@@ -57,6 +57,7 @@ class Setup(Guest98):
         self.shown = GREY
         self.cells: TextScreen | None = None
         self.read = 0
+        self.unread: RgbImage | None = None  # on this one the pointer hides the text
         self.did: list[str] = []
         self.end: WaitResult | Exception = WaitResult(GREY, None, None, 1.0)
         self.on_press: Callable[[], object] = lambda: None
@@ -80,8 +81,10 @@ class Setup(Guest98):
     def text_screen(self) -> TextScreen | None:
         return self.cells
 
-    def read_screen(self, _frame: RgbImage, _page: object = None) -> AnyScreen:
+    def read_screen(self, frame: RgbImage, _page: object = None) -> AnyScreen:
         self.read += 1
+        if frame is self.unread:
+            return ScreenText(())
         return ScreenText(tuple(self.lines))
 
     def front(self, _frame: RgbImage | None = None) -> object:
@@ -105,7 +108,7 @@ def clicked(guest: Setup, place: tuple[int, int] = (392, 205), *, read: bool = T
     """Return what is told of a click at a place, with the text of the screen read or not."""
     screen = ScreenText(tuple(guest.lines)) if read else None
     aimed = Aimed(GREY, targets=(_Target(place, screen=screen),))
-    missed = labels.look(as_vm(guest), Click("x"), aimed)
+    missed = labels.look(as_vm(guest), Click("x"), aimed, GREY)
     return labels.tell(as_vm(guest), missed)
 
 
@@ -227,13 +230,23 @@ def test_a_window_that_takes_no_clicks_is_not_told(tmp_path: Path) -> None:
     assert not clicked(guest.known())
 
 
+def test_a_label_is_read_with_the_pointer_still_elsewhere(setup: Setup) -> None:
+    under = RgbImage(WIDTH, HEIGHT, b"\x01" + GREY.pixels[1:])  # the pointer is over a letter
+    setup.shown = under
+    setup.unread = under
+    missed = labels.look(
+        as_vm(setup), Click(at=(392, 198)), Aimed(under, targets=(_Target((392, 198)),)), GREY
+    )
+    assert labels.tell(as_vm(setup), missed) == TOLD
+
+
 def test_a_place_with_no_text_is_not_told(setup: Setup) -> None:
     assert not clicked(setup, (340, 212))
 
 
 def test_what_the_click_changed_is_not_told(setup: Setup) -> None:
     aimed = Aimed(GREY, targets=(_Target((392, 205), screen=ScreenText(tuple(setup.lines))),))
-    missed = labels.look(as_vm(setup), Click("x"), aimed)
+    missed = labels.look(as_vm(setup), Click("x"), aimed, GREY)
     assert labels.tell(as_vm(setup), missed)
     setup.shown = RgbImage(WIDTH, HEIGHT, b"\xff" * (WIDTH * HEIGHT * 3))  # another page
     assert not labels.tell(as_vm(setup), missed)
@@ -255,13 +268,13 @@ def test_what_the_click_changed_is_not_told(setup: Setup) -> None:
 def test_only_a_click_of_the_left_button_is_looked_at(setup: Setup, click: Click) -> None:
     aimed = Aimed(GREY, targets=(_Target((392, 205)),))
     setup.reads = 0
-    assert labels.look(as_vm(setup), click, aimed) is None
+    assert labels.look(as_vm(setup), click, aimed, GREY) is None
     assert not setup.reads
 
 
 def test_pages_and_text_modes_are_not_told(setup: Setup) -> None:
     for target in (_Target((392, 205), on_page=True), _Target((392, 205), in_cells=True)):
-        assert labels.look(as_vm(setup), Click("x"), Aimed(GREY, targets=(target,))) is None
+        assert labels.look(as_vm(setup), Click("x"), Aimed(GREY, targets=(target,)), GREY) is None
     setup.cells = TextScreen(VideoState(3, 100, 75, 0, 0, 0), ("",), ())
     assert setup.cells.state.draws(WIDTH, HEIGHT)  # Windows is still in the memory behind it
     assert not clicked(setup)
@@ -354,6 +367,7 @@ def test_a_step_tells_it_unless_what_was_waited_for_came(
         as_vm(pressed),
         Click("Install"),
         Aimed(GREY, targets=(_Target((392, 205), screen=ScreenText(tuple(pressed.lines))),)),
+        GREY,
     )
     args = argparse.Namespace(shot=None)
     done = Step(click=Click("Install"), wait=wait, missed=missed)

@@ -169,7 +169,10 @@ def test_a_click_on_the_label_of_a_button_says_where_the_button_is(vm: Vm) -> No
     assert shown.ok, shown.message
     for other in ("^Элемент:$", "^Схема:$"):  # the label of a list
         assert "no part of a button" not in vm.perform(Step(click=Click(other))).message
-    told = vm.perform(Step(click=Click("^Цвет:$"))).message
+    screen = vm.read_screen()
+    assert isinstance(screen, ScreenText)
+    label = next(line for line in screen.lines if line.text == "Цвет:")  # the letters have one too
+    told = vm.perform(Step(click=Click(at=label.region.center))).message
     place = re.search(r"no part of a button; a button stands at (\d+),(\d+) below it$", told)
     assert place is not None, told
     button = Click(at=(int(place[1]), int(place[2])))

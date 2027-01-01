@@ -114,13 +114,15 @@ class Missed:
 
     bare: Bare
     frame: RgbImage  # the last look before the button went down
-    screen: ScreenText | None  # its text, if it was read
+    start: RgbImage  # the screen before the pointer went there: now it hides a letter
+    screen: ScreenText | None  # the texts, if they were read
 
 
-def look(vm: Vm, click: Click, aimed: Aimed) -> Missed | None:
+def look(vm: Vm, click: Click, aimed: Aimed, start: RgbImage) -> Missed | None:
     """Ask Windows what was clicked; None if that is nothing to speak of, or not known.
 
-    It never raises for what it cannot read: the click is done, and that is what counts.
+    ``start`` is the screen from before the pointer set out. It never raises for what it cannot
+    read: the click is done, and that is what counts.
     """
     if click.button != "left" or click.drop is not None or not aimed.targets:
         return None
@@ -133,7 +135,7 @@ def look(vm: Vm, click: Click, aimed: Aimed) -> Missed | None:
             return None
     except (WindowsUnreadError, QmpError, OSError):  # a lost machine is told by what comes next
         return None
-    return Missed(bare, aimed.frame, target.screen)
+    return Missed(bare, aimed.frame, start, target.screen)
 
 
 def tell(vm: Vm, missed: Missed | None, now: RgbImage | None = None) -> str:
@@ -166,7 +168,7 @@ def _tell(vm: Vm, missed: Missed, now: RgbImage | None) -> str:
     bare = read_known(vm, partial(_bare, missed.bare.place))
     if bare is None or bare.window != missed.bare.window:
         return ""
-    screen = missed.screen or vm.read_screen(missed.frame)
+    screen = missed.screen or vm.read_screen(missed.start)
     if not isinstance(screen, ScreenText):
         return ""
     spot = Region(*bare.place, 1, 1)

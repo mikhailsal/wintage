@@ -226,7 +226,8 @@ def _give(
     dos: TextScreen | None = None
     if step.click:
         hover = _hover(vm, step, before, sleep)
-        with ready(vm, step.click, before or vm.frame(), sleep, hover) as aimed:
+        start = before or vm.frame()
+        with ready(vm, step.click, start, sleep, hover) as aimed:
             before = aimed.frame
             if step.wait and step.wait.fail_text is not None:
                 # These tell only how it is now: before the click.
@@ -234,7 +235,7 @@ def _give(
                 dos = text_mode(vm, before)
             doubt = hover.doubt() if hover else ""
             press(vm, step.click, aimed, sleep)
-        missed = look(vm, step.click, aimed)
+        missed = look(vm, step.click, aimed, start)
         done.append("click")
         told = replace(step.wait, doubt=doubt) if step.wait else None
         step = replace(step, wait=told, doubt=doubt, missed=missed)
