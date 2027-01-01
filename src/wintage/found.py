@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from typing import TYPE_CHECKING, NamedTuple
 
 from wintage.screentext import UNKNOWN
@@ -12,7 +11,6 @@ if TYPE_CHECKING:
 
 WORD_LETTERS = 4
 LONE_LETTERS = 2  # one on each side of a letter that cannot be read
-DOTTED_STROKES = "i\u0456"  # Latin and Cyrillic: alone it is a stroke in a picture
 
 
 class Found(NamedTuple):
@@ -36,15 +34,10 @@ def without_shadows(found: list[Found]) -> list[Found]:
     """Drop a text lying over a better one: read by a similar font, or a disabled one's edge.
 
     Of two fonts that explain the same pixels neither is better: one may have only the Latin
-    letters. What each of them says is kept. Where their letters have other cells, a single "3" in
-    two of them, it is of the font that writes more on this screen.
+    letters. What each of them says is kept.
     """
-    used: Counter[int] = Counter()
-    for item in found:
-        for font in item.fonts:
-            used[font] += item.letters
     kept: list[Found] = []
-    for item in sorted(found, key=lambda one: (one.ink, used[one.fonts[0]]), reverse=True):
+    for item in sorted(found, key=lambda one: one.ink, reverse=True):
         over = [i for i, other in enumerate(kept) if _overlap(item.region, other.region)]
         if not over:
             kept.append(item)
@@ -71,8 +64,8 @@ def without_scraps(found: list[Found]) -> list[Found]:
     nothing of its colour next to it. In another font a short text ("OK") must be whole and
     have nothing next to it.
     """
-    found = [item for item in found if not _is_torn(item) and not _is_stroke(item)]
-    fonts = {font for item in found if _is_word(item) for font in item.fonts}
+    found = [item for item in found if not _is_torn(item)]
+    fonts = {font for item in found if item.letters >= WORD_LETTERS for font in item.fonts}
 
     def is_text(item: Found) -> bool:
         if fonts.intersection(item.fonts):
@@ -80,21 +73,6 @@ def without_scraps(found: list[Found]) -> list[Found]:
         return item.letters > 1 and all(item.clear) and UNKNOWN not in item.options
 
     return [item for item in found if is_text(item)]
-
-
-def _is_word(item: Found) -> bool:
-    """Tell a word, which shows that its font is in use, from four letters of a TrueType one.
-
-    Such a piece ("eece" in "Greece") has the rest of its word next to it. A label in a narrow
-    button may have the frame there, but it is whole and begins with a capital.
-    """
-    if item.letters != WORD_LETTERS or all(item.clear):
-        return item.letters >= WORD_LETTERS
-    return UNKNOWN not in item.options and not item.options[0][0].islower()
-
-
-def _is_stroke(item: Found) -> bool:
-    return item.letters == len(item.options) == 1 and item.options[0][0] in DOTTED_STROKES
 
 
 def _is_torn(item: Found) -> bool:

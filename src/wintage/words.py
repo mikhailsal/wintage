@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from wintage.fonts import MIN_LETTER_INK
 from wintage.glyphtree import MAX_GLYPH_WIDTH, Node
 
 if TYPE_CHECKING:
@@ -80,25 +79,7 @@ class Words:
                 yield font, self._with_weak(font, chain, read_to)
 
     def _with_weak(self, font: int, chain: Chain, start: int) -> Chain:
-        """Add the dots, dashes and strokes ("I", "l") just before a text, from ``start`` on.
-
-        Those a space before it count too (".: News :."), if they are no speck or line of a picture.
-        """
-        chain = self._with_weak_right_before(font, chain, start)
-        space = self._size.spaces.get(font)
-        if space is None:
-            return chain
-        end = chain.hits[0].x - space.width
-        if end < start or any(self._cells(end, chain.hits[0].x)):
-            return chain
-        apart = Chain(chain.ink, (Hit(end, space), *chain.hits))
-        longer = self._with_weak_right_before(font, apart, start)
-        signs = longer.hits[: len(longer.hits) - len(apart.hits)]
-        if len(signs) > 1 or (signs and _is_sign(signs[0].glyph)):
-            return longer
-        return chain
-
-    def _with_weak_right_before(self, font: int, chain: Chain, start: int) -> Chain:
+        """Add the dots, dashes and strokes ("I", "l") just before a text, from ``start`` on."""
         while True:
             end = chain.hits[0].x
             before = self._cells(max(start, end - MAX_GLYPH_WIDTH), end)
@@ -208,11 +189,6 @@ class Words:
                 chain = Chain(glyph.ink + rest.ink, (Hit(x, glyph), *rest.hits), is_whole)
                 best = max(best, chain, key=_score)
         return best
-
-
-def _is_sign(glyph: Glyph) -> bool:
-    """Tell a sign that no picture has by chance: a ">" or a "*", and not a dot or a stroke."""
-    return glyph.ink >= MIN_LETTER_INK and len({column for column in glyph.columns if column}) > 1
 
 
 def _without_doubt(chain: Chain) -> Chain:

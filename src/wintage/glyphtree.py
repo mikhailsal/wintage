@@ -50,14 +50,14 @@ class Size:
         self.root = Node()
         self.reach = 0  # columns that the next letter may draw into a cell
         self.spills: set[int] = set()  # and what they can be
-        # First drawn column -> the one after it -> how far the cell begins before them (less than
-        # 0: after them) -> the third ones, None where that is no longer this letter's alone.
-        self.firsts: dict[int, dict[int, dict[int, set[int | None]]]] = defaultdict(
-            lambda: defaultdict(lambda: defaultdict(set))
-        )
+        # First drawn column of a letter -> the one after it -> how far the cell may begin before
+        # them (less than 0: after them). None for one that is not this letter's alone.
+        self.firsts: dict[int, dict[int | None, set[int]]] = defaultdict(lambda: defaultdict(set))
+        # By these two: the third one, of letters and of the signs that have such columns. A text
+        # may begin with a sign that looks like a part of a letter: "[ ] On", "< Back".
+        self.thirds: dict[tuple[int, int | None], set[int | None]] = defaultdict(set)
         # By font: the dots and strokes as they look where something else follows.
         self.weak: dict[int, list[tuple[tuple[int, ...], Glyph]]] = defaultdict(list)
-        self.spaces: dict[int, Glyph] = {}  # by font
 
     def add(self, font_index: int, font: Font) -> None:
         """Index the glyphs of a font and their underlined forms."""
@@ -66,16 +66,14 @@ class Size:
         self.reach = max(self.reach, reach)
         for glyph in font.glyphs:
             self.spills.update(glyph.before)
-            if " " in glyph.chars:
-                self.spaces[font_index] = glyph
             forms = [glyph.columns]
             if glyph.ink and underline < 1 << font.height:
                 forms.append(tuple(column | underline for column in glyph.columns))
             for columns in dict.fromkeys(forms):
                 self._leaf(columns).ends.append((font_index, glyph))
-                if glyph.distinct:
+                if glyph.ink:
                     self._add_first(glyph, columns, len(columns) - reach)
-                elif glyph.ink and not glyph.after:
+                if glyph.ink and not glyph.distinct and not glyph.after:
                     self.weak[font_index].append(((*glyph.before, *columns), glyph))
 
     def _leaf(self, columns: tuple[int, ...]) -> Node:
@@ -89,26 +87,30 @@ class Size:
         return node
 
     def _add_first(self, glyph: Glyph, columns: tuple[int, ...], own: int) -> None:
-        """Note how a word with this letter first begins; ``own``: columns no other one touches."""
+        """Note how a word with this glyph first begins; ``own``: columns no other one touches."""
         whole = (*glyph.before, *columns, *glyph.after)
-        lead = next(x for x, column in enumerate(whole) if column)
-        x = lead - len(glyph.before)
-        third = whole[lead + 2] if x + 2 < own else None
-        self.firsts[whole[lead]][whole[lead + 1]][x].add(third)
+        own += len(glyph.before)
+        alone = [column if x < own else None for x, column in enumerate(whole)] + [None, None]
+        drawn = [x for x, column in enumerate(whole) if column]
+        for x in drawn[:1] if glyph.distinct else drawn:
+            self.thirds[whole[x], alone[x + 1]].add(alone[x + 2])
+        if glyph.distinct:
+            lead = drawn[0]
+            self.firsts[whole[lead]][alone[lead + 1]].add(lead - len(glyph.before))
 
     def leads(self, columns: list[int], x: int, y: int) -> Iterator[int]:
         """Yield how far before this drawn column a cell may begin, with its top on row ``y``."""
-        mask = self.mask
-        seconds = self.firsts.get(columns[x] >> y & mask)
+        first = columns[x] >> y & self.mask
+        seconds = self.firsts.get(first)
         if seconds is None:
             return
-        thirds = seconds.get(columns[x + 1] >> y & mask if x + 1 < len(columns) else 0)
-        if thirds is None:
-            return
-        third = columns[x + 2] >> y & mask if x + 2 < len(columns) else 0
-        for lead, known in thirds.items():
-            if third in known or None in known:
-                yield lead
+        seen, third = (
+            columns[place] >> y & self.mask if place < len(columns) else 0
+            for place in (x + 1, x + 2)
+        )
+        for second in (seen, None):
+            if second in seconds and not self.thirds[first, second].isdisjoint((third, None)):
+                yield from seconds[second]
 
 
 class Starts:
@@ -128,9 +130,8 @@ class Starts:
         mask, mask2, mask3 = (1 << rows) - 1, (1 << rows2) - 1, (1 << rows3) - 1
         padded = [column << ABOVE for column in columns]
         before = 0
-        for x, (column, after, later) in enumerate(
-            zip(padded, [*padded[1:], 0], [*padded[2:], 0, 0], strict=True)
-        ):
+        beside = zip(padded, [*padded[1:], 0], [*padded[2:], 0, 0], strict=False)
+        for x, (column, after, later) in enumerate(beside):
             runs = column & ~(column << 1) & ~before
             before = column
             while runs:
@@ -151,8 +152,8 @@ def _keys(size: Size) -> Iterator[tuple[int, int]]:
     found = set()  # many letters begin alike
     for first, seconds in size.firsts.items():
         top = (first & -first).bit_length() - 1
-        for second, leads in seconds.items():
-            thirds = set().union(*leads.values())
+        for second in seconds:
+            thirds = size.thirds[first, second]
             for third in {None} if None in thirds else thirds:
                 found.add((_seen((first, second, third), top, size.height), top))
     for (fixed, free), top in found:

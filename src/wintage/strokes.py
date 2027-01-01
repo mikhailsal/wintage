@@ -29,6 +29,7 @@ def stroke_before(image: RgbImage, text: Region, font: Font, ink: bytes) -> tupl
         (left, glyph.chars)
         for glyph in font.glyphs
         if any(char in glyph.chars for char in STROKES) and not glyph.distinct
+        if not (glyph.before or glyph.after)  # the space after a slanted one is not empty
         if (left := text.x - font.space - glyph.width) >= 0
         if _is_drawn(image, Region(left, text.y, text.x - left, text.height), glyph, font, ink)
     ]

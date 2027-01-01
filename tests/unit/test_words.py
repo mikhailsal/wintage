@@ -1,11 +1,11 @@
-"""Reading words whose letters reach out of their cells, and signs that stand before a word."""
+"""Reading words: letters that reach out of their cells, signs before a word, narrow screens."""
 
 from __future__ import annotations
 
 from dataclasses import replace
 
 import pytest
-from letters import BLACK, GREY, HEIGHT, PAPER, Canvas, make_font, slanted
+from letters import BLACK, HEIGHT, PAPER, Canvas, make_font, slanted
 
 from wintage.fonts import Font, Glyph
 from wintage.image import Region
@@ -14,9 +14,17 @@ from wintage.reading import Reader
 FONT = make_font()
 SLANTED = slanted(FONT)
 HOLE = "\N{REPLACEMENT CHARACTER}"
-COLON = Glyph(":", (0b100010000, 0))
-STAR = Glyph("*", (0b1010100, 0b0111000, 0b1010100, 0))
-SIGNS = replace(FONT, glyphs=(*FONT.glyphs, COLON, STAR))
+SIGNS = replace(
+    FONT,
+    glyphs=(
+        *FONT.glyphs,
+        Glyph("*", (0b1010100, 0b0111000, 0b1010100, 0)),
+        Glyph("<", (0b000100000, 0b001010000, 0b010001000, 0)),
+        Glyph("-", (0b000100000, 0b000100000, 0b000100000, 0)),
+        Glyph("[", (0b111111100, 0b100000100, 0)),
+        Glyph("]", (0b100000100, 0b111111100, 0)),
+    ),
+)
 
 
 def read(font: Font, canvas: Canvas) -> list[str]:
@@ -82,21 +90,24 @@ def test_ink_in_a_cell_that_no_letter_explains_hides_the_letter() -> None:
     assert read(SLANTED, canvas) == [f"HOCK{HOLE}HOCKPD"]
 
 
-@pytest.mark.parametrize("text", [".: HOCKPD :.", ":. HOCKPD", "* HOCKPD"])
-def test_signs_a_space_before_a_word_belong_to_it(text: str) -> None:
+@pytest.mark.parametrize(
+    ("painted", "seen"),
+    [
+        ("< COD", "COD"),  # so "^COD$" is this button
+        (".. COD", "COD"),  # specks
+        (". COD", "COD"),
+        ("l COD", "COD"),
+        ("* COD", "COD"),
+        ("- COD", "- COD"),  # right before the word, but for a blank column
+        ("[ ] COD", "[ ] COD"),  # "[" begins as an "H" does
+    ],
+)
+def test_a_sign_a_space_before_a_word_is_read_if_it_begins_as_a_letter(
+    painted: str, seen: str
+) -> None:
     canvas = Canvas()
-    end = canvas.write((7, 3), text, SIGNS)
-    (line,) = Reader([SIGNS]).read(canvas.image()).lines
-    assert line.text == text
-    if text[-1] == "D":
-        assert line.region == Region(7, 3, end - 7, HEIGHT)
-
-
-@pytest.mark.parametrize("speck", [".", ":", "l"])
-def test_a_speck_or_a_line_of_a_picture_before_a_word_does_not(speck: str) -> None:
-    canvas = Canvas()
-    canvas.write((7, 3), f"{speck} HOCKPD", SIGNS)
-    assert read(SIGNS, canvas) == ["HOCKPD"]
+    canvas.write((7, 3), painted, SIGNS)
+    assert read(SIGNS, canvas) == [seen]
 
 
 def test_a_letter_of_two_columns_may_have_any_letter_after_it() -> None:
@@ -108,15 +119,25 @@ def test_a_letter_of_two_columns_may_have_any_letter_after_it() -> None:
         assert read(font, canvas) == [text]
 
 
-def test_a_letter_in_two_fonts_is_of_the_one_that_writes_more() -> None:
-    wide = replace(
-        FONT,
-        name="Wide",
-        glyphs=tuple(replace(glyph, columns=(0, *glyph.columns, 0)) for glyph in FONT.glyphs),
-    )
+def test_such_a_letter_with_one_after_it_that_reaches_into_it() -> None:
+    narrow = Glyph("j", (0b110000000, 0b011111100))
+    font = replace(SLANTED, glyphs=(*SLANTED.glyphs, narrow))
+    for text in ("jHOCK", "jOCK"):
+        canvas = Canvas()
+        canvas.write((7, 3), text, font)
+        assert read(font, canvas) == [text]
+
+
+def test_a_slanted_stroke_before_a_text_is_not_guessed() -> None:
     canvas = Canvas()
-    canvas.write((7, 3), "HOCKPD", FONT)
-    canvas.write((90, 20), "K", FONT, GREY)
-    for fonts in ([FONT, wide], [wide, FONT]):
-        lines = Reader(fonts).read(canvas.image()).lines
-        assert [(line.text, line.region.x) for line in lines] == [("HOCKPD", 7), ("K", 90)]
+    canvas.write((8, 3), "I CCCC", SLANTED)
+    canvas.dot(7, 11, PAPER)  # the "I" has lost a dot that lies out of its cell
+    assert read(SLANTED, canvas) == ["CCCC"]
+
+
+@pytest.mark.parametrize("width", [1, 2, 3])
+def test_a_screen_narrower_than_a_letter(width: int) -> None:
+    canvas = Canvas(width=width, height=12)
+    for y in range(0, 12, 2):
+        canvas.dot(0, y, BLACK)
+    assert read(FONT, canvas) == []

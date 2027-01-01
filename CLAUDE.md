@@ -283,7 +283,6 @@ Text in graphics modes (`text`, `find`, `wait`):
 - One or two letters count as text only with nothing drawn next to them, unless their font also
   writes a longer word on the screen: icons are full of letter-like dots.
 - Left out as no text (letters found by chance in a TrueType font): a line with several "�" and never 4 letters in a row,
-  up to four letters with the rest of their word next to them where their font writes no longer one, a lone "i",
   and one of two letters and a "�", unless it looks like a short label ("Н�т").
 - Exact letters or "�": a mouse pointer over a word hides a letter, and a pattern with that letter
   does not match. Letters that look the same (Latin and Cyrillic "C", "I" and "l") match each other.

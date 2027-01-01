@@ -33,9 +33,9 @@
     of columns. The bold face, a hot key's underline and the focus frame are drawn by Windows and
     imitated or erased here. Latin and Cyrillic "a" are one picture: the word around decides
     which is printed, and a search matches either. What fits no letter shows as U+FFFD.
-    32 colours are looked at. Where a screen has more (the ground of a game, a photo), those go first
-    that begin with an upright stroke most often: speckles begin more often than letters, but rarely with
-    one. On such a ground a stroke begins at a hundred thousand places, so the few pixels around each
+    The 32 colours that begin most often are looked at. Where a screen has more (the ground of a game, a
+    photo, shaded title bars), the 20 that Windows always has are looked at too, and 32 more with the most
+    upright strokes: speckles begin more often than letters, but rarely with one. On such a ground a stroke begins at a hundred thousand places, so the few pixels around each
     are looked up once for all sizes of all fonts. A glyph may reach out of its cell, as in a slanted
     font: then the ink in a cell must be just that of the letters read there. Bitmap fonts have none;
   - fonts (`fonts.py`, `fontfiles.py`): `.fon` files (FNT 2.0 and 3.0) copied by

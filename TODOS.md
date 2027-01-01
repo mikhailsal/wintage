@@ -240,7 +240,7 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 **Why:** They stand among the real lines and cost an agent time.
 
-**Context:** `without_scraps` in `src/wintage/found.py` drops lines with few letters in a row between the holes. On a screenshot of one home page 59 lines are left of 159, 8 of them with holes; a stricter rule began to drop real lines with a letter under the mouse pointer. Since 2027-01-01 a piece of four letters with ink beside it no longer shows that its font is in use, which drops most of the short ones.
+**Context:** `without_scraps` in `src/wintage/found.py` drops lines with few letters in a row between the holes. On a screenshot of one home page 59 lines are left of 159, 8 of them with holes; a stricter rule began to drop real lines with a letter under the mouse pointer. To drop a piece of four letters with ink beside it was tried on 2027-01-01 and taken back: a label partly under the pointer looks the same, and without it the click goes to the same label in another window.
 
 **Effort:** S
 **Priority:** P4
@@ -268,6 +268,18 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 **Effort:** S
 **Priority:** P4
+**Depends on:** Text in TrueType fonts outside web pages
+
+### A first word "I" in a slanted font
+
+**What:** Read the "I" before a text in a slanted font ("I agree").
+
+**Why:** `strokes.py` finds it by the pixels of its cell alone, and a slanted one has some outside, so such a font is left out there: the text comes without its "I".
+
+**Context:** `_is_stroke` and `_is_drawn` would have to look at `Glyph.before` and `after` too, and the space after it holds ink of the "I" and of the next letter. To be done first when TrueType fonts are read.
+
+**Effort:** S
+**Priority:** P3
 **Depends on:** Text in TrueType fonts outside web pages
 
 ### The active window: known gaps
@@ -493,7 +505,7 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 ## Completed
 
 ### Text on the ground of a game
-**Completed:** 2027-01-01. On a screen with more than 32 colours `text`, `find`, `wait` and `click` look first at those that begin with upright strokes, so texts over grass, stone and photos are no longer passed by, and the look-up of letters takes about a quarter of the time there (`colours.py`, `glyphtree.py`, `words.py`).
+**Completed:** 2027-01-01. On a screen with more than 32 colours `text`, `find`, `wait` and `click` also look at the 20 that Windows always has and at 32 more that have the most upright strokes, so most texts of three letters and more over grass, stone and photos are no longer passed by, and such a screen is read several times faster (`colours.py`, `glyphtree.py`, `words.py`). A text of one or two letters there is mostly still not read: it has ink of its colour next to it.
 
 ### Start a stopped run again
 **Completed:** 2027-01-01. `up name@run` of a run whose guest was shut down boots it from its own disk, with the same CD in the drive (`again.py`). Before, 10 minutes of an install were lost with such a run: all that was left was `down`.
