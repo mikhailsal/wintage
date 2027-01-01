@@ -45,7 +45,9 @@ INSTRUCTIONS = """\
 wintage drives old operating systems (Windows 98, DOS) in an emulator.
 - Work on a throwaway run: `up` with machine "win98se@some-name" and a ready point from `machines` \
 (such as "desktop"); `down` deletes it. Always `down` what you started. A plain name ("win98se") \
-is the base machine: starting it changes its disk, so do that only when the user asks.
+is the base machine: starting it changes its disk, so do that only when the user asks. A run \
+whose machine has stopped (the guest was shut down) keeps its disk: `up` without `ready` boots it \
+again.
 - `act` is the main tool: it clicks, types, presses keys, waits and returns the screen. Give \
 it something to wait for (`until_text`, `until_window`, `until_highlighted`) whenever you know \
 what should come; no separate sleeping or looking.
@@ -436,6 +438,7 @@ class Toolbox:
         ready = "Freeze a throwaway run into a ready point for other runs to start from. It ends."
         load = "Go back to a state saved with save. What happened since is lost."
         down = "Switch a machine off, like pulling the plug. A throwaway run is deleted."
+        starting = "Start a throwaway run or a machine; a stopped run boots again from its disk."
         need = ("machine", "tag")
         put: dict[str, JsonObject] = {
             "machine": _MACHINE,
@@ -455,7 +458,7 @@ class Toolbox:
         look: JsonObject = {"readOnlyHint": True, "openWorldHint": False}
         return [
             Tool("machines", listing, {}, (), self.machines, look),
-            Tool("up", "Start a throwaway run or a machine.", up, ("machine",), self.up, adds),
+            Tool("up", starting, up, ("machine",), self.up, adds),
             Tool("down", down, {"machine": _MACHINE}, ("machine",), self.down, changes),
             Tool("put", putting, put, ("machine",), self.put, adds),
             Tool("ready", ready, {**named, "replace": replace}, need, self.ready, changes),
