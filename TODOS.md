@@ -162,6 +162,18 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P4
 **Depends on:** None
 
+### Click a text in a field
+
+**What:** `click "a text"` where the pointer is no arrow: in a field of a dialog, in a box of Paint.
+
+**Why:** It is refused ("is not on the screen") though the text is there and `find` has just told its place. `click --at` with that place works.
+
+**Context:** `_spot` in `src/wintage/clicking.py` puts the pointer on the lowest row of the text, for an arrow hangs down from there. The pointer for text lies around its place and hides a letter of the line, so the line looks changed and is read again with a "�". Seen on 2027-01-01 in "Запуск программы" and in Paint of Windows 98.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ### Click on a picture
 
 **What:** `click --image button.png` (also in recipes, `act` and tests): the place where a template is on the screen.
@@ -466,13 +478,13 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P3
 **Depends on:** None
 
-### Two unit tests that fail now and then
+### A unit test of the MCP relay that fails now and then
 
-**What:** Make `test_calls_at_once_keep_their_files_apart` in `tests/unit/test_mcp_relay.py` and `test_what_cannot_go_is_told_before_anything_is_done` in `tests/unit/test_remote.py` independent of time.
+**What:** Make `test_calls_at_once_keep_their_files_apart` in `tests/unit/test_mcp_relay.py` independent of time.
 
-**Why:** Each fails in about one run of six on a busy computer, and with it `make check` and a push.
+**Why:** It fails in about one run of six on a busy computer, and with it `make check` and a push.
 
-**Context:** Seen on 2027-01-01 on main: 3 times in 18 runs and 2 times in 10. The second one finds `ssh-said`, so the connection was begun before the missing file was told; why only sometimes is not looked into. The first one cancels the call 100 that works and then the call 101 that waits behind it: 101 may have begun, or ended, before its cancelling comes. To cancel 101 first should do.
+**Context:** Seen on 2027-01-01 on main, 3 times in 18 runs. It cancels the call 100 that works and then the call 101 that waits behind it: 101 may have begun, or ended, before its cancelling comes. To cancel 101 first should do.
 
 **Effort:** S
 **Priority:** P2
