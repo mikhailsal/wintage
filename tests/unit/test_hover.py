@@ -11,7 +11,7 @@ import pytest
 from wintage.acting import Outcome, Step, give_input, perform
 from wintage.clicking import Click, Drop
 from wintage.health import Probe, parse_registers
-from wintage.hover import LOOK_S, LOOKS, QUIET, Hover
+from wintage.hover import LEAST, LOOK_S, LOOKS, Hover
 from wintage.image import Region
 from wintage.png import RgbImage
 from wintage.qemu import MachinePaths
@@ -189,12 +189,13 @@ def test_where_nothing_lights_up_a_click_takes_two_looks_longer() -> None:
         return guest.acted
 
     picture = WaitSpec(image=drawn([NEXT]))  # what is waited for is no change: nothing to settle
-    assert pressed(CHANGE) - pressed(picture) == pytest.approx(QUIET * LOOK_S)
+    assert pressed(CHANGE) - pressed(picture) == pytest.approx(LEAST * LOOK_S)
 
 
-def test_a_click_is_quicker_than_a_tooltip() -> None:
+@pytest.mark.parametrize("lag", [99, 0.2])
+def test_a_click_is_quicker_than_a_tooltip(lag: float) -> None:
     """Of Windows 98, measured: 0.58 s after the pointer came, and looks take their time too."""
-    guest = Guest(lag=99)
+    guest = Guest(lag)
     act(guest, Step(click=ITEM, wait=CHANGE))
     assert guest.acted is not None
     assert guest.came is not None

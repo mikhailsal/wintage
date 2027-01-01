@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from wintage.vm import Vm
 
 LOOK_S = 0.1
-QUIET = 2  # looks without a change: enough for a program that draws 3 times a second
+LEAST = 2  # looks: a program that draws 3 times a second has had its turn by then
 LOOKS = 6  # a screen that moves by itself is not waited for any longer
 
 
@@ -35,12 +35,15 @@ class Hover:
     moving: Region | None = None  # what has not come to rest: it moves with no click
 
     def settle(self) -> None:
-        """Wait for a short stillness after the pointer has come."""
+        """Look for a while after the pointer has come, and until one look is like the last.
+
+        An early change does not make it longer: a tooltip is on its way.
+        """
         still = Stillness(self.vm.frame(), 0, self.region)
         for look in range(1, LOOKS + 1):
             self.sleep(LOOK_S)
             still.look(self.vm.frame(), look)
-            if look - still.since >= QUIET:
+            if look >= LEAST and still.since < look:
                 self.moving = None
                 return
         self.moving = still.moved(LOOKS // 2)  # without the hover itself, which came first

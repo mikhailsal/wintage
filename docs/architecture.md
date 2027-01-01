@@ -159,7 +159,7 @@
   - the pointer shows in the picture, and an item may light up under it, so for a click a change
     counts from the screen just before the button goes down: a button that does nothing is not taken
     for one that did. A program that looks at the pointer 2-3 times a second lights its item up to
-    0.3 s after it has come. So `hover.py` waits until nothing has changed for 0.2 s, and 0.6 s at
+    0.3 s after it has come. So `hover.py` looks on for 0.2 s, then until two looks are the same, 0.6 s at
     most: a screen that still moves then moves by itself, and the message names the place. Longer would be
     worse: Windows shows a tooltip some 0.6 s after the pointer has come, unless a button goes down before. Only a click
     that is followed by a wait for a change or for stillness alone pays for that. What is drawn by the press
