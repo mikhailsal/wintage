@@ -221,6 +221,8 @@ def test_the_label_of_the_next_button_is_no_rival(tmp_path: Path) -> None:
     guest = Setup(tmp_path, "#32770")  # as in the properties of the display
     guest.child("Button", "", (440, 436, 481, 457), OWNER_DRAWN)
     guest.child("Button", "", (488, 436, 529, 457), OWNER_DRAWN | DISABLED)
+    guest.child("msctls_updown32", "", (417, 436, 434, 457))
+    guest.child("Button", "Save as...", (377, 389, 470, 412))
     guest.lines = [text("Install", 440, 419, 28, 13), text("Other", 488, 419, 37, 13)]
     assert "a button stands at 460,446 below it" in clicked(guest.known(), (454, 431))
 

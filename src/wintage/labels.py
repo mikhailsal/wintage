@@ -11,7 +11,8 @@ alarm is worse than none, so all of this must hold:
 - the place is bare: of a dialog or of a window of the program's own making, with nothing but static
   texts and group boxes there, and the window takes clicks at all;
 - what stands clearly nearest to the text, of all that the window holds, is a push button that can
-  be pressed, no farther than half its height, in the same row or right above or below;
+  be pressed, no farther than half its height, in the same row or right above or below. Something
+  else that may have this label must be some pixels farther;
 - the button is as small as a picture, and no text is on it: it has no title, or does not show it;
 - no other text is nearer to the button, or as near on another side of it.
 
@@ -293,6 +294,15 @@ def _side(text: Region, button: Region) -> str:
     return ""
 
 
+def _rivals(label: TextLine, control: Control) -> bool:
+    """Tell whether a text may just as well be the label of this: a button with a title needs none.
+
+    Nor is it that of something askew to it.
+    """
+    titled = control.kind == BUTTON and not control.silent(label.text)
+    return not titled and 0 in _apart(label.region, control.region)
+
+
 def _button_of(
     label: TextLine, others: list[Region], controls: tuple[Control, ...]
 ) -> Control | None:
@@ -305,12 +315,13 @@ def _button_of(
         return None
     if gap > button.region.height // 2:
         return None
-    if len(near) > 1 and _gap(text, near[1].region) < gap + CLEARLY:
-        return None
+    for control in near[1:]:
+        if _gap(text, control.region) < gap + (CLEARLY if _rivals(label, control) else 1):
+            return None
     for other in others:
         distance = _gap(other, button.region)
         # On the same side it is another line of the label, and askew the label of something else.
-        rival = _side(other, button.region) not in (side, "")
-        if distance < (gap + CLEARLY if rival else gap):
+        farther = {side: 0, "": 1}.get(_side(other, button.region), CLEARLY)
+        if distance < gap + farther:
             return None
     return button
