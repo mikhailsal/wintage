@@ -64,6 +64,7 @@ class WaitTimeoutError(TimeoutError):
         self.reason = reason
         self.moved = moved
         self.frame = frame
+        self.came = False  # all but the stillness after it
 
 
 class FailureSeenError(RuntimeError):
@@ -77,6 +78,7 @@ class FailureSeenError(RuntimeError):
         self.reason = reason
         self.frame = frame
         self.screen = screen
+        self.came = False  # all but the stillness after it
 
 
 class UnwatchedError(FontsMissingError):
@@ -88,6 +90,7 @@ class UnwatchedError(FontsMissingError):
         self.reason = str(self)
         self.result = result
         self.frame = result.frame
+        self.came = True
 
 
 class MachineStateError(RuntimeError):
@@ -307,23 +310,16 @@ class _Run:
             blind = with_picture and before is None  # once is enough: it may search all the memory
             self.front = None if blind else self._windows(frame)
         if with_picture and self.front is not None and before != self.front:
-            self.front, self.no_front = (
-                None,
-                "the windows were changing",
-            )  # the picture may be older
+            self.front, self.no_front = None, "the windows were changing"  # an old picture
         if any(each is not None for each in (spec.text, spec.highlighted, spec.fail_text)):
             try:
                 self.screen, self.unread = self.source.read_screen(frame), None
             except FontsMissingError as error:  # may pass: a logo before a text screen
                 self.screen, self.unread = None, error
-            if with_picture and self.front is not None and has_page(self.screen):
-                self._check_page(frame)
+            paged = with_picture and self.front is not None and has_page(self.screen)
+            if paged and self._windows(frame) != self.front:  # it may be the page of the new one
+                self.front, self.no_front = None, "the windows were changing"
             self._look_for_failure()
-
-    def _check_page(self, frame: RgbImage | None) -> None:
-        """Forget the windows if they are others by now: the page may be that of the new one."""
-        if self._windows(frame) != self.front:
-            self.front, self.no_front = None, "the windows were changing"
 
     def _windows(self, frame: RgbImage | None) -> Front | None:
         """Return the active window, or None and keep why not: it may pass, Windows is starting."""
@@ -491,7 +487,11 @@ def wait(
                 break
             run.pause_or_fail()
     if spec.stable > 0:
-        _until_stable(run)
+        try:
+            _until_stable(run)
+        except (WaitTimeoutError, FailureSeenError) as error:
+            error.came = True
+            raise
     back = run.change is not None and run.change.where(run.picture()) is None
     elapsed = now() - run.start
     result = WaitResult(run.frame, run.screen, found, elapsed, run.old_failures, run.changed, back)

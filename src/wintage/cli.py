@@ -69,11 +69,11 @@ from wintage.cli_wait import (
     EXIT_TIMEOUT,
     EXIT_USAGE,
     add_wait_options,
+    after_input,
     before_input,
     health,
     region,
-    rest_for_shot,
-    run_wait,
+    say_failure,
     spec_from_args,
     watch_time,
 )
@@ -209,8 +209,7 @@ def _do(workspace: Workspace, args: argparse.Namespace, step: Step) -> int:
             if step.acts:
                 with awake(vm, still=stands_still(vm)):  # between turns it runs only for this
                     done, reference = give_input(vm, step, reference)
-                rest_for_shot(vm, done, args.shot, reference)
-            code = run_wait(vm, done.wait, args, reference)
+            code = after_input(vm, done, args, reference)
             result.ok, result.message = True, "done"
         return code
 
@@ -480,20 +479,15 @@ def _run(handler: Handler, workspace: Workspace, args: argparse.Namespace) -> in
     try:
         return handler(workspace, args)
     except WaitTimeoutError as error:
-        print(f"wintage: timeout: {error}", file=sys.stderr)
-        return EXIT_TIMEOUT
+        return say_failure(error, EXIT_TIMEOUT, "timeout: ")
     except FailureSeenError as error:
-        print(f"wintage: {error}", file=sys.stderr)
-        return EXIT_FAILED
+        return say_failure(error, EXIT_FAILED)
     except MachineStateError as error:
-        print(f"wintage: {error}", file=sys.stderr)
-        return EXIT_MACHINE
+        return say_failure(error, EXIT_MACHINE)
     except UsageError as error:
-        print(f"wintage: {error}", file=sys.stderr)
-        return EXIT_USAGE
+        return say_failure(error, EXIT_USAGE)
     except (DefinitionError, LaunchError, QmpError, OSError, ValueError) as error:
-        print(f"wintage: {error}", file=sys.stderr)
-        return 1
+        return say_failure(error, 1)
 
 
 if __name__ == "__main__":

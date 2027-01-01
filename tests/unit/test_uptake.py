@@ -13,8 +13,8 @@ from wintage.health import TICKS_PER_DAY
 from wintage.keys import BIOS_SHIFT_FLAGS
 from wintage.pagetables import UnmappedError
 from wintage.qemu import machine_paths
-from wintage.uptake import COME_TICKS, SETTLED_TICKS, TAKEN_S, Uptake
-from wintage.win9x import Inbox, WindowsUnreadError, find_inbox, read_front
+from wintage.uptake import COME_TICKS, SETTLED_TICKS, TAKEN_S, Inbox, Uptake, find_inbox
+from wintage.win9x import WindowsUnreadError, read_front
 
 if TYPE_CHECKING:
     from collections.abc import Callable

@@ -19,6 +19,7 @@ interface.
   `hover.py` (what lights up under the pointer before a click), `image.py` (picture templates),
   `health.py` (hang check),
   `pointer.py` (the mouse to a pixel), `cells.py` (to a cell of a text mode), `clicking.py` (what to click), `covering.py` (a text under the pointer),
+  `labels.py` (a click on a mere label: where its button is),
   `win9x.py` (the active window and the focus, out of Windows' memory), `front.py` (what it
   tells), `uptake.py` (whether the guest has taken the keys), `holding.py` (keys and buttons kept down), `mouse.py` (drag, wheel, keys held meanwhile), `turns.py` (a machine that stands still between moves), `pagetables.py`,
   `dosmemory.py` (programs that DOS keeps in memory),
@@ -170,6 +171,9 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `drop`, `drop_at`, 
 - After a click the pointer stays there: a tooltip may come up, and a menu item under it lights up. A letter under it
   cannot be read (`Выпо�нить`). `click` moves it aside and looks again; `find` and `wait` do not, a timeout of `wait` tells of it.
   A tip that covers what is to be clicked is waited out: a text that is really gone is told some 7 s later for it.
+- `'Install' is only a text, no part of a button; a button stands at 295,202 beside it` (at the end of the message of
+  `act`, on stderr after `click`): the click came through, but nothing there takes it. Click the place it names, `--at 295,202`;
+  do not try the same text again. It is told for small buttons with a picture only: no such message proves nothing.
 - Drag: `click win98se@try1 "^drop.txt$" --drop "^Корзина$"`, or `--drop-at 400,300`, or so far from the start:
   `--drop-at=+100,-20` (with `=`). A window is dragged by its title: `--at` 10 pixels under its top (`front` tells
   where it is). What comes of a drop may come late: wait for it, not for `--change` alone.

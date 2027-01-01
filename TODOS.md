@@ -30,6 +30,50 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Effort:** S
 **Priority:** P4
 
+### The pointer does not come to its place now and then on Windows 95
+
+**What:** Find out why a click there ends with "the pointer is at 47,96 and does not come to 231,84", and wait it out if the guest was only busy.
+
+**Why:** Nothing is clicked and the step fails, though the next move comes through.
+
+**Context:** Seen 4 times on 2027-01-01, each at a click on a tab of a control panel sheet within 2 s after the last one (`control desk.cpl`, `main.cpl`, `mmsys.cpl`, `appwiz.cpl`), in a script that had opened some dozen of them; never on Windows 98 in the same script. Not looked into: a guess is that Windows 95 loads the page and takes no mouse meanwhile. `src/wintage/pointer.py` gives up after its tries.
+
+**Effort:** S
+**Priority:** P3
+
+### A greeting of another computer is told now and then as no answer
+
+**What:** In `farvm.Line.ask`, read what has come from there also when the pipe to it is broken already.
+
+**Why:** A computer with no such wintage that prints something and ends at once is told in two ways, by chance: "no parcel of wintage, but b'Welcome...'" or "gave no answer". The first says what is wrong. And `test_a_computer_with_no_such_wintage_is_told` fails for it: 2 runs of 40 on a busy computer, and once in the hook before a push.
+
+**Context:** Seen on 2027-01-01. The write raises `BrokenPipeError` if the other end is gone before it, and then `receive` is never called, though the greeting waits in the other pipe.
+
+**Effort:** S
+**Priority:** P3
+
+### A test of a cut-off answer fails now and then
+
+**What:** In `test_an_answer_that_was_cut_off_is_not_taken_for_an_empty_drive` make the first CD older (`os.utime`) before the second is made.
+
+**Why:** It fails 6 runs of 40, and a push is refused for it.
+
+**Context:** Seen on 2027-01-01 with `blockdev-change-medium`. `last_cd` takes the newest CD by its time; the test makes two within one tick of the clock of the files, so both have the same time and either may be taken. With the first one made older it passed 40 of 40. Only the test is at fault: two real `put` are never so close.
+
+**Effort:** S
+**Priority:** P3
+
+### `ctrl-esc` takes 11 s on Windows 95
+
+**What:** Find out why `Uptake` does not see that Windows 95 has taken Ctrl+Esc, and let it see that.
+
+**Why:** The Start menu opens at once, but the keys are held for the full 10 s that a guest gets to take them, each time. To click "Пуск" is quicker meanwhile.
+
+**Context:** Measured 2027-01-01 at an idle desktop, 11.4 s in each of 10 tries; `esc` takes 0.8 s. On Windows 98 the same key is seen taken. Most likely the window that the key goes to there is another one (`find_inbox` in `src/wintage/uptake.py`).
+
+**Effort:** S
+**Priority:** P3
+
 ## Machines
 
 ### More machines
@@ -173,6 +217,17 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Effort:** S
 **Priority:** P3
 **Depends on:** None
+
+### Labels that are not told of
+
+**What:** Tell of a click on a mere label in more cases: a checkbox or a radio button with no title of its own and its words beside it, the second line of a label under a button, a button that is no window of the class `Button` (Visual Basic, Delphi, a picture that a program draws itself), a label in a font that is not read.
+
+**Why:** Such a click does nothing and says nothing, and one looks for the fault in the click. `labels.py` tells only of small push buttons with a picture, where it is sure.
+
+**Context:** `_button_of` in `src/wintage/labels.py` holds the rule. Each new case needs a look at many real dialogs: a false alarm sends an agent to a button it did not mean. Delphi's button is `TBitBtn`, Visual Basic's `ThunderCommandButton`; a `TSpeedButton` is no window at all. None of them was tried.
+
+**Effort:** S
+**Priority:** P4
 
 ### Click on a picture
 
@@ -517,6 +572,9 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 ### Text on the ground of a game
 **Completed:** 2027-01-01. On a screen with more than 32 colours `text`, `find`, `wait` and `click` also look at the 20 that Windows always has and at 32 more that have the most upright strokes, so most texts of two letters and more over grass, stone and photos are no longer passed by, and most such screens are read in about half the time (`colours.py`, `glyphtree.py`, `words.py`). On any screen a letter whose left edge looks like another one is read at the beginning of a word ("Цена" in MS Serif was `l�ена`). A single letter that stands alone there is mostly still not read: it has ink of its colour next to it. A few such screens with up to 64 colours take longer than before (one 5.4 s instead of 4).
+
+### A click on the label of a button
+**Completed:** 2027-01-01. A click on a text that only names a small button with a picture beside it did nothing and said nothing; an agent lost many minutes with that in the setup of a game. Now the message tells where the button is (`labels.py`), from the command, MCP, recipes and tests alike; nothing else is clicked.
 
 ### What lights up under the pointer is no change
 **Completed:** 2027-01-01. After a click `--change`, `until_change` and the wait for the reaction count from the screen with the pointer there and the item under it lit up, also if the program draws that up to 0.36 s after the pointer's last move (`hover.py`; less, if a picture of the screen takes more than 0.12 s). The button goes down within some 0.48 s, before a tooltip comes; if it is late, the message says so. It also says where the change is, whether it is gone again, and what still changed just before the click; a timeout of `--stable` says where the screen moved in the last 5 s.

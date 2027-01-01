@@ -24,8 +24,8 @@ import re
 import struct
 import time
 from dataclasses import astuple, dataclass
-from functools import cached_property
-from typing import TYPE_CHECKING, Protocol
+from functools import cached_property, partial
+from typing import TYPE_CHECKING, Protocol, TypeVar
 
 from wintage.front import Front, Layer, Window
 from wintage.image import Region
@@ -34,13 +34,16 @@ from wintage.pagetables import LinearMemory, UnmappedError
 from wintage.qmp import QmpClosedError, QmpError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from wintage.machine import Machine
     from wintage.qemu import MachinePaths
 
     Size = tuple[int, int]
     Corners = tuple[int, int, int, int]  # left, top, and the first ones outside: right, bottom
+    Tops = list[tuple[int, "Record"]]  # the windows on the desktop, each after its place
+
+Found = TypeVar("Found")
 
 KNOWN = "windows.json"  # beside the machine's fonts: where in the memory the lists are
 SHELL_CLASS, SHELL_TITLE = "Progman", "Program Manager"  # not translated in any language
@@ -62,9 +65,7 @@ STYLE_VISIBLE, STYLE_DISABLED = 0x10000000, 0x08000000
 STYLE_CAPTION = 0x00C00000  # a title bar; a menu or an open list has none
 CLASS_ATOM = 6  # in the record of a class
 QUEUE_DATA = 0x10  # in the segment of a queue: where in the heap the rest is
-QUEUE_WAITING = 6  # there: how many keys and mouse events wait for the program to take them
 QUEUE_FOCUS = 0x1C  # there: the window with the focus, then the active one
-QUEUE_TAKEN = 0x3C  # there: when the last event that it took had come, in ms
 QUEUE_LAYOUT = 0x58  # in the segment: the keyboard layout of the thread
 ATOM_NAMED = 0xC000  # smaller atoms are numbers
 NUMBERED = {0x8000: MENU, 0x8001: "desktop", 0x8002: "dialog"}
@@ -117,53 +118,23 @@ def read_front(guest: Guest, size: Size, *, search: bool = True) -> Front:
 
     Without ``search`` only where the lists were last seen: to look for them takes seconds.
     """
-    for known in _load(guest):
-        with contextlib.suppress(WindowsUnreadError):
-            return _look(guest, known, size)
+    look = partial(_front, size)
+    with contextlib.suppress(WindowsUnreadError):
+        return read_known(guest, look)
     if not search:
         raise WindowsUnreadError("the windows are not where they were last seen")
     found = _locate(guest, size)  # the first time, or the guest has other places now
-    front = _look(guest, found, size)
+    front = _look(guest, found, look)
     _save(guest, found)
     return front
 
 
-@dataclass(frozen=True)
-class Inbox:
-    """The keys and mouse events that Windows keeps for a program until it takes them."""
-
-    at: int  # linear address
-
-    def look(self, memory: Memory) -> tuple[int, int]:
-        """Return how many wait, and the time of the last one taken."""
-        raw = _read(memory, self.at, QUEUE_TAKEN + 4)
-        (waiting,) = struct.unpack_from("<H", raw, QUEUE_WAITING)
-        (taken,) = struct.unpack_from("<I", raw, QUEUE_TAKEN)
-        return waiting, taken
-
-
-def find_inbox(guest: Guest) -> Inbox | None:
-    """Find the inbox of the program that listens to the keyboard; None if it is a DOS one, or none.
-
-    A WindowsUnreadError tells that the lists are not where they were last seen. They are not
-    looked for here: that takes seconds, too long while a key is down.
-    """
+def read_known(guest: Guest, look: Callable[[Lists, Tops], Found]) -> Found:
+    """Read something off the lists, but only where they were last seen."""
     for places in _load(guest):
-        for _ in range(ATTEMPTS):
-            with contextlib.suppress(WindowsUnreadError):
-                return _inbox(_Lists(guest, places), places.heap)
+        with contextlib.suppress(WindowsUnreadError):
+            return _look(guest, places, look)
     raise WindowsUnreadError("the windows are not where they were last seen")
-
-
-def _inbox(lists: _Lists, heap: int) -> Inbox | None:
-    tops = list(lists.tops())
-    active, focus = lists.in_front(tops)
-    if not lists.is_windows(tops):
-        raise WindowsUnreadError("the shell's window is not there")
-    if not (focus or active):
-        return None
-    record = lists.record(focus or active)
-    return None if lists.kind(record) == DOS_BOX else Inbox(heap + lists.data(record.queue))
 
 
 @dataclass(frozen=True)
@@ -178,7 +149,7 @@ class Places:
 
 
 @dataclass(frozen=True)
-class _Record:
+class Record:
     """A window as it is written in the heap; other windows are offsets there."""
 
     after: int
@@ -193,7 +164,8 @@ class _Record:
     title: int
 
     @classmethod
-    def parse(cls, raw: bytes) -> _Record:
+    def parse(cls, raw: bytes) -> Record:
+        """Take the fields out of the bytes."""
         fields = RECORD.unpack(raw)
         after, child, parent, owner = fields[:4]
         queue, class_, style, title = fields[12], fields[14], fields[16], fields[18]
@@ -201,12 +173,13 @@ class _Record:
         return cls(after, child, parent, owner, corners, client, queue, class_, style, title)
 
 
-class _Lists:
+class Lists:
     """One reading of the lists. What is read is kept, so it is as if all were read at once."""
 
     def __init__(self, memory: Memory, places: Places, codepage: str = "cp1252") -> None:
+        """Nothing is read yet."""
         self._memory = memory
-        self._places = places
+        self.places = places
         self._codepage = codepage
         self._pages: dict[int, bytes] = {}
 
@@ -214,57 +187,62 @@ class _Lists:
         """Return bytes of the heap."""
         if offset >= HEAP_SPAN:
             raise WindowsUnreadError("a broken link in the list of windows")
-        start = self._places.heap + offset
+        start = self.places.heap + offset
         pages = range(start // PAGE, (start + size - 1) // PAGE + 1)
         data = b"".join(self._page(number) for number in pages)
         return data[start % PAGE :][:size]
 
     def _page(self, number: int) -> bytes:
         if number not in self._pages:
-            self._pages[number] = _read(self._memory, number * PAGE, PAGE)
+            self._pages[number] = read(self._memory, number * PAGE, PAGE)
         return self._pages[number]
 
     def segment(self, selector: int) -> tuple[int, int]:
         """Return where a segment is, and its size."""
-        at = self._places.table + (selector & SELECTOR_INDEX)
+        at = self.places.table + (selector & SELECTOR_INDEX)
         page = self._page(at // PAGE)
         return _descriptor(page[at % PAGE :][:8])
 
     @cached_property
     def _titles(self) -> bytes:
-        return _read(self._memory, *self.segment(self._places.titles))
+        return read(self._memory, *self.segment(self.places.titles))
 
     @cached_property
     def _atoms(self) -> bytes:
-        return _read(self._memory, *self.segment(self._places.atoms))
+        return read(self._memory, *self.segment(self.places.atoms))
 
-    def record(self, offset: int) -> _Record:
+    def record(self, offset: int) -> Record:
         """Return the record of a window."""
-        return _Record.parse(self.heap(offset, RECORD.size))
+        return Record.parse(self.heap(offset, RECORD.size))
 
-    def tops(self) -> Iterator[tuple[int, _Record]]:
+    def tops(self) -> Iterator[tuple[int, Record]]:
         """Return the windows that lie on the desktop, the topmost first."""
-        desktop = self.record(self._places.desktop)
+        desktop = self.record(self.places.desktop)
         if desktop.after or desktop.parent or desktop.owner or not desktop.child:
             raise WindowsUnreadError("the desktop is not where it was")
-        offset = desktop.child
+        yield from self.children(self.places.desktop)
+
+    def children(self, of: int) -> Iterator[tuple[int, Record]]:
+        """Return the windows that lie in another one, the topmost first."""
+        offset = self.record(of).child
         for _ in range(WINDOWS_MAX):
+            if not offset:
+                return
             record = self.record(offset)
-            if record.parent != self._places.desktop:
+            if record.parent != of:
                 raise WindowsUnreadError("a broken link in the list of windows")
             yield offset, record
             offset = record.after
-            if not offset:
-                return
-        raise WindowsUnreadError("the list of windows has no end")
+        if offset:
+            raise WindowsUnreadError("the list of windows has no end")
 
-    def title(self, record: _Record) -> str:
+    def title(self, record: Record) -> str:
         """Return the title of a window."""
         start = record.title
         raw = self._titles[start:].split(b"\0", 1)[0] if start else b""
         return raw.decode(self._codepage, "replace")
 
-    def kind(self, record: _Record) -> str:
+    def kind(self, record: Record) -> str:
         """Return the name of a window's class."""
         (atom,) = struct.unpack("<H", self.heap(record.class_ + CLASS_ATOM, 2))
         if atom < ATOM_NAMED:
@@ -274,7 +252,7 @@ class _Lists:
     def data(self, queue: int) -> int:
         """Return where in the heap the data of a queue are."""
         start, _size = self.segment(queue)
-        (data,) = struct.unpack("<H", _read(self._memory, start + QUEUE_DATA, 2))
+        (data,) = struct.unpack("<H", read(self._memory, start + QUEUE_DATA, 2))
         return int(data)
 
     def front(self, queue: int) -> tuple[int, int]:
@@ -282,7 +260,7 @@ class _Lists:
         focus, active = struct.unpack("<2I", self.heap(self.data(queue) + QUEUE_FOCUS, 8))
         return active, focus
 
-    def in_front(self, tops: list[tuple[int, _Record]]) -> tuple[int, int]:
+    def in_front(self, tops: Tops) -> tuple[int, int]:
         """Return the active window and the focus; 0 for none."""
         shown = [record for _, record in tops if record.style & STYLE_VISIBLE]
         rest = [record for _, record in tops]
@@ -294,10 +272,10 @@ class _Lists:
         start, size = self.segment(queue)
         if size < QUEUE_LAYOUT + 4:
             return None
-        (code,) = struct.unpack("<I", _read(self._memory, start + QUEUE_LAYOUT, 4))
+        (code,) = struct.unpack("<I", read(self._memory, start + QUEUE_LAYOUT, 4))
         return code if is_code(code) else None
 
-    def is_windows(self, tops: list[tuple[int, _Record]]) -> bool:
+    def is_windows(self, tops: Tops) -> bool:
         """Tell whether one of the windows is the shell's: then the titles and names are right."""
         return any(
             self.title(record) == SHELL_TITLE and self.kind(record) == SHELL_CLASS
@@ -305,19 +283,23 @@ class _Lists:
         )
 
 
-def _look(guest: Guest, places: Places, size: Size) -> Front:
-    """Read the front, again if Windows has changed its lists meanwhile."""
-    codepage = guest.machine.windows_codepage
+def _look(guest: Guest, places: Places, look: Callable[[Lists, Tops], Found]) -> Found:
+    """Read something off the lists, again if Windows has changed them meanwhile."""
     for _ in range(ATTEMPTS - 1):
         with contextlib.suppress(WindowsUnreadError):
-            return _front(_Lists(guest, places, codepage), size)
-    return _front(_Lists(guest, places, codepage), size)
+            return _look_once(guest, places, look)
+    return _look_once(guest, places, look)
 
 
-def _front(lists: _Lists, size: Size) -> Front:
+def _look_once(guest: Guest, places: Places, look: Callable[[Lists, Tops], Found]) -> Found:
+    lists = Lists(guest, places, guest.machine.windows_codepage)
     tops = list(lists.tops())
     if not lists.is_windows(tops):
         raise WindowsUnreadError("the shell's window is not there")
+    return look(lists, tops)
+
+
+def _front(size: Size, lists: Lists, tops: Tops) -> Front:
     shown = [(offset, record) for offset, record in tops if record.style & STYLE_VISIBLE]
     active, focus = lists.in_front(tops)
     if active and active not in dict(tops):  # it opened after the list was read
@@ -353,7 +335,7 @@ def _front(lists: _Lists, size: Size) -> Front:
     )
 
 
-def _window(lists: _Lists, offset: int, size: Size) -> Window | None:
+def _window(lists: Lists, offset: int, size: Size) -> Window | None:
     if not offset:
         return None
     record = lists.record(offset)
@@ -381,7 +363,8 @@ def _asking(what: str) -> Iterator[None]:
         raise WindowsUnreadError(f"no {what}: {error}") from error
 
 
-def _read(memory: Memory, address: int, size: int) -> bytes:
+def read(memory: Memory, address: int, size: int) -> bytes:
+    """Return bytes of the guest's memory; a WindowsUnreadError if they cannot be had."""
     return _asking(f"memory at {address:#x}")(memory.read_linear)(address, size)
 
 
@@ -412,7 +395,7 @@ def _locate(guest: Guest, size: Size) -> Places:
     segments = list(_segments(memory, table, count))
     for heap, desktop in _desktops(memory, size):
         with contextlib.suppress(WindowsUnreadError):
-            lists = _Lists(memory, Places(heap, desktop, table, 0, 0))
+            lists = Lists(memory, Places(heap, desktop, table, 0, 0))
             for _, record in lists.tops():
                 (atom,) = struct.unpack("<H", lists.heap(record.class_ + CLASS_ATOM, 2))
                 titles = _holding(memory, segments, record.title, SHELL_TITLE.encode() + b"\0")
@@ -444,7 +427,7 @@ def _tables(guest: Guest) -> tuple[int, int, int]:
 def _segments(memory: LinearMemory, table: int, size: int) -> Iterator[tuple[int, Size]]:
     for selector in range(0, min(size, SEGMENT) - 7, 8):
         with contextlib.suppress(WindowsUnreadError):
-            yield selector, _descriptor(_read(memory, table + selector, 8))
+            yield selector, _descriptor(read(memory, table + selector, 8))
 
 
 def _holding(
@@ -467,7 +450,7 @@ def _desktops(memory: LinearMemory, size: Size) -> Iterator[tuple[int, int]]:
         if address < SHARED:
             continue
         with contextlib.suppress(UnmappedError):
-            record = _Record.parse(memory.read_linear(address, RECORD.size))
+            record = Record.parse(memory.read_linear(address, RECORD.size))
             if record.after or record.parent or record.owner or not record.child:
                 continue
             first = address // PAGE * PAGE
