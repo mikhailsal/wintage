@@ -162,6 +162,17 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P4
 **Depends on:** None
 
+### Labels that are not told of
+
+**What:** Tell of a click on a mere label in more cases: a checkbox or a radio button with no title of its own and its words beside it, the second line of a label under a button, a button that is no window of the class `Button` (Visual Basic, Delphi, a picture that a program draws itself), a label in a font that is not read.
+
+**Why:** Such a click does nothing and says nothing, and one looks for the fault in the click. `labels.py` tells only of small push buttons with a picture, where it is sure.
+
+**Context:** `_button_of` in `src/wintage/labels.py` holds the rule. Each new case needs a look at many real dialogs: a false alarm sends an agent to a button it did not mean. Delphi's button is `TBitBtn`, Visual Basic's `ThunderCommandButton`; a `TSpeedButton` is no window at all. None of them was tried.
+
+**Effort:** S
+**Priority:** P4
+
 ### Click on a picture
 
 **What:** `click --image button.png` (also in recipes, `act` and tests): the place where a template is on the screen.
@@ -466,6 +477,9 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Depends on:** None
 
 ## Completed
+
+### A click on the label of a button
+**Completed:** 2027-01-01. A click on a text that only names a small button with a picture beside it did nothing and said nothing; an agent lost many minutes with that in the setup of a game. Now the message tells where the button is (`labels.py`), from the command, MCP, recipes and tests alike; nothing else is clicked.
 
 ### What lights up under the pointer is no change
 **Completed:** 2027-01-01. After a click `--change`, `until_change` and the wait for the reaction count from the screen with the pointer there and the item under it lit up, also if the program draws that up to 0.36 s after the pointer's last move (`hover.py`; less, if a picture of the screen takes more than 0.12 s). The button goes down within some 0.48 s, before a tooltip comes; if it is late, the message says so. It also says where the change is, whether it is gone again, and what still changed just before the click; a timeout of `--stable` says where the screen moved in the last 5 s.
