@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from wintage.glyphtree import MAX_GLYPH_WIDTH, Node
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
 
     from wintage.fonts import Glyph
 from wintage.glyphtree import Size
@@ -64,19 +64,26 @@ class Words:
         self._seen: dict[tuple[int, Ink], list[tuple[int, Glyph, Ink]]] = {}
         self._read_to: dict[int, int] = {}  # font -> where its last text ends
 
-    def begin(self, x: int) -> Iterator[tuple[int, Chain]]:
-        """Yield, per font, the text that begins here, unless it is a part of one already read."""
-        if x < 0:
-            return
-        for font in {font for font, _glyph, _owed in self._glyphs(x)}:
-            read_to = self._read_to.get(font, 0)
-            if x < read_to:
-                continue
-            chain = _without_doubt(self._read(font, x))
-            if any(hit.glyph.distinct for hit in chain.hits):  # not the dots of an icon
-                last = chain.hits[-1]
-                self._read_to[font] = last.x + last.glyph.width
-                yield font, self._with_weak(font, self._with_sign(font, chain, read_to), read_to)
+    def begin(self, starts: Iterable[int]) -> Iterator[tuple[int, Chain]]:
+        """Yield, per font, the text that begins at one of these places with the same ink.
+
+        The one that explains the most of it: the left edge of a "Ц" may look like an "l". Nothing
+        is told of a part of a text that was read already.
+        """
+        best: dict[int, Chain] = {}
+        for x in starts:
+            for font in {font for font, _glyph, _owed in self._glyphs(x)} if x >= 0 else ():
+                if x < self._read_to.get(font, 0):
+                    continue
+                chain = _without_doubt(self._read(font, x))
+                if not any(hit.glyph.distinct for hit in chain.hits):  # the dots of an icon
+                    continue
+                if font not in best or chain.ink > best[font].ink:
+                    best[font] = chain
+        for font, chain in best.items():
+            read_to, last = self._read_to.get(font, 0), chain.hits[-1]
+            self._read_to[font] = last.x + last.glyph.width
+            yield font, self._with_weak(font, self._with_sign(font, chain, read_to), read_to)
 
     def _with_sign(self, font: int, chain: Chain, start: int) -> Chain:
         """Begin a text with a sign some spaces before it that looks as a letter does: "[ ] On".

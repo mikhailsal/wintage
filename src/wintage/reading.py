@@ -111,10 +111,11 @@ class Reader:
                 y = row - top
                 if y < 0 or y + size.height > height:
                     continue
-                for lead in size.leads(columns, x, y):
-                    if (size.height, y) not in words:
-                        words[size.height, y] = Words(columns, size, y)
-                    for font, chain in words[size.height, y].begin(x - lead):
+                leads = list(size.leads(columns, x, y))
+                if leads and (size.height, y) not in words:
+                    words[size.height, y] = Words(columns, size, y)
+                if leads:
+                    for font, chain in words[size.height, y].begin(x - lead for lead in leads):
                         result[font, y].append(chain)
         return result
 

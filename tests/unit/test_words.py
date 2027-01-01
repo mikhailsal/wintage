@@ -110,6 +110,16 @@ def test_a_sign_a_space_before_a_word_is_read_if_it_begins_as_a_letter(
     assert read(SIGNS, canvas) == [seen]
 
 
+@pytest.mark.parametrize("before", ["", "J "])
+def test_a_letter_whose_left_edge_is_another_letter(before: str) -> None:
+    edge, stroke = 0b100000100, 0b111111100
+    wide = Glyph("Ц", (0, edge, stroke, edge, edge, stroke, edge, 0))  # a blank column first
+    font = replace(FONT, glyphs=(*FONT.glyphs, Glyph("J", (edge, stroke, edge)), wide))
+    canvas = Canvas()
+    canvas.write((7, 3), before + "ЦДА", font)
+    assert read(font, canvas) == [before + "ЦДА"]
+
+
 def test_a_letter_of_two_columns_may_have_any_letter_after_it() -> None:
     narrow = Glyph("j", (0b110000000, 0b011111100))
     font = replace(FONT, glyphs=(*FONT.glyphs, narrow))
