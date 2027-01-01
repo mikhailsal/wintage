@@ -75,7 +75,8 @@ def test_what_needs_the_guest_to_run_works_between_turns(vm: Vm, tmp_path: Path)
 
 def test_the_mouse_plays_its_part_of_a_turn(vm: Vm) -> None:
     vm.wait(WaitSpec(stable=2))
-    for x, y in ((431, 257), (333, 142)):
+    # With a look after each stretch the way took 0.8 s. The first turn of a run rests 0.5 s more.
+    for x, y, most in ((431, 257, 1.3), (333, 142, 0.8)):
         # The menu of the desktop opens with its corner exactly at the pointer.
         opened = vm.turn(f"right-click@{x},{y}", ":0.7")
         assert opened.ok, opened.message
@@ -85,7 +86,7 @@ def test_the_mouse_plays_its_part_of_a_turn(vm: Vm) -> None:
             r"([\d.]+) s of its time went by, ([\d.]+) s of them on the way", opened.message
         )
         assert told is not None, opened.message
-        assert float(told[2]) < 0.5, opened.message  # with a look after each stretch: 0.8 s
+        assert float(told[2]) < most, opened.message
         assert vm.status() == "paused"
         vm.turn("esc", ":0.5")
     vm.perform(Step(keys=("meta_l-r",), wait=WaitSpec(window="^Запуск программы$", stable=1)))

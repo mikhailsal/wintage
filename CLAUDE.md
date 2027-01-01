@@ -240,9 +240,10 @@ Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` 
 - `left` and `right` are buttons only right before `click` and `drag`; else the arrow keys: `right-right-click@` is the right
   button with the right arrow held, `shift-right-left-click@` the left one with shift and that arrow. `right@300,200` and
   `right-shift-click@300,200` are refused: the button or the arrow?
-- The pointer's way takes 0.02-0.1 s of the guest's time, and the answer tells how much. Some 0.5 s more where a report of the mouse
-  got lost (one in a hundred or fewer), once a turn where Windows has another speed of the pointer, and once a run. In a run where
-  nobody has clicked yet the pointer is looked for first, through three corners of the screen, some 3 s: `click` once before the game.
+- The pointer's way takes 0.02-0.1 s of the guest's time (to 0.3 on a busy computer), and the answer tells how much. Some 0.5 s
+  more where a report of the mouse got lost (one in a hundred or fewer), once a turn where Windows has another speed of the
+  pointer, and once a run. In a run where nobody has clicked yet the pointer is looked for first, through three corners of the
+  screen, some 3 s: `click` once before the game.
 - A click that is told as done went down at its pixel, also in a guest that moves the pointer as late as 0.5 s after it has read
   the mouse (0.05 s was the most seen, with the computer as busy as could be). Later than that is not promised.
 - The button goes down as soon as the pointer is there. If a program must see it there first: `move@300,200 click`. Two clicks
