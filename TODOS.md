@@ -54,11 +54,11 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 ### A test of a cut-off answer fails now and then
 
-**What:** In `test_an_answer_that_was_cut_off_is_not_taken_for_an_empty_drive` wait until the thread that plays QEMU is done before the drive is looked at.
+**What:** In `test_an_answer_that_was_cut_off_is_not_taken_for_an_empty_drive` make the first CD older (`os.utime`) before the second is made.
 
-**Why:** It fails 2 runs of 25 on a busy computer, and a push is refused for it.
+**Why:** It fails 6 runs of 40, and a push is refused for it.
 
-**Context:** Seen on 2027-01-01 with `blockdev-change-medium`: `last_cd` names another CD than `drive.cdrom`. A guess from reading the test: the thread changes the drive while the test compares. Whether `cddrive.py` itself has a part in it was not looked into.
+**Context:** Seen on 2027-01-01 with `blockdev-change-medium`. `last_cd` takes the newest CD by its time; the test makes two within one tick of the clock of the files, so both have the same time and either may be taken. With the first one made older it passed 40 of 40. Only the test is at fault: two real `put` are never so close.
 
 **Effort:** S
 **Priority:** P3
