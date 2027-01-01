@@ -19,13 +19,14 @@ from wintage.journal import Entry, Shown, step_fields
 from wintage.mcp_server import Cancel, CancelledCallError
 from wintage.mcp_tools import Toolbox
 from wintage.mcp_turn import turn_step
+from wintage.moves import Move
 from wintage.png import RgbImage, read_png
 from wintage.qemu import MachinePaths
 from wintage.qmp import QmpClosedError
 from wintage.recipe import parse_recipe
 from wintage.shownwords import Words
 from wintage.tables import DefinitionError
-from wintage.turns import Move, Turn, awake
+from wintage.turns import Turn, awake
 from wintage.waiting import WaitResult, WaitSpec
 from wintage.workspace import Workspace
 

@@ -82,20 +82,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P3
 **Depends on:** None
 
-### The mouse in a turn
-
-**What:** `turn` with moves of the mouse and its buttons, such as `@+40,0:0.2`.
-
-**Why:** Some games are played with the mouse, and a program of 1998 may aim by it. Now a `click` between turns
-lets the machine run for as long as the pointer needs to get there, a second or more.
-
-**Context:** `src/wintage/turns.py`: a move is keys and seconds. The pointer is led by looking where it is
-(`pointer.py`), which takes time from the guest; a game wants relative moves instead, sent at once.
-
-**Effort:** M
-**Priority:** P3
-**Depends on:** None
-
 ### Turns that end between two pictures of a game
 
 **What:** Let `turn` end when the program has finished drawing, or say that the picture may be half drawn.
@@ -109,6 +95,20 @@ most; with a game that draws all the time that never comes. The beam of the VGA 
 
 **Effort:** M
 **Priority:** P3
+**Depends on:** None
+
+### The wheel, and a button kept down, from turn to turn
+
+**What:** A move for the wheel in `turn`, and a button that stays down when the machine stops, until a later turn.
+
+**Why:** Some games choose a weapon or a distance with the wheel. And an agent that drags something may want to look at the
+picture half-way before it says where to drop it.
+
+**Context:** `moves.py`, `turns.py`. Between turns nothing is pressed, and that is what makes a failure harmless: a button that
+stays down needs somebody who lets it go when the agent never comes back. The wheel is `wheel_events` in `keys.py`.
+
+**Effort:** M
+**Priority:** P4
 **Depends on:** None
 
 ### Texts under the pointer in `find` and `wait`
@@ -408,6 +408,20 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P3
 **Depends on:** None
 
+### The other computer is called before the files that go along are read
+
+**What:** Read the files of a command (`put`, `wait --image`) before `ssh` is started in `run_there`.
+
+**Why:** `wait --image nothing.png` is refused, but `ssh` was started by then and is ended at once. The unit test
+`test_what_cannot_go_is_told_before_anything_is_done` says that it never starts, so it fails now and then on a busy computer.
+
+**Context:** `src/wintage/remote.py`: `_send` reads the files while it sends them. Seen on 2027-01-01: 4 of 8 runs of that
+test alone failed with the code of that day, at a load of 20.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ### Try LEMU in place of QEMU
 
 **What:** Run the integration tests and a copy of Windows 98 on LEMU (https://github.com/tenox7/lemu), a fork of QEMU for old machines.
@@ -432,6 +446,9 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Depends on:** None
 
 ## Completed
+
+### The mouse in a turn
+**Completed:** 2027-01-01. `turn` takes moves of the mouse, in the command, MCP, tests and recipes: `click@300,200`, `right-click@`, `double-click@`, `shift-click@`, `move@799,300:1`, `drag@100,100..300,250`, and `aim@+40,0` for a game that aims with it (`moves.py`). The pointer's way is computed, not felt out (`leading.py`), and the answer tells how much of the guest's time it took.
 
 ### Windows 95
 **Completed:** 2027-01-01. `wintage build win95` makes the machine `win95` (OSR 2, Russian) from the owner's CD in 13 minutes with no key pressed and no product key. The ready points `desktop` and `browser` and the recipes `ie-setup` and `ie-open` work on it (`docs/win95-install.md`).

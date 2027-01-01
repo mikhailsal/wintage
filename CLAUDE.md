@@ -18,7 +18,7 @@ interface.
   `health.py` (hang check),
   `pointer.py` (the mouse to a pixel), `cells.py` (to a cell of a text mode), `clicking.py` (what to click), `covering.py` (a text under the pointer),
   `win9x.py` (the active window and the focus, out of Windows' memory), `front.py` (what it
-  tells), `uptake.py` (whether the guest has taken the keys), `holding.py` (keys and buttons kept down), `mouse.py` (drag, wheel, keys held meanwhile), `turns.py` (a machine that stands still between moves), `pagetables.py`,
+  tells), `uptake.py` (whether the guest has taken the keys), `holding.py` (keys and buttons kept down), `mouse.py` (drag, wheel, keys held meanwhile), `turns.py` (a machine that stands still between moves), `moves.py` (how a move is written), `leading.py` (the pointer in a turn: its way computed), `pagetables.py`,
   `dosmemory.py` (programs that DOS keeps in memory),
   `highlight.py` (the chosen line of a menu or a list),
   `targets.py` (`name@run`, start, stop), `acting.py` (click, type, press, wait, look), `tables.py`
@@ -107,7 +107,7 @@ uv run wintage wait win98se --window "Блокнот$" --stable 1    # title of 
 uv run wintage key win98se down --highlighted "^Открыть"     # the chosen line of a menu or a list
 uv run wintage wait win98se --image ok.png  # or --change, or --stable 2: any screen
 uv run wintage key win98se ret --change --stable 1 --shot /tmp/s.png   # act, wait, look
-uv run wintage turn win98se@try1 left-up:0.5 ctrl --shot /tmp/s.png   # a game, in turns: see below
+uv run wintage turn win98se@try1 click@300,200 up:0.5 --shot /tmp/s.png   # a game, by mouse or keys, in turns: see below
 uv run wintage health win98se               # running, hung or stopped?
 uv run wintage monitor win98se "info registers"               # a command of QEMU's own monitor
 uv run wintage boot win98se@prep d          # boot from the CD from the next reset on; c = the disk
@@ -214,15 +214,31 @@ Typing (`type`; `key` for combinations):
   So it is in a text mode without `keyb ru` in the memory (a boot menu, a DOS from another disk),
   and where EMM386 has loaded it high.
 Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` in a test):
-- `turn M up:0.5 :0.2 ctrl` lets the machine run only while these keys are down (`:0.2`: nothing pressed; no time: 0.1 s),
+- **A program that goes on while you think is played by `turn`, by keys or mouse**, not by `click` and `key`: those let it run
+  for a second or more each time, and on while you look at the picture.
+- `turn M click@300,200 right-click@500,90 up:0.5 :0.2` lets the machine run only for these moves, one after another,
   then it stands still, its clock too, until the next turn. Look and think as long as you like: the program cannot
   tell. `turn M` alone stops it where it is, `turn M --go-on` lets it run on.
+- Keys: `up:0.5`, `left-up:0.2` (both at once), `ctrl` (no time: 0.1 s), `:0.2` (nothing pressed).
+- Mouse, at pixels of the picture: `click@300,200`, `right-click@`, `double-click@`, `shift-click@`, `ctrl-right-click@`;
+  `click@300,200:0.5` holds the button so long. `move@799,300:1` only points (the edge of a map, to scroll it).
+  `drag@100,100..300,250:0.5` is a frame around units; `..+200,+150` is so far from the start, `9,9..90,9..90,90` has a stop.
+  `click:0.5` with no place presses where the pointer is. Not texts: `find` gives their pixels while the machine stands still.
+- A game that aims with the mouse: `aim@+40,0` moves the mouse itself by 40 of its units at once (each number with its sign; a
+  game makes of them what it likes), `click-aim@+40,0:0.3` with the button down, `w-right-click-aim@+40,-5` with a key too.
+- `left` and `right` are buttons only right before `click` and `drag`; else the arrow keys. `right@300,200` is refused.
+- The pointer's way takes some hundredths of a second of the guest's time, and the answer tells how much. In a run where
+  nobody has clicked yet the pointer is looked for first, through three corners of the screen, 1-3 s: `click` once before the game.
+- The button goes down as soon as the pointer is there. If a program must see it there first: `move@300,200 click`. Two clicks
+  at one place within 0.5 s are a double click: put `:0.5` between. No button stays down from one turn to the next, and there is no wheel.
+- `TURN BROKEN OFF` (exit 1): the pointer could not be led; the message names the move, those after it were not made, nothing
+  is pressed and the machine stands still. A game that hides the pointer or puts it back wants `aim@`.
 - `--frames 4` takes so many pictures (9 at most), evenly over the turn, to see how something moves: all in one PNG, in rows. In MCP each is a picture (`save_to`: all in one).
 - `text`, `find`, `front`, `shot` and a mere look work while it stands still. `click`, `key`, `type`, `wait`, `put` and recipes let
   it run for as long as they take, and then it stands still again. In a test so do `vm.perform` and `vm.put`, but not
   `vm.press` or `vm.wait_for_text`: call `vm.turn(go_on=True)` before those.
-- Keys only, 60 s a turn at most, no Russian letters. Some games miss a key that goes down again at once: write `:0.05` between two of the same.
-- What the last key did may show only in the next turn: end with `:0.2` to see it.
+- 60 s a turn at most, no Russian letters. Some games miss a key that goes down again at once: write `:0.05` between two of the same.
+- What the last key or click did may show only in the next turn: end with `:0.2` to see it.
 - A turn may end in the middle of a program's drawing: a picture of two halves, old and new, is not a bug of the game. Take
   another `:0.05`.
 - A program of your own that must be quick: what goes from memory to the screen is dear here, by GDI and DirectDraw alike (480x300 points in
@@ -301,7 +317,7 @@ prefer them to the commands above: `act` clicks, types, presses, waits and retur
 - Give `act` an `until_text`, `until_window` or `until_highlighted` when you know what comes.
   Without a wait it returns once the screen has changed and stood still for a second: a slow
   machine may pause longer half-way.
-- Results that begin with TIMEOUT, FAILURE SEEN, NOT CLICKED, NOT TYPED, RECIPE FAILED, NOTHING CHANGED, BAD PATTERN,
+- Results that begin with TIMEOUT, FAILURE SEEN, NOT CLICKED, NOT TYPED, TURN BROKEN OFF, RECIPE FAILED, NOTHING CHANGED, BAD PATTERN,
   SCREEN NOT READ (`fail_text` with no fonts to read the screen with) or MACHINE STOPPED OR HUNG
   are not marked as errors: read the first line.
 - `save_to` (in `act`, which without input just looks, and in `turn`) wants a new file name each time. `save`

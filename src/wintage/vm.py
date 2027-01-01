@@ -394,7 +394,7 @@ class Vm:
         return perform(self, step)
 
     def turn(self, *moves: str, frames: int = 1, go_on: bool = False) -> Outcome:
-        """Make moves such as ``up:0.5``; then the machine stands still (see wintage.turns)."""
+        """Make moves (``up:0.5``, ``click@3,2``: see wintage.moves); then it all stands still."""
         return self.perform(Step(turn=Turn(moves, frames, go_on)))
 
     def failure_picture(self, recipe: str) -> Path:

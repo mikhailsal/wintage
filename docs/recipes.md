@@ -75,9 +75,9 @@ timeout = 90
 | `fail_text` | a regular expression that means failure: the step ends at once |
 | `timeout` | seconds, 60 by default |
 
-A step may instead be a turn of a game: `turn = ["left-up:0.5", ":0.2", "ctrl"]` lets the machine run only while these
-keys are down (keys and seconds; `:0.2` presses nothing, a key with no time is down for 0.1 s), and then it stands
-still until the next step. Such a step takes no other field but `go_on = true`, after which the machine runs on, and it
+A step may instead be a turn of a game: `turn = ["left-up:0.5", ":0.2", "click@300,200"]` lets the machine run only for
+these moves (keys and seconds; `:0.2` presses nothing, a key with no time is down for 0.1 s; `wintage turn -h` has
+those of the mouse), and then it stands still until the next step. A pointer that cannot be led fails the step. Such a step takes no other field but `go_on = true`, after which the machine runs on, and it
 needs nothing to wait for: the guest's own time is what counts. A step that waits lets the machine run meanwhile.
 
 Beside `about` and `params`, `page_port = "{port}"` says that after this recipe the browser goes through the

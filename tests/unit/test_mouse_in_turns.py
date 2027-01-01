@@ -1,0 +1,465 @@
+"""The mouse in a turn: where the pointer comes to, what is pressed there, and for how long."""
+
+from __future__ import annotations
+
+import json
+import struct
+import time
+import tomllib
+from contextlib import nullcontext
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+import pytest
+
+from wintage import cli, cli_turn, mcp_tools
+from wintage.acting import Outcome, Step, perform
+from wintage.draft import write_draft
+from wintage.journal import Entry, Shown, step_fields
+from wintage.leading import MOST, _reports
+from wintage.mcp_server import Cancel, CancelledCallError
+from wintage.mcp_tools import Toolbox
+from wintage.png import RgbImage
+from wintage.pointer import KNOWN
+from wintage.qemu import MachinePaths
+from wintage.qmp import QmpClosedError
+from wintage.recipe import parse_recipe
+from wintage.shownwords import Words
+from wintage.turns import Turn
+from wintage.typist import NOTHING_DONE
+from wintage.workspace import Workspace
+
+if TYPE_CHECKING:
+    from typing import Any
+
+    from wintage.textscreen import TextScreen
+    from wintage.vm import Vm
+
+WIDTH, HEIGHT = 800, 600
+PLACE, STALE = 4096, 8192  # addresses
+QMP_S = 0.001  # each command takes time, and the guest runs on
+READ_S, SEEN_S = 0.002, 0.004  # after a report of the mouse: it is read; the pointer has moved
+
+
+class Desk:
+    """A Windows with a clock of its own and a pointer, which is also its QMP client.
+
+    What it makes of the mouse was measured with Windows 95 and 98.
+    """
+
+    def __init__(self, folder: Path, *, known: bool = True) -> None:
+        self.paths = MachinePaths(folder)
+        self.state = "paused"
+        self.now = self.lived = 0.0  # our time, and the guest's
+        self.log: list[str] = []
+        self.pointer = (400, 300)
+        self.gain = 2
+        self.coming: list[tuple[float, int, int]] = []  # reports that are on their way
+        self.follows = True
+        self.reads = True  # the mouse's reports
+        self.pulls_to: tuple[int, int] | None = None  # a game puts the pointer back there
+        self.reports = self.searches = self.calls = 0
+        self.gives_up_at = 10**9  # calls of sleep
+        self.dies_at = 10**9  # reports of the mouse
+        self.text: TextScreen | None = None
+        self.unanswered = False
+        self.holds = 0
+        self.owed: list[object] = []
+        if known:
+            (folder / KNOWN).write_text(json.dumps([[PLACE, 0]]), encoding="utf-8")
+
+    @property
+    def qmp(self) -> Desk:
+        return self
+
+    def status(self) -> str:
+        return self.state
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def live(self, seconds: float) -> None:
+        self.now += seconds
+        if self.state != "running":
+            return
+        self.lived += seconds
+        while self.reads and self.coming and self.coming[0][0] + SEEN_S <= self.lived:
+            _, dx, dy = self.coming.pop(0)
+            if self.follows:
+                x, y = self.pointer[0] + self._pixels(dx), self.pointer[1] + self._pixels(dy)
+                self.pointer = max(0, min(WIDTH - 1, x)), max(0, min(HEIGHT - 1, y))
+        if self.pulls_to and self.lived * 20 % 1 < seconds * 20:  # 20 pictures a second
+            self.pointer = self.pulls_to
+
+    def _pixels(self, units: int) -> int:
+        units = max(-MOST, min(MOST, units))
+        return units if abs(units) < 3 else units * self.gain
+
+    def sleep(self, seconds: float) -> None:
+        self.calls += 1
+        if self.calls > self.gives_up_at:
+            raise CancelledCallError("cancelled")
+        while seconds > 0:
+            self.live(min(seconds, QMP_S))
+            seconds -= QMP_S
+
+    def execute(
+        self, command: str, events: dict[str, list[dict[str, Any]]] | None = None
+    ) -> object:
+        self.live(QMP_S)
+        if command in ("cont", "stop"):
+            self.state = "running" if command == "cont" else "paused"
+            self.log.append(command)
+            return {}
+        assert self.state == "running", "QEMU refuses input to a machine that is paused"
+        assert events is not None
+        ways = {}
+        for event in events["events"]:
+            data = event["data"]
+            if event["type"] == "rel":
+                ways[data["axis"]] = data["value"]
+                continue
+            sign = "+" if data["down"] else "-"
+            what = data["button"] if event["type"] == "btn" else data["key"]["data"]
+            self.log.append(f"{sign}{what} at {self.pointer[0]},{self.pointer[1]} {self.lived:.2f}")
+        if ways:
+            self._report(ways["x"], ways["y"])
+        return {}
+
+    def _report(self, dx: int, dy: int) -> None:
+        self.reports += 1
+        if self.reports >= self.dies_at:
+            self.dies_at = 10**9
+            raise QmpClosedError("gone")
+        assert not self._unread(), "two reports that come together may lose one"
+        self.coming.append((self.lived, dx, dy))
+
+    def _unread(self) -> bool:
+        return any(not self.reads or self.lived < at + READ_S for at, _, _ in self.coming)
+
+    def move_mouse(self, dx: int, dy: int) -> None:
+        ways = [{"type": "rel", "data": {"axis": a, "value": v}} for a, v in (("x", dx), ("y", dy))]
+        self.execute("input-send-event", {"events": ways})
+
+    def monitor(self, _command: str) -> str:
+        self.live(QMP_S)
+        return f"portb[0x0064] = 0x{0x1D if self._unread() else 0x1C:x}\r\n"
+
+    def close(self) -> None:
+        pass
+
+    def connect(self) -> None:
+        self.unanswered = False
+
+    def frame(self) -> RgbImage:
+        return RgbImage(WIDTH, HEIGHT, bytes(3 * WIDTH * HEIGHT))
+
+    def text_screen(self) -> TextScreen | None:
+        return self.text
+
+    def read_memory(self, address: int, size: int) -> bytes:
+        self.live(QMP_S)
+        if address == PLACE:
+            return struct.pack("<HH", *self.pointer)[:size]
+        return struct.pack("<HH", WIDTH - 1, HEIGHT - 1)[:size]
+
+    def whole_memory(self) -> bytes:
+        self.searches += 1
+        self.live(1)
+        memory = bytearray(2 * STALE)
+        memory[PLACE : PLACE + 4] = struct.pack("<HH", *self.pointer)
+        memory[STALE : STALE + 4] = struct.pack("<HH", WIDTH - 1, HEIGHT - 1)
+        return bytes(memory)
+
+    @property
+    def pressed(self) -> list[str]:
+        """What went down and up, and where the pointer was."""
+        return [each.rpartition(" ")[0] for each in self.log if each[0] in "+-"]
+
+    def times(self) -> list[float]:
+        return [float(each.rpartition(" ")[2]) for each in self.log if each[0] in "+-"]
+
+
+@pytest.fixture
+def desk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Desk:
+    desk = Desk(tmp_path)
+    monkeypatch.setattr(time, "monotonic", desk.monotonic)
+    return desk
+
+
+def play(desk: Desk, *moves: str, frames: int = 1, go_on: bool = False) -> Outcome:
+    return perform(cast("Vm", desk), Step(turn=Turn(moves, frames, go_on)), desk.sleep)
+
+
+def nothing_is_down(desk: Desk) -> bool:
+    last = {each.split()[0][1:]: each[0] for each in desk.log if each[0] in "+-"}
+    return "+" not in last.values()
+
+
+def test_a_click_there_a_right_click_there_and_half_a_second(desk: Desk) -> None:
+    outcome = play(desk, "click@10,20", "right-click@799,599", ":0.5")
+    assert outcome.ok, outcome.message
+    assert desk.pressed == [
+        "+left at 10,20",
+        "-left at 10,20",
+        "+right at 799,599",
+        "-right at 799,599",
+    ]
+    down, up, second, end = desk.times()
+    assert up - down == pytest.approx(0.1, abs=0.01)
+    assert end - second == pytest.approx(0.1, abs=0.01)
+    assert (desk.log[0], desk.log[-1], desk.state) == ("stop", "stop", "paused")
+    # 0.7 s of its own and the way of the pointer, which is short, for it is computed.
+    assert 0.7 < desk.lived < 0.78
+    assert f"{desk.lived:.2f} s of its time went by, 0.0" in outcome.message
+    assert "s of them on the way of the pointer; " in outcome.message
+    assert outcome.message.endswith("the machine stands still until the next turn")
+
+
+def test_the_way_is_made_of_few_reports() -> None:
+    for way in ((799, -599), (-3, 5), (127, 1), (0, 255), (-256, 0), (1, 0)):
+        for gain in (1, 2, 4):
+            reports = _reports(way, gain)
+            came = [0, 0]
+            for report in reports:
+                for axis, units in enumerate(report):
+                    assert abs(units) <= MOST
+                    came[axis] += units * (gain if abs(units) > 2 else 1)
+            assert tuple(came) == way
+    assert len(_reports((799, -599), 2)) == 5
+    assert len(_reports((40, 0), 0)) == 20  # slow ones, which every guest takes as they are
+
+
+@pytest.mark.parametrize("gain", [1, 4, 7])
+def test_a_guest_set_up_otherwise_is_learned(desk: Desk, gain: int) -> None:
+    desk.gain = gain
+    outcome = play(desk, "click@700,30", "click@33,555")
+    assert outcome.ok, outcome.message
+    assert desk.pressed[::2] == ["+left at 700,30", "+left at 33,555"]
+
+
+def test_a_pointer_that_is_there_already_must_follow_once(desk: Desk) -> None:
+    """Else any four bytes that hold the place by chance would pass for it."""
+    assert play(desk, "click@400,300").ok
+    assert desk.reports == 2
+    assert desk.pressed[0] == "+left at 400,300"
+    desk.follows = False
+    assert not play(desk, "click@400,300").ok
+    assert len(desk.pressed) == 2
+
+
+def test_a_double_click_a_hold_and_a_mere_move(desk: Desk) -> None:
+    assert play(desk, "double-click@5,5").ok
+    times = desk.times()
+    assert len(times) == 4
+    assert times[3] - times[0] == pytest.approx(0.3, abs=0.02)
+    desk.log.clear()
+    assert play(desk, "right-click:0.5").ok  # where the pointer is
+    assert desk.pressed == ["+right at 5,5", "-right at 5,5"]
+    assert desk.times()[1] - desk.times()[0] == pytest.approx(0.5, abs=0.01)
+    desk.log.clear()
+    lived = desk.lived
+    assert play(desk, "move@799,300:1").ok
+    assert (desk.pointer, desk.pressed) == ((799, 300), [])
+    assert 1 < desk.lived - lived < 1.05
+
+
+def test_shift_is_known_before_the_button_and_stays_a_little_longer(desk: Desk) -> None:
+    assert play(desk, "ctrl-shift-click@50,60").ok
+    assert [each.split()[0] for each in desk.pressed] == [
+        "+ctrl", "+shift", "+left", "-left", "-shift", "-ctrl",
+    ]  # fmt: skip
+    times = desk.times()
+    assert times[4] - times[3] == pytest.approx(0.1, abs=0.01)
+
+
+def test_a_drag_rests_at_its_places(desk: Desk) -> None:
+    seen: list[tuple[int, int]] = []
+    sleep = desk.sleep
+
+    def watched(seconds: float) -> None:
+        sleep(seconds)
+        if seconds > 0.05:
+            seen.append(desk.pointer)
+
+    turn = Step(turn=Turn(("shift-drag@100,100..+200,+150:0.6",)))
+    assert perform(cast("Vm", desk), turn, watched).ok
+    assert desk.pressed[1:3] == ["+left at 100,100", "-left at 300,250"]
+    assert seen[:3] == [(100, 100), (200, 175), (300, 250)]
+    assert desk.times()[2] - desk.times()[1] == pytest.approx(0.6, abs=0.06)
+    desk.log.clear()
+    assert play(desk, "right-drag@1,2..9,90..90,9").ok
+    assert desk.pressed == ["+right at 1,2", "-right at 90,9"]
+
+
+def test_to_aim_the_mouse_moves_at_once_with_no_look(desk: Desk) -> None:
+    (desk.paths.folder / KNOWN).unlink()  # it need not be known where the pointer is
+    outcome = play(desk, "aim@+300,-4", "w-right-click-aim@-1,0:0.3")
+    assert outcome.ok, outcome.message
+    assert desk.pointer == (400 + 2 * 300 - 1 - 201, 300 - 2 * 4)  # the edge took 201
+    assert desk.searches == 0
+    assert "on the way of the pointer" not in outcome.message
+    assert [each.split()[0] for each in desk.pressed] == ["+w", "+right", "-right", "-w"]
+    assert 0.5 <= desk.lived < 0.53
+
+
+def test_pictures_keep_their_times(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[tuple[int, int]] = []
+    frame = desk.frame
+
+    def look() -> RgbImage:
+        seen.append(desk.pointer)
+        return frame()
+
+    monkeypatch.setattr(desk, "frame", look)
+    outcome = play(desk, "move@10,10:0.2", "move@90,90:0.2", frames=4)
+    assert len(outcome.frames) == 4
+    assert seen[-4:] == [(10, 10), (10, 10), (90, 90), (90, 90)]
+
+
+def test_a_pointer_not_known_yet_is_found_first(desk: Desk) -> None:
+    (desk.paths.folder / KNOWN).unlink()
+    outcome = play(desk, "click@10,20")
+    assert outcome.ok, outcome.message
+    assert "which had to be found first" in outcome.message
+    assert desk.searches == 1
+    assert desk.lived < 2.5  # it stood still while its memory was copied
+    assert "found first" not in play(desk, "click@30,20").message
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_a_pointer_that_does_not_follow_is_said_so(desk: Desk, known: bool) -> None:  # noqa: FBT001
+    if not known:
+        (desk.paths.folder / KNOWN).unlink()
+    desk.follows = False
+    outcome = play(desk, "up:0.2", "shift-click@10,20", "ret", go_on=True)
+    assert not outcome.ok
+    where = "at move 2 of 3, shift-click@10,20: the pointer does not follow the mouse"
+    start = where if known else "before its first move: no mouse pointer"
+    assert outcome.message.startswith(f"TURN BROKEN OFF {start}")
+    assert "aim@+40,0" in outcome.message
+    assert outcome.message.endswith("the machine stands still, nothing is pressed")
+    assert outcome.frame is not None
+    assert desk.state == "paused"
+    assert not any("left" in each or "ret" in each for each in desk.pressed)
+    assert nothing_is_down(desk)
+    if known:
+        assert desk.searches == 0  # corners scroll the map of a game, and the search takes seconds
+        assert desk.lived < 1
+
+
+def test_a_game_that_puts_the_pointer_back_is_told(desk: Desk) -> None:
+    desk.pulls_to = (400, 300)
+    outcome = play(desk, "click@100,100")
+    assert "has not stayed at 100,100: something has put it to 400,300" in outcome.message
+    assert "aim@+40,0" in outcome.message
+    assert desk.state == "paused"
+    assert "not stayed" not in play(desk, "click@100,100", "aim@+5,0").message
+
+
+def test_what_cannot_be_done_is_refused_before_the_guest_runs(desk: Desk) -> None:
+    desk.state = "running"
+    outside = play(desk, "click@1,1", "click@800,5")
+    assert "before its first move: 800,5 is outside the 800x600 screen" in outside.message
+    assert NOTHING_DONE in outside.message  # so a draft leaves it out
+    assert (desk.log, desk.state) == (["stop"], "paused")
+
+    class State:
+        def draws(self, _width: int, _height: int) -> bool:
+            return True
+
+    class Dos:
+        state = State()
+
+    desk.text = cast("TextScreen", Dos())
+    assert "text mode" in play(desk, "click@1,1").message
+    assert play(desk, "click", "aim@+3,0").ok
+
+
+@pytest.mark.parametrize("calls", range(1, 17))
+def test_given_up_at_any_moment_nothing_stays_pressed(desk: Desk, calls: int) -> None:
+    desk.gives_up_at = calls
+    with pytest.raises(CancelledCallError):
+        play(desk, "shift-click@10,10", "ctrl-drag@100,100..300,300", "w-click-aim@+9,+9")
+    assert desk.state == "paused"
+    assert nothing_is_down(desk)
+
+
+def test_a_drag_that_fails_drops_nothing(desk: Desk) -> None:
+    desk.sleep(0.1)
+
+    def stuck(seconds: float) -> None:
+        desk.follows = not any("+left" in each for each in desk.log)
+        desk.sleep(seconds)
+
+    turn = Step(turn=Turn(("shift-drag@100,100..300,300",)))
+    outcome = perform(cast("Vm", desk), turn, stuck)
+    assert "the drag was called off with esc" in outcome.message
+    done = [each.split()[0] for each in desk.pressed]
+    assert done[:6] == ["+shift", "+left", "-shift", "+esc", "-esc", "-left"]
+    assert nothing_is_down(desk)
+
+
+@pytest.mark.parametrize("reports", [1, 3, 5])
+def test_a_lost_connection_leaves_nothing_pressed(desk: Desk, reports: int) -> None:
+    desk.dies_at = reports
+    outcome = play(desk, "shift-click@10,10", "drag@100,100..300,300")
+    assert outcome.message.startswith("MACHINE STOPPED OR HUNG")
+    assert desk.state == "paused"
+    assert nothing_is_down(desk)
+
+
+def test_a_guest_that_does_not_read_its_mouse_is_not_waited_for_long(desk: Desk) -> None:
+    desk.reads = desk.follows = False
+    outcome = play(desk, "click@10,10")
+    assert "has not read its mouse for 2 s" in outcome.message
+    assert desk.lived < 2.2
+    assert nothing_is_down(desk)
+
+
+def test_the_command_tells_a_broken_turn_by_its_exit_code(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Nothing:
+        def take(self, _outcome: object) -> None:
+            pass
+
+    monkeypatch.setattr(cli_turn, "running", lambda _workspace, _name: nullcontext(desk))
+    monkeypatch.setattr(cli_turn, "recording", lambda _vm, _fields: nullcontext(Nothing()))
+    monkeypatch.setattr(cli_turn, "perform", lambda vm, step: perform(vm, step, desk.sleep))
+    shot = tmp_path / "s.png"
+    words = ["--root", str(tmp_path), "turn", "m", "--shot", str(shot)]
+    assert cli.main([*words, "click@10,10"]) == 0
+    assert cli.main([*words, "click@900,10"]) == 1
+    assert shot.is_file()
+    assert "TURN BROKEN OFF" in capsys.readouterr().out
+    assert cli.main([*words, "right@10,10"]) == 2
+    assert "right-click@10,10" in capsys.readouterr().err
+
+
+def test_the_tool_shows_the_picture_of_a_broken_turn(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class Quick(Cancel):
+        def sleep(self, seconds: float) -> None:
+            desk.sleep(seconds)
+
+    monkeypatch.setattr(mcp_tools, "running", lambda _workspace, _name: nullcontext(desk))
+    toolbox = Toolbox(Workspace(tmp_path))
+    told = toolbox.turn({"machine": "m", "moves": ["click@900,10", "up"]}, Quick())
+    assert [each["type"] for each in told] == ["text", "image"]
+    assert str(told[0]["text"]).startswith("TURN BROKEN OFF before its first move: 900,10")
+
+
+def test_a_turn_by_mouse_becomes_a_step_of_a_recipe() -> None:
+    def entry(*moves: str, message: str = "") -> Entry:
+        step = Step(turn=Turn(moves))
+        return Entry(step_fields(step), not message, message, Shown("a"), Shown("b"))
+
+    nothing = Words((), lambda _pattern: False, (), (), lambda _pattern: False)
+    refused = entry("click@800,2", message=f"TURN BROKEN OFF before it began{NOTHING_DONE}")
+    entries = [entry("click@1,2"), refused, entry("shift-drag@1,2..+3,+4:0.5", "aim@+4,0")]
+    written = write_draft("m@r", entries, lambda _shown: nothing)
+    recipe = parse_recipe("draft", tomllib.loads(written), Path())
+    moves = ("click@1,2", "shift-drag@1,2..+3,+4:0.5", "aim@+4,0")
+    assert recipe.steps == (Step(turn=Turn(moves)),)

@@ -33,7 +33,7 @@ wintage draft win98se@try2           # a recipe made of what was done with the r
 
 wintage put win98se@try2 game.exe data/   # files for the guest, on a CD; --back: its own CD
 
-wintage turn win98se@try2 up:0.5 ctrl --shot s.png   # a game: it stands still between turns
+wintage turn win98se@try2 up:0.5 click@300,200 --shot s.png   # a game: stands still between turns
 
 wintage proxy --host site.ru=127.0.0.1:8000    # a web proxy for the browser in the guest
 wintage page "Log in"                          # x,y of a text on its web page, through that proxy

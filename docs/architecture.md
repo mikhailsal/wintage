@@ -82,11 +82,16 @@
     a cursor-sized change counts only after it has lasted a second, so blinking cursors do not;
   - health (`health.py`): run state, CPU mode from `info registers`, the BIOS tick count at
     0x46C; a count standing still in real mode means interrupts no longer arrive (a hang);
-  - turns (`turns.py`): QEMU's `stop` and `cont` around the keys of a move, so a game stands still while an agent
+  - turns (`turns.py`, the moves as written: `moves.py`): QEMU's `stop` and `cont` around the moves, so a game stands still while an agent
     looks at its picture. The guest's clock stands too: 40 turns of 0.1 s with pauses between them were 4.05 s
     here and 4.01 s there. A machine is between turns when QEMU says `paused`, nothing else is kept; what needs
     the guest to run (a click, a wait, another CD) lets it run meanwhile (`awake`). QEMU refuses keys while it is paused,
-    so none is lost unseen;
+    so none is lost unseen.
+    The pointer's way is the guest's time too, so `leading.py` computes it, where `pointer.py` feels its way: Windows 95
+    and 98 make one pixel of a unit in reports of 1 or 2 units, and two from 3 units on, for each axis alone, up to 127
+    units a report. Each report goes out when the keyboard controller says that the one before was read (sent at once, one
+    in some was lost). Then the place in the memory must be the pixel; if not, the rest of the way is computed from
+    what was seen. The pointer's place is read once more when all is still, to tell of a program that puts it back;
   - saved states: HMP `savevm`/`loadvm` inside the qcow2 disk.
 - **Throwaway runs** (`throwaway.py`): `var/<name>/runs/<run>/` holds a machine whose disk is a
   qcow2 overlay, so the base disk is only read. A ready point, `var/<name>/ready/<tag>/`, is a

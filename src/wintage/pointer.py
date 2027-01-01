@@ -125,6 +125,20 @@ class Pointer:
         known = self._load()
         return _where(self.guest, known) if known else None
 
+    def spots(self, size: Place) -> list[Spot]:
+        """Return what is known to hold the place, as far as it agrees now; none if it cannot be."""
+        told = [(spot, spot.read(self.guest)) for spot in self._load()]
+        if not told:
+            return []
+        place = Counter(at for _, at in told).most_common(1)[0][0]
+        return [spot for spot, at in told if at == place] if _inside(place, size) else []
+
+    def find(self, size: Place) -> list[Spot]:
+        """Look for what holds the place, by going to corners of the screen, and note it."""
+        found = self._locate(size)
+        self._save(found)
+        return found
+
     def _steer(self, known: list[Spot], place: Place, size: Place) -> bool:
         """Go nearer and nearer. False if it does not come there, or nothing in ``known`` moved.
 
