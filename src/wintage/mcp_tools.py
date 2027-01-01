@@ -159,7 +159,9 @@ _WAIT: dict[str, JsonObject] = {
     "until_change": {
         "type": "boolean",
         "description": "Wait until the screen (or region) differs from what it was before the "
-        "input. The taskbar clock is a change too: give a region",
+        "input; for a click, from what it was with the pointer there, just before the button went "
+        "down. A button drawn pressed is a change too, and so is the taskbar clock: the message "
+        "says where it changed. Give a region, or better wait for what the new screen has",
     },
     "fail_text": {
         "type": "string",

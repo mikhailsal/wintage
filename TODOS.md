@@ -342,6 +342,17 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P4
 **Depends on:** None
 
+### A button drawn pressed passes for what the click did
+
+**What:** Tell a program's drawing of the press itself (a button goes down, a frame shows the focus) from what the click brings.
+
+**Why:** `click ... --change` in a menu of a game was done at once, with the old menu on the picture: the button stayed down for the 3 s that the new one took to load.
+
+**Context:** What lights up under the pointer is waited for before the press (`hover.py`). Nothing tells a pressed button from a checkbox that was clicked, though, so it counts, and the message says where the change is. A wait for a text, a window or a picture of the new screen has no such doubt. Perhaps a wait for a change outside a region (`--not-region`) would do, or one for a change of a given size; neither should become the default.
+
+**Effort:** S
+**Priority:** P4
+
 ## Files
 
 ### Files out of the guest
@@ -412,7 +423,7 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 **What:** Look for the files that a command takes along before `ssh` is started, not after.
 
-**Why:** `test_what_cannot_go_is_told_before_anything_is_done` (`tests/unit/test_remote.py`) fails on a busy computer: 1 of 9 runs, and once in `make check`. With a picture that is not there, `ssh` is started for nothing.
+**Why:** `test_what_cannot_go_is_told_before_anything_is_done` (`tests/unit/test_remote.py`) fails on a busy computer: 1 of 9 runs, 7 of 23 with all processors busy, and once in `make check`. With a picture that is not there, `ssh` is started for nothing.
 
 **Context:** `remote.run_there` starts `ssh`, and only `Cargo.pack` finds that the picture of `wait --image` is missing; then `ssh` is ended. The test wants to see that it has done nothing, but on a busy computer the stand-in for `ssh` has written its file by then. `Cargo.read` could refuse a missing file, as `Cargo.write` refuses a missing folder.
 
@@ -470,6 +481,9 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 ### The mouse in a turn
 **Completed:** 2027-01-01. `turn` takes moves of the mouse, in the command, MCP, tests and recipes: `click@300,200`, `right-click@`, `double-click@`, `shift-click@`, `move@799,300:1`, `drag@100,100..300,250`, and `aim@+40,0` for a game that aims with it (`moves.py`). The pointer's way is computed, not felt out (`leading.py`), and the answer tells how much of the guest's time it took.
+
+### What lights up under the pointer is no change
+**Completed:** 2027-01-01. After a click `--change`, `until_change` and the wait for the reaction count from the screen with the pointer there and the item under it lit up, also if the program draws that up to 0.36 s after the pointer's last move (`hover.py`; less, if a picture of the screen takes more than 0.12 s). The button goes down within some 0.48 s, before a tooltip comes; if it is late, the message says so. It also says where the change is, whether it is gone again, and what still changed just before the click; a timeout of `--stable` says where the screen moved in the last 5 s.
 
 ### Start a stopped run again
 **Completed:** 2027-01-01. `up name@run` of a run whose guest was shut down boots it from its own disk, with the same CD in the drive (`again.py`). Before, 10 minutes of an install were lost with such a run: all that was left was `down`.

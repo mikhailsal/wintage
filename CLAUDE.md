@@ -14,7 +14,8 @@ interface.
   (regular expressions with a time limit), `fonts.py`, `keys.py`, `png.py`,
   `layouts.py` (US and Russian), `typist.py` (the guest's layout: read, changed),
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
-  `waiting.py` (waits on the screen and on the active window), `image.py` (picture templates),
+  `waiting.py` (waits on the screen and on the active window), `stillness.py` (changes, stillness, blinking cursors),
+  `hover.py` (what lights up under the pointer before a click), `image.py` (picture templates),
   `health.py` (hang check),
   `pointer.py` (the mouse to a pixel), `cells.py` (to a cell of a text mode), `clicking.py` (what to click), `covering.py` (a text under the pointer),
   `win9x.py` (the active window and the focus, out of Windows' memory), `front.py` (what it
@@ -267,7 +268,8 @@ The web in the guest (docs/web-proxy.md):
   the browser's sign turns while it loads.
 - After a script error Internet Explorer may show a window of its own over the page: `esc` closes it.
 Waiting (`wait`, and `click`/`key`/`type` with the same options):
-- Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys),
+- Wait on the screen, not with `sleep`: `--change` (against a frame taken before the keys; for a click, with the pointer
+  already there and what lights up under it drawn),
   `--stable S` (nothing moves for S seconds: a dialog has finished drawing), `--image PNG`
   (exact match; cut templates with `shot --region`, in the same video mode and colour depth),
   a text regex (any mode), `--window` and `--highlighted` (below), `--region` to look at one part
@@ -276,6 +278,12 @@ Waiting (`wait`, and `click`/`key`/`type` with the same options):
   a second, as in `act`, but at once if the machine stands still between turns), also on a timeout or a hang; if the file cannot be written
   then, that is only a warning, and the exit code stays that of the failure. Blinking cursors are
   ignored.
+- `--change` after a click counts all that is drawn from the press on, a button that goes down too: that cannot be told from
+  a checkbox. The message says where the change is: if it is only what you clicked, the new screen is yet to come. Better
+  wait for a text, a window or a picture of the new screen.
+- Where something moves by itself `--change` is done at once; the message says what still changed just before the click too. Give a
+  `--region` without it. It also says when the button went down so late after the pointer had come (with `--hold`, on a web page,
+  on a busy computer) that a tooltip may be the change. A change that is gone again at the end of `--stable` counts, and is told. So for `--stable`: its timeout says where the screen changed in the last 5 s.
 - A text that is already on the screen ends the wait at once, also after a click or keys: wait for one that only the new
   screen has.
 - `--window REGEX` is the title of the active window (Windows 95 and 98), `--highlighted REGEX` a

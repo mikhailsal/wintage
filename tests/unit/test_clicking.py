@@ -35,6 +35,8 @@ if TYPE_CHECKING:
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen
 
+pytestmark = pytest.mark.usefixtures("even_clock")  # clicks look at it before the button
+
 BEFORE, POINTED, AFTER = (RgbImage(200, 60, bytes([shade] * 36_000)) for shade in (0, 1, 2))
 
 
@@ -81,9 +83,10 @@ class FakeVm:
             raise WindowsUnreadError("not Windows")
         return self.windows
 
-    def move_to(self, place: tuple[int, int], _sleep: object) -> None:
+    def move_to(self, place: tuple[int, int], _sleep: object) -> float:
         self.at = place
         self.did.append(f"to {place[0]},{place[1]}")
+        return 0.1
 
     def pointer_place(self) -> tuple[int, int] | None:
         return self.at
@@ -178,9 +181,10 @@ def test_another_window_that_comes_up_on_the_way_is_clicked_instead() -> None:
     """The two "Copy" look the same as before: only the active window is another one."""
 
     class Switching(FakeVm):
-        def move_to(self, place: tuple[int, int], sleep: object) -> None:
-            super().move_to(place, sleep)
+        def move_to(self, place: tuple[int, int], sleep: object) -> float:
+            rested = super().move_to(place, sleep)
             self.windows = then
+            return rested
 
     left, right = (
         Front(None, None, (Layer(Region(x, 0, 80, 100), None, active=True),)) for x in (0, 80)
@@ -475,9 +479,10 @@ def test_a_text_of_a_text_mode_is_clicked() -> None:
 
 def test_a_line_of_a_text_mode_that_goes_away_is_not_clicked() -> None:
     class Closing(FakeVm):
-        def move_to(self, place: tuple[int, int], sleep: object) -> None:
-            super().move_to(place, sleep)
+        def move_to(self, place: tuple[int, int], sleep: object) -> float:
+            rested = super().move_to(place, sleep)
             self.screen = dos("C:")
+            return rested
 
     vm = Closing(dos("Open"))
     with pytest.raises(NotClickedError, match="'Open' is not on the screen"):

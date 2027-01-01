@@ -78,7 +78,10 @@ def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> 
         help=then + "until such a line of a menu or a list is the highlighted one",
     )
     parser.add_argument(
-        "--change", action="store_true", help=then + "until the screen (or --region) changes"
+        "--change",
+        action="store_true",
+        help=then + "until the screen (or --region) is not as it was before the input; for a "
+        "click: as it was with the pointer there, just before the button went down",
     )
     parser.add_argument(
         "--stable", type=float, default=0.0, metavar="S", help=then + "until it holds S seconds"
@@ -170,7 +173,7 @@ def _report(spec: WaitSpec, result: WaitResult) -> None:
         x, y = result.found_at
         print(f"found at {x},{y} after {result.elapsed:.1f} s")
     else:
-        print(f"{spec.describe()}: after {result.elapsed:.1f} s")
+        print(f"{spec.describe()}: after {result.elapsed:.1f} s{spec.how_sure(result)}")
 
 
 def run_wait(
@@ -196,6 +199,18 @@ def run_wait(
     if still:
         print("the machine stands still again")
     return 0
+
+
+def before_input(vm: Vm, step: Step, shot: Path | None) -> RgbImage | None:
+    """Take the screen that a change counts from, if anybody will look for one.
+
+    Nobody does for a mere ``--shot`` of a machine that stands still between turns. With no screen
+    to compare with a click does not wait for what lights up under the pointer: a game would go on.
+    It comes before the journal's entry: an input that never began does not belong in a draft.
+    """
+    if not step.acts or (step.wait is None and (shot is None or stands_still(vm))):
+        return None
+    return vm.frame()
 
 
 def rest_for_shot(vm: Vm, step: Step, shot: Path | None, before: RgbImage | None) -> None:

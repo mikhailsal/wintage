@@ -12,8 +12,9 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from wintage.cells import text_mode
-from wintage.clicking import Click, press, ready
+from wintage.clicking import NO_BUTTON, Click, press, ready
 from wintage.fontfiles import FontsMissingError
+from wintage.hover import Hover
 from wintage.image import Region, diff_box
 from wintage.keys import parse_combo
 from wintage.layouts import check_text
@@ -75,6 +76,7 @@ class Step:
     wheel: int = 0  # notches: down above 0, up below
     hold_seconds: float = 0.0  # how long each of the keys stays down; 0: only a press
     turn: Turn | None = None  # instead of all that: a turn of a machine that then stands still
+    doubt: str = ""  # once it is done: what else than its click may have changed the screen
 
     @property
     def acts(self) -> bool:
@@ -206,8 +208,9 @@ def give_input(
     """Click, type and press.
 
     Return the step with the failures its wait must know as old ones, and the screen a change
-    counts from. The pointer shows on the screen: its way to a click is no change. Nor is the sign
-    of the keyboard layout on the taskbar. A NotTypedError tells if there was no input at all.
+    counts from. The pointer shows on the screen: its way to a click is no change, nor is what
+    lights up under it. Nor is the sign of the keyboard layout on the taskbar. A NotTypedError
+    tells if there was no input at all.
     """
     done: list[str] = []
     try:
@@ -225,14 +228,18 @@ def _give(
     page: PageView | None = None
     dos: TextScreen | None = None
     if step.click:
-        with ready(vm, step.click, before or vm.frame(), sleep) as aimed:
+        hover = _hover(vm, step, before, sleep)
+        with ready(vm, step.click, before or vm.frame(), sleep, hover) as aimed:
             before = aimed.frame
             if step.wait and step.wait.fail_text is not None:
                 # These tell only how it is now: before the click.
                 page = aimed.page or look_at_page(vm, before)
                 dos = text_mode(vm, before)
+            doubt = hover.doubt() if hover else ""
             press(vm, step.click, aimed, sleep)
         done.append("click")
+        told = replace(step.wait, doubt=doubt) if step.wait else None
+        step = replace(step, wait=told, doubt=doubt)
     if step.wait and before and step.acts:  # not before the click: reading takes a while
         step = replace(step, wait=_knowing_old_failure(vm, step.wait, before, page, dos))
     if before and not step.click and (_only_stable(step.wait) or (step.wait and step.wait.change)):
@@ -248,6 +255,18 @@ def _give(
         vm.press(combo, sleep, step.hold_seconds)
         done.append(combo)
     return step, before
+
+
+def _hover(vm: Vm, step: Step, before: RgbImage | None, sleep: Sleep) -> Hover | None:
+    """Wait for what lights up under the pointer only if it could pass for what the click did.
+
+    Of a mere move it is the result.
+    """
+    if before is None or step.click is None or step.click.button == NO_BUTTON:
+        return None
+    if step.wait is not None and step.wait.has_condition and not step.wait.change:
+        return None
+    return Hover(vm, sleep, step.wait.region if step.wait else None)
 
 
 def _with_layout(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> RgbImage:
@@ -274,7 +293,9 @@ def _knowing_old_failure(
 def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str, RgbImage | None]:
     """Wait as the step says: whether it has come, how it went, and the last frame if taken."""
     spec = step.wait
+    doubted = ""
     if step.acts and _only_stable(spec):
+        doubted = f" ({step.doubt})" if step.doubt else ""
         change = (
             WaitSpec(change=True, timeout=REACT_S)
             if spec is None
@@ -285,7 +306,7 @@ def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str
             message = f"NOTHING CHANGED on the screen in {change.timeout:g} s after the input"
             return spec is None, message, None
         if spec is None:
-            return True, _settle(vm, sleep), None
+            return True, _settle(vm, sleep) + doubted, None
         left = max(0.0, spec.timeout - reaction.elapsed)
         spec = replace(spec, timeout=left, old_failures=reaction.old_failures)
     if spec is None:
@@ -293,7 +314,8 @@ def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str
     # Without an input the wait takes its own reference, once QEMU has finished what it does.
     result = vm.wait(spec, before if spec.change and step.acts else None, sleep)
     place = f" at {result.found_at[0]},{result.found_at[1]}" if result.found_at else ""
-    return True, f"{spec.describe()}: seen{place} after {result.elapsed:.1f} s", result.frame
+    sure = spec.how_sure(result) + doubted
+    return True, f"{spec.describe()}: seen{place} after {result.elapsed:.1f} s{sure}", result.frame
 
 
 def come_to_rest(vm: Vm, step: Step, before: RgbImage, sleep: Sleep = time.sleep) -> str:
@@ -320,8 +342,9 @@ def _settle(vm: Vm, sleep: Sleep) -> str:
     """Wait for the screen to come to rest; tell how it went."""
     try:
         vm.wait(WaitSpec(stable=SETTLE_S, timeout=SETTLE_LIMIT_S), None, sleep)
-    except WaitTimeoutError:
-        return f"the screen changed and has not come to rest in {SETTLE_LIMIT_S:g} s"
+    except WaitTimeoutError as error:
+        rest = f"the screen changed and has not come to rest in {SETTLE_LIMIT_S:g} s"
+        return f"{rest}{error.moved}"
     return "the screen changed and came to rest"
 
 

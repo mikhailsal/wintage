@@ -69,6 +69,7 @@ from wintage.cli_wait import (
     EXIT_TIMEOUT,
     EXIT_USAGE,
     add_wait_options,
+    before_input,
     health,
     region,
     rest_for_shot,
@@ -203,8 +204,7 @@ def _do(workspace: Workspace, args: argparse.Namespace, step: Step) -> int:
 
     def run(vm: Vm) -> int:
         done = step
-        # Before the journal's entry: an input that never began does not belong in a draft.
-        reference = vm.frame() if step.acts and (step.wait or args.shot) else None
+        reference = before_input(vm, step, args.shot)  # if it fails, the journal has no entry
         with recording(vm, step_fields(step)) as result:
             if step.acts:
                 with awake(vm, still=stands_still(vm)):  # between turns it runs only for this
