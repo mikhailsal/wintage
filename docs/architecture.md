@@ -130,7 +130,8 @@
     seconds); with a proxy also a question to it.
 - **Files for the guest** (`Vm.put`, `wintage put`): `discmaking.py` writes a CD image, ISO 9660 for
   DOS with Joliet for the real names, and `cddrive.py` changes the CD over QMP. The image lies in
-  the run's `tmp/` and goes with it, so `ready` refuses while it is in the drive, and it is still there when a stopped run is started again. A CD needs no
+  the run's `tmp/` and goes with it, so `ready` refuses while it is in the drive, and it is
+  still there when a stopped run is started again. A CD needs no
   driver, network or program in the guest, and no change of its disk under a running Windows.
 - **Machines on another computer** ([other-computer.md](other-computer.md)): `remote.py` sends the words of a
   command and the files it reads over SSH to `serving.py` (`wintage serve`), which runs it and sends back what it

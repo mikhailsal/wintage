@@ -140,9 +140,9 @@ uv run wintage prune                        # delete runs whose test session was
   from, start a new run.
 - A guest that was shut down ends its machine, not its run: all that is on its disk stays until `down`. `up name@run`
   with no `--ready` (that is refused, and deletes nothing) boots it again, with the same CD in the drive, that of `put` too;
-  `--cdrom`, `--boot-once` and `--vnc` hold for this start only. It is refused once the base disk, the ready point under it or
-  the definition has changed. After `ie-proxy` the browser still goes through the proxy: do not play it again, that
-  switches it off.
+  `--cdrom` puts in another one. `--vnc` and `--boot-once` hold for one start: give them again. It is refused
+  once the base disk, the ready point under it or the definition has changed. After `ie-proxy` the browser still
+  goes through the proxy: do not play it again, that switches it off.
 - Before `ready`, wait until the desktop is idle: a picture of the Start button, then
   `--stable 5`. Stillness alone is not enough: the boot stands still for over 12 s.
 - The guest's clock goes on from the moment the point was saved, not from the current time

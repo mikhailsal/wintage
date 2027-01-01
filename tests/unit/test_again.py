@@ -19,6 +19,8 @@ from wintage.again import start_again
 from wintage.cddrive import BEFORE, NOW, last_cd
 from wintage.journal import read_journal
 from wintage.machine import Machine, parse_machine
+from wintage.mcp_server import Cancel
+from wintage.mcp_tools import Toolbox
 from wintage.pruning import OWNER, owned
 from wintage.qemu import LaunchError, MachinePaths
 from wintage.targets import StartOptions, UsageError
@@ -132,6 +134,18 @@ def test_up_boots_a_stopped_run_from_its_own_disk(
     assert stopped.disk("disk.qcow2").read_bytes() == layer
     # No memory of a ready point, and the VNC display is asked for anew.
     assert qemu.starts == [{"vnc": None, "cdrom": own_cd, "boot_once": None}]
+
+
+def test_the_tool_of_an_agent_boots_it_too(
+    workspace: Workspace, qemu: Qemu, stopped: MachinePaths
+) -> None:
+    toolbox = Toolbox(workspace)
+    with pytest.raises(LaunchError, match="without a ready point"):
+        toolbox.up({"machine": "m@r", "ready": "desktop"}, Cancel())
+    with pytest.raises(LaunchError, match="`wintage up m@r` boots it again"):
+        toolbox.act({"machine": "m@r"}, Cancel())
+    assert "m@r runs again" in str(toolbox.up({"machine": "m@r"}, Cancel()))
+    assert stopped.folder in qemu.runs
 
 
 def test_boot_and_vnc_options_hold_for_the_new_start(
