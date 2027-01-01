@@ -281,9 +281,9 @@ def _aim(
     for _ in range(AIMS):
         now = None
         if target.place != pointer:
-            vm.move_to(target.place, sleep)
+            rested = vm.move_to(target.place, sleep)
             if hover:
-                now = hover.settle()
+                now = hover.settle(rested)
             else:
                 sleep(DRAWN_S)
             pointer = target.place

@@ -25,6 +25,8 @@ if TYPE_CHECKING:
     from wintage.vm import Vm
     from wintage.waiting import Screen
 
+pytestmark = pytest.mark.usefixtures("even_clock")  # clicks look at it before the button
+
 FRAME = RgbImage(300, 100, bytes(90_000))
 
 
@@ -52,11 +54,12 @@ class Menu:
     def pointer_place(self) -> tuple[int, int] | None:
         return self.at
 
-    def move_to(self, place: tuple[int, int], _sleep: object) -> None:
+    def move_to(self, place: tuple[int, int], _sleep: object) -> float:
         if self.stuck:
             raise NotClickedError("the pointer does not come there")
         self.at = place
         self.did.append(f"to {place[0]},{place[1]}")
+        return 0.1
 
     def read_screen(self, _frame: RgbImage, _page: PageView | None = None) -> ScreenText:
         return ScreenText(tuple(self._seen()))

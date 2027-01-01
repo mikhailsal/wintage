@@ -4,8 +4,8 @@ A change after a click is measured against the screen as it is before the button
 program may light up what is under the pointer only when it gets to it, a part of a second after
 the pointer has come. That must be drawn by then, or it passes for what the click did.
 
-But not too long: Windows shows a tooltip 0.5 s after the pointer has stopped. A button that goes
-down earlier calls it off; later, its coming or its going would be taken for the change.
+But not too long: Windows shows a tooltip half a second after the pointer has stopped. A button
+that goes down earlier calls it off; later, its coming or its going would be taken for the change.
 
 All this goes by the clock of the host. The guest's own may lag behind it on a busy computer: then
 the tooltip comes later still, but so may the light, and that one nobody can promise to see.
@@ -27,10 +27,10 @@ if TYPE_CHECKING:
     from wintage.vm import Vm
 
 LOOK_S = 0.07
-# Seconds after the pointer has come:
-LIT_S = 0.28  # by then a program that draws 4 times a second has had its turn
-LAST_S = 0.4  # the last look is over, and the button goes down
-TIP_S = 0.45  # a tooltip may be there; seen on Windows 98 from 0.5 s on, once a little earlier
+# Seconds after the last move of the pointer:
+LIT_S = 0.36  # by then a program that draws 3 times a second has had its turn
+LAST_S = 0.48  # the last look is over, and the button goes down
+TIP_S = 0.52  # a tooltip may be there; on Windows 98 most come after 0.6 to 0.9 s
 
 
 @dataclass
@@ -40,17 +40,19 @@ class Hover:
     vm: Vm
     sleep: Sleep
     region: Region | None = None  # where a change will count
-    came: float = 0.0  # when the pointer did
+    came: float = 0.0  # when the last move of the pointer was
     moving: Region | None = None  # what still changed at the last look, with no click
 
-    def settle(self) -> RgbImage:
+    def settle(self, rested: float) -> RgbImage:
         """Look for a while, now that the pointer has come; return the last look.
+
+        ``rested`` is how long ago its last move was: it takes time to see that it has come.
 
         It is over when nothing has changed since the look before, or when one more would end too
         late: a look takes its time too, on a busy computer many times as long. A digit of the
         clock does not make it longer.
         """
-        self.came = monotonic()
+        self.came = monotonic() - rested
         self.sleep(DRAWN_S)
         cost, still = 0.0, None
         while True:

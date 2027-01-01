@@ -282,9 +282,9 @@ class Vm:
         """Move the mouse by so many of its own units; Windows makes pixels of them its own way."""
         self.qmp.execute("input-send-event", move_events(dx, dy))
 
-    def move_to(self, place: tuple[int, int], sleep: Sleep | None = None) -> None:
-        """Bring the mouse pointer to a place of the screen, x and y in pixels."""
-        move_to(self, place, sleep or time.sleep)
+    def move_to(self, place: tuple[int, int], sleep: Sleep | None = None) -> float:
+        """Bring the mouse pointer to x,y in pixels; return how long ago its last move was."""
+        return move_to(self, place, sleep or time.sleep)
 
     def pointer_place(self) -> tuple[int, int] | None:
         """Return where the mouse pointer is; None if that is not known, as in a text mode."""

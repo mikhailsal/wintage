@@ -23,17 +23,20 @@ DROP_S = 0.3  # what lies under the thing dragged has lit up
 NOTCH_S = 0.1  # between two notches of the wheel, where the guest does not tell of them
 
 
-def move_to(vm: Vm, place: Place, sleep: Sleep) -> None:
-    """Bring the pointer to a place in pixels; in a text mode, to the cell that is there."""
+def move_to(vm: Vm, place: Place, sleep: Sleep) -> float:
+    """Bring the pointer to a place in pixels; in a text mode, to the cell that is there.
+
+    Return how many seconds ago the last move was; 0 in a text mode: no tooltips come there.
+    """
     frame = vm.frame()
     screen = text_mode(vm, frame)
     if screen is None:
-        Pointer(vm, sleep).move_to(place)
-        return
+        return Pointer(vm, sleep).move_to(place)
     check_inside(place, (frame.width, frame.height))
     columns, rows = screen.state.columns, screen.state.rows
     cell = place[0] * columns // frame.width, place[1] * rows // frame.height
     CellPointer(vm, sleep).move_to(cell)
+    return 0.0
 
 
 def pointer_place(vm: Vm) -> Place | None:

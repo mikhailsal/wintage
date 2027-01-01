@@ -38,6 +38,8 @@ if TYPE_CHECKING:
     from wintage.pagelink import PageView
     from wintage.vm import Vm
 
+pytestmark = pytest.mark.usefixtures("even_clock")  # clicks look at it before the button
+
 BLACK = RgbImage(4, 2, bytes(24))
 SPOT = RgbImage(4, 2, bytes(21) + b"\xff" * 3)  # the last pixel is white
 
@@ -310,8 +312,9 @@ def test_a_wheel_that_has_not_turned_is_not_said_to_have(monkeypatch: pytest.Mon
 )
 def test_a_refused_key_after_other_input_does_not_say_that_nothing_was_done(step: Step) -> None:
     class RefusingVm(FakeVm):
-        def move_to(self, _place: tuple[int, int], _sleep: Callable[[float], None]) -> None:
+        def move_to(self, _place: tuple[int, int], _sleep: Callable[[float], None]) -> float:
             """Pretend that there is a mouse."""
+            return 0.1
 
         def press_button(self, button: str, **_how: object) -> None:
             self.did.append(button)
@@ -381,8 +384,9 @@ def test_a_failure_right_after_a_click_in_a_text_mode_is_a_new_one(tmp_path: Pat
         def pointer_place(self) -> None:
             """Tell nothing, as in a text mode."""
 
-        def move_to(self, _place: tuple[int, int], _sleep: Callable[[float], None]) -> None:
+        def move_to(self, _place: tuple[int, int], _sleep: Callable[[float], None]) -> float:
             """Pretend that there is a mouse."""
+            return 0.1
 
         def press_button(self, button: str, **_how: object) -> None:
             self.did.append(button)
