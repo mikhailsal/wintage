@@ -107,7 +107,7 @@
   and the answer calls it a guess. What was known of the memory (`pointer.json`) is deleted; the port of the
   proxy stays, as the browser has it on its disk. This start holds the lock alone, so of two at once the
   second finds the run running. If it fails or is interrupted, up to its last step, QEMU is stopped and the
-  files are put back as they were. A run that a killed test left belongs to nobody after such a start, and
+  files are put back as they were; QEMU starts last, as a `put` may change the CD from then on. A run that a killed test left belongs to nobody after such a start, and
   `prune` leaves it alone.
 - **Installs** ([installs.md](installs.md)): `installing.py` reads `installs/<name>/`, makes the hard
   disk and the boot floppy on this computer (`iso9660.py` reads the CD, `fat.py` drives mtools) and

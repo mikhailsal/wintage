@@ -408,6 +408,17 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P3
 **Depends on:** None
 
+### A test of `--host` fails now and then on a busy computer
+
+**What:** Look for the files that a command takes along before `ssh` is started, not after.
+
+**Why:** `test_what_cannot_go_is_told_before_anything_is_done` (`tests/unit/test_remote.py`) fails on a busy computer: 1 of 9 runs, and once in `make check`. With a picture that is not there, `ssh` is started for nothing.
+
+**Context:** `remote.run_there` starts `ssh`, and only `Cargo.pack` finds that the picture of `wait --image` is missing; then `ssh` is ended. The test wants to see that it has done nothing, but on a busy computer the stand-in for `ssh` has written its file by then. `Cargo.read` could refuse a missing file, as `Cargo.write` refuses a missing folder.
+
+**Effort:** S
+**Priority:** P3
+
 ### A base machine that runs for a moment while a run starts
 
 **What:** Let `up` and `down` of a base machine take the lock that the starts of its runs share.
