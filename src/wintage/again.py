@@ -133,22 +133,24 @@ def _drive(paths: MachinePaths, record: Record, options: RunOptions) -> CdDrive:
 def _boot(
     machine: Machine, paths: MachinePaths, record: Record, drive: CdDrive, options: RunOptions
 ) -> None:
-    """Start QEMU, and forget what was true of the last start only."""
+    """Forget what was true of the last start only, and start QEMU."""
     saved, pointer = paths.folder / RUN_RECORD, paths.folder / POINTER_SPOTS
     owner, cd = paths.folder / OWNER, paths.scratch / NOW
     new = paths.folder / f"{RUN_RECORD}.new"  # a full disk must not cost the old one
     with _all_or_nothing(paths, (saved, pointer, owner, cd)):
         try:
             record.write(new)
-            start(machine, paths, cdrom=drive.cdrom, boot_once=options.boot_once)
             new.replace(saved)
         finally:
             new.unlink(missing_ok=True)
         pointer.unlink(missing_ok=True)
         # Not the proxy: the browser keeps that setting on the disk.
+        paths.scratch.mkdir(exist_ok=True)
         note_cd(paths, None if drive.cdrom is None else str(drive.cdrom))
         # Left by a killed test, it is from now on a run of `wintage up`: nobody prunes it.
         owner.unlink(missing_ok=True)
+        # The last step: once QEMU is up, others may change the CD and write that down.
+        start(machine, paths, cdrom=drive.cdrom, boot_once=options.boot_once)
     note(paths, {"up": "again"})
 
 

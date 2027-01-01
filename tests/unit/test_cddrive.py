@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import json
+import socket
+import threading
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -15,11 +18,11 @@ from wintage.iso9660 import open_iso
 from wintage.mcp_server import Cancel
 from wintage.mcp_tools import Toolbox
 from wintage.qemu import LaunchError, MachinePaths, machine_paths
-from wintage.qmp import QmpError
+from wintage.qmp import QmpClient, QmpError
 from wintage.workspace import Workspace
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from wintage.vm import Vm
 
@@ -30,6 +33,7 @@ class Drive:
     def __init__(self, cdrom: str | None = None, *, looked_at: bool = True) -> None:
         self.cdrom, self.looked_at = cdrom, looked_at
         self.reads = 5
+        self.unanswered = False
         self.locked = 0  # tries that the guest still refuses
         self.error = (
             "Device 'ide1-cd0' is locked and force was not specified, wait for tray to open"
@@ -156,6 +160,66 @@ def test_a_killed_change_leaves_no_wrong_word(tmp_path: Path, note: Path) -> Non
     with pytest.raises((KeyboardInterrupt, QmpError)):
         put(vm, [note])
     assert last_cd(vm.paths, own) == (Path(str(drive.cdrom)), False)
+
+
+class Cut(QmpClient):
+    """A real client whose user presses Ctrl-C while the answer to one command is on its way."""
+
+    cut = ""
+    _asked = ""
+
+    def execute(self, command: str, arguments: Mapping[str, object] | None = None) -> object:
+        self._asked = command
+        return super().execute(command, arguments)
+
+    def _read_message(self) -> dict[str, Any]:
+        if self.cut and self._asked == self.cut:
+            self.cut = ""
+            assert self._reader
+            self._reader.peek(1)  # QEMU has done it, and has answered
+            raise KeyboardInterrupt
+        return super()._read_message()
+
+
+def answer_for(drive: Drive, server: socket.socket) -> None:
+    """Let the stand-in speak QMP with one client."""
+    conn, _ = server.accept()
+    with conn, conn.makefile("rwb") as stream:
+        stream.write(b'{"QMP": {}}\n')
+        stream.flush()
+        for line in stream:
+            asked = json.loads(line)
+            known = asked["execute"] != "qmp_capabilities"
+            said = drive.execute(asked["execute"], asked.get("arguments")) if known else {}
+            stream.write(json.dumps({"return": said}).encode() + b"\n")
+            stream.flush()
+
+
+@pytest.mark.parametrize("command", ["query-blockstats", "blockdev-change-medium"])
+def test_an_answer_that_was_cut_off_is_not_taken_for_an_empty_drive(
+    tmp_path: Path, note: Path, command: str
+) -> None:
+    own = tmp_path / "windows.iso"
+    own.touch()
+    drive = Drive(str(own))
+    vm = machine_with(drive, tmp_path)
+    put(vm, [note])
+    first = drive.cdrom
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(str(vm.paths.qmp_socket))
+        server.listen(1)
+        threading.Thread(target=answer_for, args=(drive, server), daemon=True).start()
+        with Cut(vm.paths.qmp_socket, timeout=5) as qmp:
+            vm.qmp, qmp.cut = qmp, command
+            with pytest.raises(KeyboardInterrupt):
+                put(vm, [note])
+    changed = command == "blockdev-change-medium"
+    assert (drive.cdrom != first) == changed
+    assert Path(str(drive.cdrom)).is_file()  # the guest reads it
+    assert last_cd(vm.paths, own) == (Path(str(drive.cdrom)), not changed)
+    vm.qmp = cast("QmpClient", drive)
+    assert put_back(vm) == str(own)
+    assert not discs(vm)  # what was left behind is gone with the next change
 
 
 def test_an_empty_drive_is_empty_again(tmp_path: Path, note: Path) -> None:

@@ -143,8 +143,9 @@ def _change(vm: Vm, disc: Path | None, sleep: Sleep) -> None:
     try:
         _ask_to_change(vm, disc, sleep)
     finally:
-        with contextlib.suppress(OSError, QmpError):  # then it stays unknown
-            note_cd(vm.paths, cd_in_drive(vm))
+        if not vm.qmp.unanswered:  # else see _delete_others
+            with contextlib.suppress(OSError, QmpError):  # then it stays unknown
+                note_cd(vm.paths, cd_in_drive(vm))
 
 
 def _ask_to_change(vm: Vm, disc: Path | None, sleep: Sleep) -> None:
@@ -168,7 +169,13 @@ def _ask_to_change(vm: Vm, disc: Path | None, sleep: Sleep) -> None:
 
 
 def _delete_others(vm: Vm) -> None:
-    """Delete the CDs of ``put`` that are not in the drive any more."""
+    """Delete the CDs of ``put`` that are not in the drive any more.
+
+    After an interrupt the answer to an old command may be on its way, and would be taken for that
+    to the question what is in the drive. So nobody asks, and they stay until the next change.
+    """
+    if vm.qmp.unanswered:
+        return
     now = cd_in_drive(vm)
     for disc in vm.paths.scratch.resolve().glob(OURS):
         if str(disc) != now:

@@ -16,7 +16,7 @@ import pytest
 
 from wintage import again, targets, throwaway
 from wintage.again import start_again
-from wintage.cddrive import BEFORE, NOW, last_cd
+from wintage.cddrive import BEFORE, NOW, last_cd, note_cd
 from wintage.journal import read_journal
 from wintage.machine import Machine, parse_machine
 from wintage.mcp_server import Cancel
@@ -248,6 +248,21 @@ def test_the_cd_from_before_put_is_not_taken_for_another(
     assert Record.read(stopped.folder / "run.json").cdrom == known
 
 
+def test_a_change_of_the_cd_right_after_the_start_counts(
+    machine: Machine, base: MachinePaths, qemu: Qemu, stopped: MachinePaths, own_cd: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    def start(*args: object, **options: object) -> int:
+        pid = qemu.start(*args, **options)  # type: ignore[arg-type]
+        note_cd(stopped, str(own_cd))  # another command: `put --back`
+        return pid
+
+    put_disc(stopped, own_cd)
+    monkeypatch.setattr(again, "start", start)
+    start_again(machine, base, "r")
+    assert last_cd(stopped, None) == (own_cd, True)
+
+
 def test_what_was_known_of_the_memory_is_forgotten_and_of_the_disk_kept(
     machine: Machine, base: MachinePaths, stopped: MachinePaths
 ) -> None:
@@ -330,7 +345,7 @@ def test_a_failed_start_leaves_the_run_as_it_was(
 
 
 @pytest.mark.parametrize("last", [POINTER, NOW, OWNER])
-def test_an_interrupt_at_the_last_steps_undoes_them_all(
+def test_an_interrupt_between_the_steps_undoes_them_all(
     machine: Machine, base: MachinePaths, qemu: Qemu, stopped: MachinePaths,
     monkeypatch: pytest.MonkeyPatch, last: str,
 ) -> None:  # fmt: skip
@@ -471,6 +486,34 @@ def test_up_is_not_offered_where_it_cannot_work(
     assert "disk.qcow2 changed since" in said()
     (stopped.folder / "run.json").unlink()  # an install that was cut off
     assert "run.json" in said()
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"cdrom": {"size": 123}},
+        {"cdrom": {}},
+        {"cdrom": []},
+        {"cdrom": {"file": 5, "size": 1, "mtime_ns": 1}},
+        {"cdrom": "/a.iso"},
+        {"disks": [{"file": "/a.qcow2"}]},
+        {"disks": [5]},
+        {"disks": {}},
+        {"disks": None},
+        {"hardware": []},
+        {"hardware": None},
+    ],
+)
+def test_a_damaged_record_does_not_hide_the_other_machines(
+    workspace: Workspace, stopped: MachinePaths, damage: dict[str, object]
+) -> None:
+    file = stopped.folder / "run.json"
+    file.write_text(json.dumps({**json.loads(file.read_text()), **damage}))
+    assert "  m@r  stopped (throwaway; `wintage down m@r` deletes it)" in targets.overview(
+        workspace
+    )
+    with pytest.raises(LaunchError, match=r"cannot use .*run\.json.*`wintage down m@r` deletes"):
+        targets.bring_up(workspace, "m@r", StartOptions())
 
 
 def test_a_run_that_is_gone_at_once_is_not_said_to_run(

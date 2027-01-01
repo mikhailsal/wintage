@@ -108,12 +108,7 @@ class Record:
         """Load a record; a damaged one, or one of an older wintage, is a LaunchError."""
         try:
             data = json.loads(file.read_text(encoding="utf-8"))
-            cdrom = data["cdrom"]
-            return cls(
-                hardware=dict(data["hardware"]),
-                disks=[dict(disk) for disk in data["disks"]],
-                cdrom=None if cdrom is None else dict(cdrom),
-            )
+            return cls(*_checked_record(data["hardware"], data["disks"], data["cdrom"]))
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise LaunchError(f"cannot use {file} ({error!r})") from error
 
@@ -223,6 +218,25 @@ def _fingerprint(file: Path) -> dict[str, object]:
     """Tell a file that changed since; hashing gigabytes at every start would be slow."""
     stat = file.stat()
     return {"file": str(file), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+
+
+def _checked_record(
+    hardware: object, disks: object, cdrom: object
+) -> tuple[dict[str, object], list[dict[str, object]], dict[str, object] | None]:
+    """Return the parts of a record; a TypeError if they are none that wintage wrote."""
+    if not isinstance(hardware, dict) or not isinstance(disks, list):
+        raise TypeError("hardware or disks")
+    cd = None if cdrom is None else _checked_fingerprint(cdrom)
+    return hardware, [_checked_fingerprint(disk) for disk in disks], cd
+
+
+def _checked_fingerprint(known: object) -> dict[str, object]:
+    kinds = {"file": str, "size": int, "mtime_ns": int}
+    if not isinstance(known, dict) or any(
+        not isinstance(known.get(name), kind) for name, kind in kinds.items()
+    ):
+        raise TypeError(f"no fingerprint of a file: {known!r}")
+    return known
 
 
 def _emulator_version(machine: Machine) -> str:
