@@ -9,10 +9,12 @@ from typing import TYPE_CHECKING
 import pytest
 
 from wintage.png import RgbImage
-from wintage.pointer import KNOWN, LOOK_S, PACKET_S, NotClickedError, Pointer
+from wintage.pointer import AHEAD, KNOWN, LOOK_S, PACKET_S, SLAM, NotClickedError, Pointer
 from wintage.qemu import MachinePaths, machine_paths
+from wintage.uptake import READ_S
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 WIDTH, HEIGHT = 320, 200
@@ -30,6 +32,7 @@ class Guest:
         self.searches = 0
         self.dead = False
         self.hole = -1  # a column it jumps over
+        self.unread = False  # what the mouse has sent
         self.memory = bytearray(400)
         self.memory[STALE : STALE + 4] = struct.pack("<HH", WIDTH - 1, HEIGHT - 1)
         self.put(WIDTH // 2, HEIGHT // 2)
@@ -53,6 +56,10 @@ class Guest:
     def whole_memory(self) -> bytes:
         self.searches += 1
         return bytes(self.memory)
+
+    def monitor(self, command: str) -> str:
+        assert command == "i /1bx 0x64"
+        return f"portb[0x0064] = 0x{0x1C | self.unread:02x}"
 
     def move_mouse(self, dx: int, dy: int) -> None:
         self.moves += 1
@@ -254,3 +261,167 @@ def test_a_drag_can_be_given_up_up_to_the_last_look(paths: MachinePaths) -> None
 
     with pytest.raises(KeyboardInterrupt):
         Pointer(guest, sleep, search=False).hold_at((90, 60), 0.3)
+
+
+COPIES = (60, 64, 120, 340, 344)  # before and after the right places, and more of them
+
+
+class Copying(Guest):
+    """A program keeps the place too, but hears of a move only while ``hears`` says so."""
+
+    def __init__(self, paths: MachinePaths, hears: Callable[[int], bool]) -> None:
+        self.hears = hears  # by the number of the move
+        super().__init__(paths)
+
+    def put(self, x: int, y: int) -> None:
+        super().put(x, y)
+        if self.hears(self.moves):
+            for copy in COPIES:
+                struct.pack_into("<HH", self.memory, copy, x, y)
+
+
+def noted(paths: MachinePaths) -> set[int]:
+    return {address for address, _ in json.loads((paths.folder / KNOWN).read_text("utf-8"))}
+
+
+def test_copies_that_stand_still_do_not_outvote_the_pointer(paths: MachinePaths) -> None:
+    """Windows 95 with a control panel sheet in front: 5 of 9 places stood still, for good."""
+    quiet = True
+    guest = Copying(paths, lambda _move: quiet)
+    go(guest, 150, 100)
+    assert noted(paths) == {PLACE, WIDE, *COPIES}  # nothing tells them apart
+    quiet = False
+    for place in ((300, 180), (3, 5), (0, 0), (WIDTH - 1, HEIGHT - 1)):
+        go(guest, *place)
+        assert guest.place == place
+    assert guest.searches == 1
+    assert noted(paths) == {PLACE, WIDE}
+
+
+def test_copies_found_in_the_search_may_stop_right_after_it(paths: MachinePaths) -> None:
+    corners = 3 * (2 + WIDTH // SLAM)
+    guest = Copying(paths, lambda move: move <= corners + 2)
+    go(guest, 150, 100)
+    assert guest.place == (150, 100)
+    assert guest.searches == 1
+    assert noted(paths) == {PLACE, WIDE}
+
+
+@pytest.mark.parametrize("last", range(60))
+def test_a_copy_that_stops_on_the_way_is_left_behind(paths: MachinePaths, last: int) -> None:
+    heard = 10**6
+    guest = Copying(paths, lambda move: move <= heard)
+    go(guest, 20, 20)
+    heard = guest.moves + last
+    go(guest, 150, 100)
+    assert guest.place == (150, 100)
+    assert guest.searches == 1
+
+
+@pytest.mark.parametrize("each", range(2, 12))
+def test_a_copy_that_comes_late_each_time_does_no_harm(paths: MachinePaths, each: int) -> None:
+    guest = Copying(paths, lambda move: move % each == 0 or not (paths.folder / KNOWN).exists())
+    for place in ((20, 20), (150, 100), (151, 100), (151, 101), (0, 0), (WIDTH - 1, 0)):
+        go(guest, *place)
+        assert guest.place == place
+    assert guest.searches == 1
+
+
+def test_a_copy_that_has_stopped_at_the_very_place_is_not_believed(paths: MachinePaths) -> None:
+    """It may be all that is known, for a turn notes one place only."""
+    guest = Copying(paths, lambda _move: False)
+    guest.memory[COPIES[0] : COPIES[0] + 4] = struct.pack("<HH", 40, 50)
+    (paths.folder / KNOWN).write_text(json.dumps([[COPIES[0], 0]]), encoding="utf-8")
+    go(guest, 40, 50)
+    assert guest.place == (40, 50)
+    assert guest.searches == 1
+
+
+def test_a_thing_is_dragged_while_the_copies_stand_still(paths: MachinePaths) -> None:
+    quiet = True
+    guest = Copying(paths, lambda _move: quiet)
+    go(guest, 50, 50)
+    quiet = False
+    Pointer(guest, lambda _seconds: None, search=False).hold_at((90, 60), 0.3)
+    assert guest.place == (90, 60)
+
+
+class Busy(Guest):
+    """Reads its mouse at times only. Meanwhile QEMU keeps 4 reports, and adds up the rest."""
+
+    def __init__(self, paths: MachinePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+        super().__init__(paths)
+        self.clock = 0.0
+        self.until = 0.0  # when it reads again
+        self.waiting: list[tuple[int, int]] = []
+        self.most = 0
+        monkeypatch.setattr("wintage.pointer.monotonic", lambda: self.clock)
+
+    def sleep(self, seconds: float) -> None:
+        self.clock += seconds
+        if self.clock >= self.until:
+            reports, self.waiting, self.unread = self.waiting, [], False
+            for report in reports:
+                super().move_mouse(*report)
+
+    def move_mouse(self, dx: int, dy: int) -> None:
+        self.unread = True
+        if len(self.waiting) > 4:
+            x, y = self.waiting.pop()
+            dx, dy = x + dx, y + dy
+        self.waiting.append((dx, dy))
+        self.most = max(self.most, len(self.waiting))
+
+
+@pytest.mark.parametrize("busy", [0.5, 2, READ_S - 1])
+def test_a_guest_that_is_busy_is_waited_for(
+    paths: MachinePaths, monkeypatch: pytest.MonkeyPatch, busy: float
+) -> None:
+    guest = Busy(paths, monkeypatch)
+    Pointer(guest, guest.sleep).move_to((20, 20))
+    start, guest.most = guest.clock, 0
+    guest.until = start + busy
+    Pointer(guest, guest.sleep).move_to((300, 180))
+    assert guest.place == (300, 180)
+    assert guest.searches == 1  # it is not taken for one that was started anew
+    assert guest.most <= AHEAD  # so none are added up: Windows would make a longer way of them
+    assert guest.clock < start + busy + 3
+
+
+def test_a_guest_that_reads_no_mouse_for_long_is_told(
+    paths: MachinePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guest = Busy(paths, monkeypatch)
+    Pointer(guest, guest.sleep).move_to((20, 20))
+    start = guest.clock
+    guest.until = start + 100
+    with pytest.raises(NotClickedError, match="has not read its mouse for 10 s: it is busy"):
+        Pointer(guest, guest.sleep).move_to((300, 180))
+    assert guest.clock < start + READ_S + 1
+    assert noted(paths) == {PLACE, WIDE}  # nothing is forgotten for it
+    guest.until = 0
+    Pointer(guest, guest.sleep).move_to((300, 180))
+    assert (guest.place, guest.searches) == ((300, 180), 1)
+
+
+def test_a_program_that_holds_the_pointer_is_told_from_a_busy_guest(
+    paths: MachinePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Held(Busy):
+        """A game lets it go to the corners, and then no further than so far."""
+
+        wall = WIDTH
+
+        def put(self, x: int, y: int) -> None:
+            super().put(min(x, self.wall), y)
+
+    guest = Held(paths, monkeypatch)
+    Pointer(guest, guest.sleep).move_to((20, 20))
+    start, guest.wall = guest.clock, 200
+    with pytest.raises(NotClickedError, match=r"no mouse pointer: .*or a program holds it"):
+        Pointer(guest, guest.sleep).move_to((300, 180))
+    assert guest.clock < start + 15
+    guest.wall = WIDTH
+    guest.hole = 300
+    with pytest.raises(NotClickedError, match=r"does not come to 300,180: the guest reads its "):
+        Pointer(guest, guest.sleep).move_to((300, 180))

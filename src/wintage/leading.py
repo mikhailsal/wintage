@@ -297,6 +297,9 @@ class _Standing:
     def move_mouse(self, dx: int, dy: int) -> None:
         self.vm.move_mouse(dx, dy)
 
+    def monitor(self, command: str) -> str:
+        return self.vm.monitor(command)
+
 
 def _aside(place: Place) -> int:
     return -1 if place[0] else 1
