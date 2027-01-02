@@ -86,14 +86,13 @@ def test_a_wait_of_its_own_is_told_as_before() -> None:
 @pytest.mark.parametrize(
     ("boxes", "told"),
     [
-        ([(12, 12, 24, 7)], True),
-        ([(12, 12, 24, 8)], False),  # more than an eighth of the screen: a menu, a window
-        ([(12, 2, 24, 3), (12, 50, 24, 3)], True),  # the icon chosen before is no longer so
-        ([(12, 2, 24, 4), (12, 50, 24, 4)], False),
-        ([(40, 30, 50, 5)], True),  # a tooltip that went with the click
+        ([(12, 12, 24, 15)], True),  # 360 of 7200 pixels, a twentieth
+        ([(12, 12, 24, 15), (0, 0, 1, 1)], False),  # a menu, a window
+        ([(12, 2, 24, 7), (12, 50, 24, 7)], True),  # the icon chosen before is no longer so
+        ([(40, 30, 60, 6)], True),  # a tooltip that went with the click
     ],
 )
-def test_a_change_of_a_few_rows_may_be_no_answer(
+def test_a_change_of_a_few_pixels_may_be_no_answer(
     boxes: list[tuple[int, int, int, int]], *, told: bool
 ) -> None:
     assert (DONE in told_rest(Step(click=ITEM), drawn([]), drawn(boxes))) == told
@@ -121,3 +120,11 @@ def test_a_machine_between_turns_says_what_is_done_and_how_to_see_more(
     assert told.startswith(done)
     assert ": do not repeat it." in told
     assert "`turn win95@sc :0.3`" in told
+
+
+def test_a_change_of_one_colour_alone_counts() -> None:
+    before = RgbImage(40, 1, bytes(120))
+    green = RgbImage(40, 1, bytes((0, 255, 0)) * 3 + bytes(111))  # 3 of 40 pixels
+    assert DONE not in told_rest(Step(click=ITEM), before, green)
+    green = RgbImage(40, 1, bytes((0, 255, 0)) * 2 + bytes(114))
+    assert DONE in told_rest(Step(click=ITEM), before, green)

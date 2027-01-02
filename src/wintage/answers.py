@@ -20,9 +20,10 @@ if TYPE_CHECKING:
     from wintage.acting import Step
     from wintage.png import RgbImage
 
-# A button, or an icon that is chosen and the one that was before it, or a tooltip that goes, change
-# no more rows of the screen than such a part of them. A box around two icons may be far higher.
-LITTLE = 8
+# So small a part of all pixels may be no answer. Measured in Windows 98: 0.2 % for a button drawn
+# pressed, 3.5 % for two icons (one chosen, one no longer) and a tooltip that went, 7.5 % for a
+# small menu. In a game's menus a new screen was 35 % and more.
+LITTLE = 20
 DONE = (
     "The click is done, do not repeat it: wait for what should come, or let some time pass "
     "(with a `turn` if the machine stands still) and look again"
@@ -45,7 +46,7 @@ def told_rest(step: Step, before: RgbImage, after: RgbImage | None) -> str:
         return f"{where}. {DONE}"
     if step.doubt:
         return f"{where}, but that may not come from the click. {DONE}"
-    if _rows(before, after) * LITTLE <= after.height:
+    if _changed(before, after) * LITTLE <= after.width * after.height:
         pressed = "perhaps just a button drawn pressed, with the answer still to come"
         return f"{where}, and only a little: {pressed}. {DONE}"
     return where
@@ -58,15 +59,16 @@ def _ends_with_click(step: Step) -> bool:
     return not (step.wheel or step.text or step.keys)
 
 
-def _rows(before: RgbImage, after: RgbImage) -> int:
-    """Count the rows of pixels that differ: all of them in a new video mode."""
+def _changed(before: RgbImage, after: RgbImage) -> int:
+    """Count the pixels that differ: all of them in a new video mode."""
+    pixels = after.width * after.height
     if (before.width, before.height) != (after.width, after.height):
-        return after.height
-    row = after.width * 3
-    return sum(
-        before.pixels[at : at + row] != after.pixels[at : at + row]
-        for at in range(0, len(after.pixels), row)
-    )
+        return pixels
+    differing = 0
+    for colour in range(3):  # as one long number each: that takes some milliseconds
+        old, new = before.pixels[colour::3], after.pixels[colour::3]
+        differing |= int.from_bytes(old, "big") ^ int.from_bytes(new, "big")
+    return pixels - differing.to_bytes(pixels, "big").count(0)
 
 
 def told_still(step: Step, name: str) -> str:

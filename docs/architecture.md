@@ -231,7 +231,7 @@
     game draws its button pressed and then loads for some seconds. To wait longer would slow down each
     click on a checkbox, and no time is long enough. So `answers.py` tells what differs from the last look before
     the button went down. It says that the click is done, need not be repeated, and may not be answered yet, if only
-    a few rows of pixels differ (up to an eighth of the screen: a button, two icons of which the other is chosen now, a
+    a few pixels differ (up to a twentieth of the screen: a button, two icons of which the other is chosen now, a
     tooltip that went, the pointer as an hourglass), if something moved before the click too, or if all is as it was. Between turns the command takes its
     picture at once, for a game must not go on alone, and says so, with the turn that shows more;
   - some programs write the name of a small button with a picture beside it, and that text takes no
