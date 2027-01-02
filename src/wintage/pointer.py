@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 KNOWN = "pointer.json"  # in the machine's folder: where in the memory the place is
 FORMATS = ("<HH", "<II")  # Windows 9x keeps 16-bit coordinates, and 32-bit ones too
 KEEP = 20  # places to ask, 3 ms each. One in Windows 95 and 98 is no copy, and must be among them
-PACKET_S = 0.011  # a PS/2 mouse reports 100 times a second; faster moves run together
+PACKET_S = 0.010  # a PS/2 mouse reports 100 times a second; faster moves run together
 AHEAD = 3  # moves sent before the guest must have read them: QEMU keeps 4, and adds up the rest
 SLAM = 60  # units of a move that only has to end in a corner
 SLOW = 2  # units that Windows 98 takes as they are

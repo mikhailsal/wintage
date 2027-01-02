@@ -51,8 +51,10 @@ def covered(source: Screen, screen: AnyScreen | None) -> list[TextLine]:
 def uncover(vm: Vm, frame: RgbImage, screen: AnyScreen, sleep: Sleep) -> RgbImage | None:
     """Put the pointer beside what it may hide, at the same height; return the screen then.
 
-    It stays in the same item of a menu so: another one might open a menu of its own. None if
-    nobody knows where the pointer is, or if it does not go there.
+    It stays in the same item of a menu so: another one might open a menu of its own. It goes to
+    the right, or to the left if only there it lies on no other text: what is to be clicked may be
+    just that one, such as the next tab of a sheet. None if nobody knows where the pointer is, or
+    if it does not go there.
     """
     pointer = vm.pointer_place()
     if pointer is None or not (0 <= pointer[0] < frame.width and 0 <= pointer[1] < frame.height):
@@ -61,13 +63,28 @@ def uncover(vm: Vm, frame: RgbImage, screen: AnyScreen, sleep: Sleep) -> RgbImag
     # A short text may be hidden as a whole: so what the pointer may cover counts too.
     left = min(pointer[0] - LEFT, *(each.x for each in under), pointer[0])
     right = max(pointer[0] + RIGHT, *(each.x + each.width for each in under), pointer[0])
-    for x in (right + GAP + LEFT, left - GAP - RIGHT):
+    sides = (right + GAP + LEFT, left - GAP - RIGHT)
+    for x in sorted(sides, key=lambda x: _on_text(screen, (x, pointer[1]))):
         if 0 <= x < frame.width:
             with contextlib.suppress(NotClickedError):
                 vm.move_to((x, pointer[1]), sleep)
                 sleep(DRAWN_S)
                 return vm.frame()
     return None
+
+
+def _on_text(screen: AnyScreen, pointer: Place) -> bool:
+    """Tell whether a pointer there would lie on a text."""
+    if not isinstance(screen, ScreenText):
+        return False
+    x, y = pointer
+    return any(
+        area.x < x + RIGHT
+        and x - LEFT < area.x + area.width
+        and area.y < y + DOWN
+        and y - UP < area.y + area.height
+        for area in (line.region for line in screen.lines)
+    )
 
 
 def told_cover(source: Screen, screen: AnyScreen | None) -> str:

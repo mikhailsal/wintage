@@ -7,6 +7,7 @@ It needs the owner's Windows, so it runs only where there is a ready point ``des
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -88,6 +89,27 @@ def _window(vm: Vm) -> Region:
     assert active is not None
     assert active.region is not None
     return active.region
+
+
+@pytest.mark.parametrize("machine", ["win98se", "win95"])
+def test_the_pointer_comes_with_another_window_in_front(
+    wintage_run: StartRun, machine: str
+) -> None:
+    """Most places in the memory that held the pointer's place stand still then."""
+    vm = start_windows(wintage_run, "desktop", machine)
+    vm.press("meta_l-r")
+    vm.wait(WaitSpec(window="^Запуск программы$", stable=1))
+    sheet = WaitSpec(window="^Свойства: Экран$", stable=1)
+    assert vm.perform(Step("control desk.cpl\n", wait=sheet)).ok
+    places = [(x, y) for y in (80, 300, 82, 420) for x in (70, 390, 150, 300)]
+    for place in places:
+        began = time.monotonic()
+        vm.move_to(place)
+        assert vm.pointer_place() == place
+        assert time.monotonic() < began + 5  # not looked for again in the whole memory
+    for tab, shows in (("Фон", "Рисунок"), ("Оформление", "^Элемент:$"), ("Фон", "Рисунок")):
+        shown = vm.perform(Step(click=Click(f"^{tab}$"), wait=WaitSpec(text=shows, stable=1)))
+        assert shown.ok, shown.message
 
 
 def test_the_mouse_drags(vm: Vm) -> None:

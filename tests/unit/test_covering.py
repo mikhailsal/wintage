@@ -132,6 +132,13 @@ def test_a_covered_text_is_not_taken_for_another_one_that_can_be_read() -> None:
     assert menu.did == ["to 69,52", "to 32,52", "left"]
 
 
+def test_the_pointer_is_not_put_on_the_very_text_that_is_to_be_clicked() -> None:
+    """The next tab of a sheet, after a click on the one before."""
+    menu = Menu((112, 52), line("Look", 100, 40), line("Sound", 140, 40))
+    assert click(menu, Click("^Sound$")) == "clicked"
+    assert menu.did == ["to 68,52", "to 155,52", "left"]
+
+
 def test_a_text_that_was_found_is_clicked_though_the_pointer_has_nowhere_to_go() -> None:
     menu = Menu((29, 52), line("x" * 50, 0, 40), line("OK", 200, 80))
     assert click(menu, Click("OK")) == "clicked"

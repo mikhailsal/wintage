@@ -173,6 +173,8 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `drop`, `drop_at`, 
   lines, and either will do.
 - The first click takes about 5 s more: it looks for the pointer in the guest's memory. A ready
   point keeps what was found: click once before `ready`, and its runs click at once.
+- A guest too busy to read its mouse is waited for, 10 s (`has not read its mouse for 10 s`: look what it does, then click
+  again). `a program holds` it is no matter of time: a game that wants `turn` and `aim@`.
 - After a click the pointer stays there: a tooltip may come up, and a menu item under it lights up. A letter under it
   cannot be read (`Выпо�нить`). `click` moves it aside and looks again; `find` and `wait` do not, a timeout of `wait` tells of it.
   A tip that covers what is to be clicked is waited out: a text that is really gone is told some 7 s later for it.

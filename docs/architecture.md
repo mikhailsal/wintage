@@ -196,7 +196,16 @@
     place in its memory. The address is found by going to three corners of the screen (about 5 s,
     once for each start) and kept in `pointer.json` of the run; a ready point hands it on to its
     runs, whose memory is the same. An address is believed only after
-    it has followed a move, so one of an earlier start does no harm. No driver, no guest agent;
+    it has followed a move, so one of an earlier start does no harm. No driver, no guest agent.
+    Of the 4 to 9 addresses found so, one is the pointer's in Windows 95 and 98: it showed 175 of 176
+    moves, about 10 ms after they were sent. The others are copies, which a program makes when it
+    hears of a move. On a quiet desktop they are as quick, but with the sheet of a control panel in front
+    most of them stood still for good. So they are not counted: an address that stands still while another one
+    follows is forgotten, and where those left do not agree, a move of one pixel tells them apart. The
+    pointer has arrived only when all that are left say so. Nor is more sent than the guest has read: QEMU keeps
+    four reports of the mouse and adds up the rest, and Windows goes twice as far for a large one. A guest that
+    is busy is waited for, 10 s; then the message says that it has not read its mouse. One that reads it while
+    the pointer does not follow is refused as before;
   - `cells.py` does the same in a text mode, for a DOS program on the full screen. There each driver
     keeps the place in its own way, but the screen shows it: the driver exchanges the colours of the
     pointer's cell and puts them back when it leaves. So the pointer is sent to the corner, where it
@@ -242,7 +251,8 @@
     of the step itself comes first on stderr. A machine that stands still between turns runs for that
     first look, but stands still again before the note is made;
   - a text that is not found may have the pointer on it, left there by the last click: `covering.py`
-    puts it beside the text, at the same height (in the same item of a menu), for one more look.
+    puts it beside the text, at the same height (in the same item of a menu), for one more look: to the left
+    if it would lie on another text on the right only, such as the next tab of a sheet.
   - a drag (`Drop` in `clicking.py`) looks for its end before the button goes down, and once more if
     the end has changed while the pointer was on its way to the start. With the button down the
     pointer is only corrected, never sent to the corners, and it must have come to rest at the end.

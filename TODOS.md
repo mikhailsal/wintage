@@ -30,17 +30,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Effort:** S
 **Priority:** P4
 
-### The pointer does not come to its place now and then on Windows 95
-
-**What:** Find out why a click there ends with "the pointer is at 47,96 and does not come to 231,84", and wait it out if the guest was only busy.
-
-**Why:** Nothing is clicked and the step fails, though the next move comes through.
-
-**Context:** Seen 4 times on 2027-01-01, each at a click on a tab of a control panel sheet within 2 s after the last one (`control desk.cpl`, `main.cpl`, `mmsys.cpl`, `appwiz.cpl`), in a script that had opened some dozen of them; never on Windows 98 in the same script. Not looked into: a guess is that Windows 95 loads the page and takes no mouse meanwhile. `src/wintage/pointer.py` gives up after its tries.
-
-**Effort:** S
-**Priority:** P3
-
 ### A greeting of another computer is told now and then as no answer
 
 **What:** In `farvm.Line.ask`, read what has come from there also when the pipe to it is broken already.
@@ -125,6 +114,17 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Effort:** M
 **Priority:** P3
 **Depends on:** None
+
+### A turn may follow a copy of the pointer's place
+
+**What:** In `leading.py`, lead by the place in the memory that is the pointer's own, not by a copy that a program makes of it.
+
+**Why:** A copy stands still as soon as another window is in front. Then `turn` says "the pointer does not follow the mouse", though it does, and the next click takes 5 s more to look for the place again: a turn notes only the one place that it has chosen.
+
+**Context:** Measured on 2027-01-02, 8 turns each on a quiet desktop: Windows 95 chose a copy each time, Windows 98 in 7 of 8. `_choose` takes the first in the list of those that show three small moves at once, and with nothing else going on a copy is as quick as the pointer's own place. Only where a copy stands still can the two be told apart, so a turn would have to keep several and drop one when it stops, as `pointer.py` does. Each place costs 3 ms of the guest's time at every look.
+
+**Effort:** S
+**Priority:** P3
 
 ### A window dragged in a turn ends a pixel short now and then
 
@@ -632,6 +632,9 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Depends on:** None
 
 ## Completed
+
+### The pointer that did not come to its place on Windows 95
+**Completed:** 2027-01-02. The guest was not busy: programs keep copies of the pointer's place, and with another window in front they stood still and outvoted the right one. Now a place that stands still while another one follows is forgotten (`pointer.py`). Of 120 moves over control panel sheets in Windows 95, 9 were refused and 35 took more than 5 s; now none, 3 s at most. A guest that does not read its mouse is waited for, 10 s, and the message tells that from a pointer that is held. A pointer put aside to read what it covers no longer comes to lie on the next text (`covering.py`).
 
 ### Text in TrueType fonts outside web pages
 **Completed:** 2027-01-02. `text`, `find`, `wait` and `click` read ten usual TrueType faces, a DOS window among them, and any other one after `wintage fonts NAME --look x,y,w,h`, which finds the face and size of a text on the screen (`faces.py`, `facelook.py`). The letters are drawn by our own code as the guests draw them (`truetype.py`), not cut from the screen. Smoothed edges are not read.
