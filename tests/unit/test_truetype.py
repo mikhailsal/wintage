@@ -161,6 +161,7 @@ def test_damage_anywhere_is_told_as_such() -> None:
     for _ in range(2000):
         data = bytearray(whole[: chance.choice((len(whole), chance.randrange(len(whole))))])
         for _ in range(chance.choice((0, 1, 5))):
-            data[chance.randrange(len(data)) if data else 0 :][:1] = bytes([chance.randrange(256)])
+            if data:
+                data[chance.randrange(len(data))] = chance.randrange(256)
         with contextlib.suppress(FontError):
             draw(TrueTypeFile(bytes(data)), 10, "OLTl ")
