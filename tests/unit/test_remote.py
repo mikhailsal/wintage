@@ -41,7 +41,7 @@ OTHER = """
 import contextlib, sys, time
 from pathlib import Path
 from types import SimpleNamespace
-from wintage import cli, cli_recipe, targets, vm
+from wintage import cli, cli_input, cli_recipe, targets, vm
 from wintage.image import find
 from wintage.png import RgbImage
 from wintage.waiting import WaitResult, WaitTimeoutError
@@ -93,7 +93,7 @@ def play(vm, recipe, values, tell):
     outcome = SimpleNamespace(ok=ok, message="", frame=SEEN, screen=None)
     return SimpleNamespace(ok=ok, outcome=outcome, end="")
 
-cli.running = targets.running = cli_recipe.running = running
+cli.running = cli_input.running = targets.running = cli_recipe.running = running
 vm.put, cli_recipe.play = put, play
 cli_recipe.words_on_screen = lambda vm, outcome: "a menu"
 sys.exit(cli.main())

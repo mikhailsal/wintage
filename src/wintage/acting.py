@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from wintage.answers import told_rest
+from wintage.answers import told_nothing, told_rest, told_since
 from wintage.cells import text_mode
 from wintage.clicking import NO_BUTTON, Click, press, ready
 from wintage.fontfiles import FontsMissingError
@@ -24,7 +24,7 @@ from wintage.matching import SlowPatternError
 from wintage.pagelink import look_at_page
 from wintage.pointer import NOT_CLICKED, NotClickedError
 from wintage.qmp import QmpError
-from wintage.turns import BrokenOffError, Turn, awake, stands_still, take
+from wintage.turns import BrokenOffError, Turn, awake, runs_on, stands_still, take
 from wintage.typist import (
     NOT_TYPED,
     NOTHING_DONE,
@@ -144,14 +144,24 @@ def perform(vm: Vm, step: Step, sleep: Sleep = time.sleep) -> Outcome:
         undone = NOTHING_DONE if step.acts else ""
         return Outcome(ok=False, message=f"MACHINE STOPPED OR HUNG: {error}{undone}", frame=None)
     with awake(vm, still=still):
-        outcome, missed = _perform(vm, step, before, sleep)
+        outcome, missed, before = _perform(vm, step, before, sleep)
     if still and outcome.frame is not None:
-        with contextlib.suppress(QmpError, OSError):  # the picture of where it stands now
-            outcome = replace(outcome, frame=vm.frame())
-        outcome = replace(outcome, message=f"{outcome.message}; the machine stands still again")
+        outcome = _stopped_again(vm, before, outcome, outcome.frame)
     if told := tell(vm, missed, outcome.frame):  # a game does not run on for that
         outcome = replace(outcome, message=f"{outcome.message}; {told}")
     return outcome
+
+
+def _stopped_again(vm: Vm, before: RgbImage, outcome: Outcome, told: RgbImage) -> Outcome:
+    """Show where the machine stands now: some time went by since the look that is told about."""
+    message = outcome.message
+    with contextlib.suppress(QmpError, OSError):
+        frame = vm.frame()
+        if since := told_since(told, frame):
+            message = f"{message}; {since}"
+        outcome = replace(outcome, frame=frame, changed=diff_box(before, frame))
+    now = runs_on(vm) or "the machine stands still again"
+    return replace(outcome, message=f"{message}; {now}")
 
 
 def _take_turn(vm: Vm, turn: Turn, sleep: Sleep) -> Outcome:
@@ -177,8 +187,13 @@ def _take_turn(vm: Vm, turn: Turn, sleep: Sleep) -> Outcome:
     return Outcome(ok=True, message=message, frame=frames[-1], changed=changed, frames=frames)
 
 
-def _perform(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[Outcome, Missed | None]:
-    """Do it; return how it ended, and the click if it may have hit but a label."""
+def _perform(
+    vm: Vm, step: Step, before: RgbImage, sleep: Sleep
+) -> tuple[Outcome, Missed | None, RgbImage]:
+    """Do it; return how it ended, the click if it may have hit but a label, and the screen before.
+
+    That is the one just before the button went down, if it came to that.
+    """
     screen, came = None, False
     try:
         with telling_loss():
@@ -202,14 +217,14 @@ def _perform(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[Outcom
     except SlowPatternError as error:
         ok, message, frame = False, f"BAD PATTERN: {error}", None
     except MachineStateError as error:
-        return _dead(vm, before, f"MACHINE STOPPED OR HUNG: {error}"), None
+        return _dead(vm, before, f"MACHINE STOPPED OR HUNG: {error}"), None, before
     try:
         with telling_loss():
             frame = frame or vm.frame()
     except MachineStateError as error:  # it may be meant: the last words of a shutdown were seen
-        return Outcome(ok, f"{message}; then MACHINE STOPPED OR HUNG: {error}", None), None
+        return Outcome(ok, f"{message}; then MACHINE STOPPED OR HUNG: {error}", None), None, before
     outcome = Outcome(ok, message, frame, diff_box(before, frame), screen)
-    return outcome, unless_came(step.missed, step.wait if came else None)
+    return outcome, unless_came(step.missed, step.wait if came else None), before
 
 
 def give_input(
@@ -313,10 +328,11 @@ def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str
             if spec is None
             else replace(spec, change=True, stable=0.0)  # its fail_text counts from the start
         )
-        reaction = _reaction(vm, before, change, sleep)
-        if reaction is None:
+        try:
+            reaction = _reaction(vm, before, change, sleep)
+        except WaitTimeoutError as error:
             message = f"NOTHING CHANGED on the screen in {change.timeout:g} s after the input"
-            return spec is None, message, None
+            return spec is None, message + told_nothing(step), error.frame
         if spec is None:
             rest, frame = _settle(vm, sleep)
             return True, rest + told_rest(step, before, frame) + doubted, frame
@@ -343,14 +359,12 @@ def _only_stable(spec: WaitSpec | None) -> bool:
     return spec is None or not spec.has_condition
 
 
-def _reaction(vm: Vm, before: RgbImage, change: WaitSpec, sleep: Sleep) -> WaitResult | None:
-    """Wait for a first change after an input; None if there is none."""
+def _reaction(vm: Vm, before: RgbImage, change: WaitSpec, sleep: Sleep) -> WaitResult:
+    """Wait for a first change after an input."""
     try:
         return vm.wait(change, before, sleep)
     except UnwatchedError as error:  # a logo on the way, perhaps: the next wait will tell
         return error.result
-    except WaitTimeoutError:
-        return None
 
 
 def _settle(vm: Vm, sleep: Sleep) -> tuple[str, RgbImage | None]:

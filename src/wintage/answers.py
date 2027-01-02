@@ -24,10 +24,11 @@ if TYPE_CHECKING:
 # pressed, 3.5 % for two icons (one chosen, one no longer) and a tooltip that went, 7.5 % for a
 # small menu. In a game's menus a new screen was 35 % and more.
 LITTLE = 20
-DONE = (
-    "The click is done, do not repeat it: wait for what should come, or let some time pass "
+AGAIN = (
+    "do not repeat it: wait for what should come, or let some time pass "
     "(with a `turn` if the machine stands still) and look again"
 )
+DONE = f"The click is done, {AGAIN}"
 
 
 def told_rest(step: Step, before: RgbImage, after: RgbImage | None) -> str:
@@ -56,7 +57,7 @@ def _ends_with_click(step: Step) -> bool:
     """Tell whether a click is the last of the input: no drag, no mere move, nothing typed after."""
     if step.click is None or step.click.button == NO_BUTTON or step.click.drop:
         return False
-    return not (step.wheel or step.text or step.keys)
+    return not _after_click(step)
 
 
 def _changed(before: RgbImage, after: RgbImage) -> int:
@@ -71,19 +72,49 @@ def _changed(before: RgbImage, after: RgbImage) -> int:
     return pixels - differing.to_bytes(pixels, "big").count(0)
 
 
-def told_still(step: Step, name: str) -> str:
-    """Say that a machine between turns has stopped right after an input, before any answer."""
-    clicked = "the pointer is there"
-    if step.click and step.click.button != NO_BUTTON:
-        clicked = "the click is done"
+def told_nothing(step: Step) -> str:
+    """Say that an input is done though nothing has changed: a slow program may still answer."""
+    if step.click and step.click.button == NO_BUTTON and not _after_click(step):
+        return ""  # to point at a thing mostly changes nothing
+    done = _what_is_done(step)
+    return f". {done[0].upper()}{done[1:]}, {AGAIN}"
+
+
+def told_still(step: Step, name: str, loose: str = "") -> str:
+    """Say that a machine between turns has stopped right after an input, before any answer.
+
+    ``loose`` tells why it has not (``turns.runs_on``).
+    """
+    done = f"{_what_is_done(step)}: do not repeat it."
+    if loose:
+        return f"{done} {loose}"
+    return (
+        f"{done} The machine stands still again since then, so the program may not have answered "
+        f"yet: `turn {name} :0.3` (or longer; with the same --host, if you gave one) lets it go on "
+        "to its answer"
+    )
+
+
+def told_since(told: RgbImage | None, now: RgbImage | None) -> str:
+    """Say where the screen has changed since the look that a message is about."""
+    box = diff_box(told, now) if told and now else None
+    return f"since that look the screen has changed in {box}" if box else ""
+
+
+def _after_click(step: Step) -> bool:
+    return bool(step.wheel or step.text or step.keys)
+
+
+def _what_is_done(step: Step) -> str:
+    clicked = "the click is done"
+    if step.click and step.click.button == NO_BUTTON:
+        clicked = "the pointer is there"
+    elif step.click and step.click.drop:
+        clicked = "the drag is done"
     parts = (
         (step.click, clicked),
         (step.wheel, "the wheel is turned"),
         (step.text, "the text is typed"),
         (step.keys, "the keys are pressed"),
     )
-    done = ", ".join(words for given, words in parts if given)
-    return (
-        f"{done}: do not repeat it. The machine stands still again since then, so the program may "
-        f"not have answered yet: `turn {name} :0.3` (or longer) lets it go on to its answer"
-    )
+    return ", ".join(words for given, words in parts if given)

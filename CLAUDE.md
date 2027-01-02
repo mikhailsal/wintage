@@ -259,6 +259,7 @@ Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` 
   the move and says if the button went down. The moves after it were not made, nothing is pressed any more, the machine stands
   still. So it ends 2 s after the last report too if a program moves the pointer all the time, and after 20 s for one place. Look before you repeat a click: it may have hit something else. A game that hides the pointer or puts it back wants `aim@`.
 - `--frames 4` takes so many pictures (9 at most), evenly over the turn, to see how something moves: all in one PNG, in rows. In MCP each is a picture (`save_to`: all in one).
+- `THE MACHINE DOES NOT STAND STILL`: QEMU refused to stop it after an input or a wait, and the game goes on. `turn M` stops it.
 - `text`, `find`, `front`, `shot` and a mere look work while it stands still. `click`, `key`, `type`, `wait`, `put` and recipes let
   it run for as long as they take, and then it stands still again. In a test so do `vm.perform` and `vm.put`, but not
   `vm.press` or `vm.wait_for_text`: call `vm.turn(go_on=True)` before those.
@@ -299,7 +300,8 @@ Waiting (`wait`, and `click`/`key`/`type` with the same options):
   repeat it. The machine stands still again`: between turns the picture is taken before the program has answered, and
   `turn M :0.3 --shot PNG` (or longer) shows what came of it. `it differs in X,Y,W,H, and only a little`: perhaps just a
   button drawn pressed, and the next screen takes some seconds more; for a checkbox it is all there is. `but that may not come
-  from the click`: something moved by itself before it too. Wait for what should come, or look again later. Without such a word nothing is
+  from the click`: something moved by itself before it too, or the button went down so late that a tooltip may be the change
+  (the brackets at the end say which). `NOTHING CHANGED` is no reason either: a slow program may still answer. Wait for what should come, or look again later. Without such a word nothing is
   promised either: a large change may be the first of two. After a key only the place of the change is told.
 - `--change` after a click counts all that is drawn from the press on, a button that goes down too: that cannot be told from
   a checkbox. The message says where the change is: if it is only what you clicked, the new screen is yet to come. Better

@@ -6,9 +6,9 @@ import pytest
 from test_hover import ALWAYS, ITEM, NEXT, Guest, act, drawn
 
 from wintage.acting import Step
-from wintage.answers import DONE, told_rest, told_still
+from wintage.answers import AGAIN, DONE, told_nothing, told_rest, told_still
 from wintage.clicking import Click, Drop
-from wintage.image import Region
+from wintage.image import Region, diff_box
 from wintage.png import RgbImage
 from wintage.waiting import WaitSpec
 
@@ -72,9 +72,10 @@ def test_only_a_click_that_ends_the_input_has_a_button_to_draw_pressed(step: Ste
 
 
 def test_what_a_mere_move_lights_up_is_its_result() -> None:
-    outcome = act(Guest(lag=0.2, light=BUTTON), Step(click=Click(at=(20, 15), button="none")))
-    assert outcome.message.startswith(REST)
-    assert DONE not in outcome.message
+    move = Step(click=Click(at=(20, 15), button="none"))
+    before, after = drawn([]), drawn([BUTTON])
+    assert DONE in told_rest(Step(click=ITEM), before, after)
+    assert told_rest(move, before, after) == f"; it differs in {Region(*BUTTON)}"
 
 
 def test_a_wait_of_its_own_is_told_as_before() -> None:
@@ -109,6 +110,7 @@ def test_a_screen_of_another_size_is_a_change() -> None:
     [
         (Step(click=ITEM), "the click is done"),
         (Step(click=Click(at=(1, 2), button="none")), "the pointer is there"),
+        (Step(click=Click(at=(1, 2), drop=Drop(at=(90, 50)))), "the drag is done"),
         (Step(wheel=-2), "the wheel is turned"),
         (Step("x", ("ret",), click=ITEM), "the click is done, the text is typed, the keys are"),
     ],
@@ -119,7 +121,63 @@ def test_a_machine_between_turns_says_what_is_done_and_how_to_see_more(
     told = told_still(step, "win95@sc")
     assert told.startswith(done)
     assert ": do not repeat it." in told
-    assert "`turn win95@sc :0.3`" in told
+    assert "`turn win95@sc :0.3` (or longer; with the same --host, if you gave one)" in told
+
+
+@pytest.mark.parametrize(
+    ("step", "done"),
+    [
+        (Step(click=ITEM), "The click is done"),
+        (Step(click=ITEM, wait=WaitSpec(stable=1, timeout=5)), "The click is done"),
+        (Step(click=Click(at=(20, 15), drop=Drop(at=(90, 50)))), "The drag is done"),
+        (Step(keys=("ret",)), "The keys are pressed"),
+    ],
+)
+def test_nothing_changed_is_no_reason_to_do_it_again(step: Step, done: str) -> None:
+    """A program that takes six seconds to draw anything has not missed the click."""
+    message = act(Guest(lag=99, late=6), step).message
+    assert message == f"NOTHING CHANGED on the screen in 5 s after the input. {done}, {AGAIN}"
+
+
+def test_to_point_at_a_thing_mostly_changes_nothing() -> None:
+    assert told_nothing(Step(click=Click(at=(20, 15), button="none"))) == ""
+
+
+def test_where_nothing_has_changed_the_picture_shows_that() -> None:
+    told = 0
+    for hundredths in range(450, 560, 5):
+        guest = Guest(lag=99, late=hundredths / 100)
+        guest.cost = 0.1
+        outcome = act(guest, Step(click=ITEM))
+        if outcome.message.startswith("NOTHING CHANGED"):
+            told += 1
+            assert outcome.changed is None, hundredths
+    assert told
+
+
+class Late(Guest):
+    """Shows something else once it has been stopped."""
+
+    then: RgbImage
+
+    def _shown(self) -> RgbImage:
+        return self.then if self.did and self.state == "paused" else super()._shown()
+
+
+@pytest.mark.parametrize("wait", [None, WaitSpec(change=True, stable=1, timeout=9)])
+@pytest.mark.parametrize("then", [RgbImage(80, 40, bytes(9600)), drawn([]), drawn([NEXT])])
+def test_the_words_the_change_and_the_picture_belong_together(
+    then: RgbImage, wait: WaitSpec | None
+) -> None:
+    """Some time goes by from the last look to the stop, and a new video mode may come in it."""
+    guest = Late(lag=99, late=0)
+    guest.then, guest.state = then, "paused"
+    outcome = act(guest, Step(click=ITEM, wait=wait))
+    assert outcome.frame == then
+    assert outcome.changed == diff_box(drawn([]), then)
+    since = diff_box(drawn([NEXT]), then)
+    words = f"; since that look the screen has changed in {since}" if since else str(Region(*NEXT))
+    assert outcome.message.endswith(f"{words}; the machine stands still again")
 
 
 def test_a_change_of_one_colour_alone_counts() -> None:

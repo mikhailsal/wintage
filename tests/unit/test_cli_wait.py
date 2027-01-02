@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from wintage import cli
+from wintage import cli, cli_input
 from wintage.acting import Step
 from wintage.cli_wait import (
     EXIT_MACHINE,
@@ -103,7 +103,7 @@ def test_main_maps_failures_to_exit_codes(
     def fail(_workspace: object, _args: argparse.Namespace) -> int:
         raise error
 
-    monkeypatch.setattr(cli, "cmd_wait", fail)
+    monkeypatch.setattr(cli_input, "cmd_wait", fail)
     assert cli.main(["wait", "m", "--stable", "1"]) == code
     assert words in capsys.readouterr().err
 
