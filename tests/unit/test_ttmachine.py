@@ -8,7 +8,7 @@ import struct
 import time
 
 import pytest
-from tinyfont import BAR, STEM, Shape, TinyFont
+from tinyfont import BAR, STEM, Shape, TinyFont, composite
 from ttcode import code
 
 from wintage.sfnt import FontError, TrueTypeFile
@@ -100,6 +100,11 @@ def test_functions_are_called_and_repeated() -> None:
     assert stack_after(code(0, 1, "CALL", 3, 1, "LOOPCALL"), functions) == [20]
 
 
+def test_a_font_may_make_instructions_of_its_own() -> None:
+    functions = code(0x8F, "IDEF", 5, "ADD", "ENDF")
+    assert stack_after(code(1) + b"\x8f\x8f", functions) == [11]
+
+
 def test_a_stem_is_fitted_to_the_pixels() -> None:
     # Its left edge is rounded, the right one is put a whole number of pixels from there, and the
     # points that were not touched follow.
@@ -135,6 +140,14 @@ def test_a_point_between_two_others_keeps_its_proportion() -> None:
     # The bar (points 4 to 7) goes from 0 to 416, the stem from 83 to 166.
     program = code(4, 0, "SCFS", 7, 832, "SCFS", 4, "SRP1", 7, "SRP2", 0, "IP")
     assert moved(program, BOTH_GLYPH)[0] == (166, 0)
+
+
+def test_a_point_of_a_letter_made_of_others_stays_between_points_that_did_not_move() -> None:
+    # The two points of reference stand one above the other: nothing to take a proportion from.
+    program = code(0, "SRP1", 1, "SRP2", 2, "IP")
+    font = TinyFont().having(i=Shape(raw=composite((STEM_GLYPH, 0, 0), code=program), width=300))
+    (contour,) = Sizer(TrueTypeFile(font.file()), SIZE).outline(BOTH_GLYPH).contours
+    assert contour[2] == (RIGHT, TOP, True)
 
 
 def test_a_contour_and_a_whole_letter_follow_a_point() -> None:
@@ -185,13 +198,32 @@ def test_a_font_may_switch_its_instructions_off() -> None:
     assert moved(program, prep=code(1, 1, "INSTCTRL"))[0][0] == LEFT
 
 
+@pytest.mark.parametrize(("selector", "width"), [(1, 83), (2, 64), (3, 128), (0, 128)])
+def test_a_font_may_take_back_what_it_has_set_for_its_letters(selector: int, width: int) -> None:
+    # It wants nothing thinner than two pixels. Selector 1 is for letters with no instructions.
+    prep = code(128, "SMD", selector, selector, "INSTCTRL")
+    points = moved(code("SVTCA_X", 0, "MDAP_R", 2, "MDRP_MIN_RND"), prep=prep)
+    assert points[2][0] - points[0][0] == width
+
+
 def test_a_letter_does_not_change_the_values_for_the_next_one() -> None:
     spoil = Shape((STEM,), code(0, 999, "WCVTP", 0, 999, "WS"), 300)
-    reads = Shape((STEM,), code(0, 0, "MIAP"), 300)
+    reads = Shape((STEM,), code(0, 0, "MIAP", 1, 0, "RS", "SCFS"), 300)
     font = TinyFont(programs={"cvt ": CONTROL}).having(l=spoil, i=reads)
     sizer = Sizer(TrueTypeFile(font.file()), SIZE)
     sizer.outline(STEM_GLYPH)
-    assert sizer.outline(STEM_GLYPH + 1).contours[0][0][0] == LEFT
+    first, second, *_others = sizer.outline(STEM_GLYPH + 1).contours[0]
+    assert (first[0], second[0]) == (LEFT, 0)
+
+
+def test_a_letter_does_not_change_the_functions_of_the_next_one() -> None:
+    spoil = Shape((STEM,), code(1, "FDEF", "POP", "ENDF"), 300)
+    calls = Shape((STEM,), code(1, "CALL", 0, 20, "SCFS"), 300)
+    font = TinyFont(programs={"fpgm": code(1, "FDEF", "ENDF")}).having(l=spoil, i=calls)
+    sizer = Sizer(TrueTypeFile(font.file()), SIZE)
+    with pytest.raises(FontError, match="a letter defines a function"):
+        sizer.outline(STEM_GLYPH)
+    assert sizer.outline(STEM_GLYPH + 1).contours[0][0][0] == 20
 
 
 @pytest.mark.parametrize(
@@ -244,6 +276,19 @@ def test_loops_over_all_points_do_not_go_on_for_ever() -> None:
     with pytest.raises(FontError, match="do not come to an end"):
         Sizer(TrueTypeFile(font.file()), SIZE).outline(STEM_GLYPH)
     assert time.monotonic() - start < 5
+
+
+@pytest.mark.parametrize("instruction", ["IP", "SHP", "ALIGNRP", "SHPIX"])
+def test_points_that_one_instruction_moves_are_counted_one_by_one(instruction: str) -> None:
+    distance = (0,) if instruction == "SHPIX" else ()
+    points = (0,) * 200
+    once = code(*points, 200, "SLOOP", *distance, instruction)
+    font = TinyFont(stack=1000, programs={"fpgm": code(1, "FDEF") + once + code("ENDF")})
+    font = font.having(l=Shape((STEM,), code(260, 1, "LOOPCALL"), 300))
+    sizer = Sizer(TrueTypeFile(font.file()), SIZE)
+    # 260 times 200 points, each put on the stack, and moved.
+    with pytest.raises(FontError, match="do not come to an end"):
+        sizer.outline(STEM_GLYPH)
 
 
 def test_programs_of_any_bytes_end_soon() -> None:

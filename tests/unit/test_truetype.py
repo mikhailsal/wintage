@@ -5,13 +5,17 @@ from __future__ import annotations
 import contextlib
 import random
 import struct
+import time
 from dataclasses import replace
 
 import pytest
-from tinyfont import BAR, DOT, HOLE, Shape, TinyFont, composite
+from tinyfont import BAR, DOT, HOLE, STEM, Shape, TinyFont, composite
+from ttcode import code
 
+from wintage import ttbudget
 from wintage.sfnt import FontError, TrueTypeFile
 from wintage.truetype import draw
+from wintage.ttbudget import SpentError
 
 
 def saving(kind: int) -> bytes:
@@ -90,6 +94,14 @@ def test_a_part_thinner_than_a_pixel_is_drawn_only_if_the_font_wants_it() -> Non
     assert picture(one(*thin, code=saving(1)), "l") == [".#...."] * 5 + [".###.."]
 
 
+def test_a_font_may_take_back_that_thin_parts_are_drawn() -> None:
+    thin = ((160, 0), (160, 700), (190, 700), (190, 0))
+    font = one(thin, BAR)
+    assert len(picture(replace(font, programs={"prep": saving(0)}), "l")) == 7
+    taken_back = saving(0) + code(2, 2, "INSTCTRL")
+    assert len(picture(replace(font, programs={"prep": taken_back}), "l")) == 1
+
+
 def test_a_letter_that_reaches_out_of_its_cell_says_so() -> None:
     wide = ((-200, 0), (-200, 700), (500, 700), (500, 0))
     font = draw(TrueTypeFile(one(wide, HOLE, width=300).file()), 10, "l")
@@ -153,6 +165,58 @@ def test_an_endless_outline_is_refused() -> None:
     far = ((0, 0), (0, 30000), (30000, 30000), (30000, 0))
     with pytest.raises(FontError, match="larger than its size"):
         draw(TrueTypeFile(one(far).file()), 20, "l")
+
+
+ZIGZAG = tuple((x % 2 * 400, x % 2 * 1400) for x in range(200))
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        Shape((STEM,), code(5000, 0, "LOOPCALL")),  # instructions
+        Shape((ZIGZAG,)),  # crossings
+        Shape((tuple((x % 2, x % 3) for x in range(3000)),)),  # points
+        Shape(raw=composite(*[(5, 0, 0)] * 32)),  # parts
+    ],
+)
+def test_a_font_that_makes_too_much_work_is_refused_and_loses_no_letters(
+    shape: Shape, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ttbudget, "WORK", 250_000)
+    chars = [chr(ord("А") + number) for number in range(64)]
+    font = TinyFont(programs={"fpgm": code(0, "FDEF", "ENDF")})
+    one_more = replace(font, shapes={**font.shapes, "А": shape})
+    drawn = draw(TrueTypeFile(one_more.file()), 32, "OLА")
+    assert {char for glyph in drawn.glyphs for char in glyph.chars} == set("OLА")
+    many = replace(font, shapes={**font.shapes, **dict.fromkeys(chars, shape)})
+    with pytest.raises(SpentError, match="too much work"):
+        draw(TrueTypeFile(many.file()), 32, ["O", "L", *chars])
+
+
+def test_letters_of_a_size_that_no_screen_has_are_refused() -> None:
+    low = TinyFont(above=1, below=0)  # a cell of 16 rows, and letters of 11,200
+    with pytest.raises(FontError, match="up to 255 pixels, not at 16000"):
+        draw(TrueTypeFile(low.file()), 16000, "l")
+
+
+def test_rows_that_are_cut_off_are_not_filled_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ttbudget, "WORK", 100_000)  # a third of what all of its pixels would take
+    block = ((-2900, -2900), (-2900, 2900), (2900, 2900), (2900, -2900))
+    small = ((100, 0), (100, 40), (200, 40), (200, 10), (500, 10), (500, 0))
+    low = TinyFont(above=40, below=0).having(l=Shape((block,)), L=Shape((small,)))
+    font = draw(TrueTypeFile(low.file()), 250, "Ll")
+    block_glyph = next(glyph for glyph in font.glyphs if glyph.chars == "l")
+    assert set(block_glyph.columns) == {(1 << 10) - 1}
+
+
+def test_many_thin_parts_side_by_side_do_not_take_long() -> None:
+    # A stem between any two centres of 173 rows: a look at all of a row for each takes minutes.
+    places = [round(1000 * column / 96) for column in range(-280, 280)]
+    stems = tuple(((x - 2, 0), (x - 2, 1800), (x + 2, 1800), (x + 2, 0)) for x in places)
+    font = TinyFont(programs={"prep": saving(1)}).having(l=Shape(stems))
+    start = time.process_time()
+    draw(TrueTypeFile(font.file()), 96, "Ll")
+    assert time.process_time() - start < 15
 
 
 def test_damage_anywhere_is_told_as_such() -> None:

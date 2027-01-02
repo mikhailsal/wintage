@@ -56,12 +56,13 @@ class Sizer:
         """Run the programs that prepare the font for this size."""
         self._font = font
         self._machine = Machine(font, size)
+        self.budget = self._machine.budget
         self._dropouts = (False, 0)
         self._parts = 0
 
     def outline(self, glyph: int) -> Outline:
         """Return an outline after its instructions."""
-        self._parts = 0
+        self._parts = self._machine.steps = 0
         zone = self._fitted(glyph, 0)
         origin = zone.now[-PHANTOMS][0]
         contours, start = [], 0
@@ -106,6 +107,7 @@ class Sizer:
     def _scaled(self, places: list[tuple[int, int]]) -> Zone:
         """Return points of the design at this size; the last two are the phantom ones in x."""
         places = [*places, (0, 0), (0, 0)]
+        self.budget.spend(len(places))
         zone, scaled = Zone(len(places)), self._machine.scaled
         zone.design = [list(place) for place in places]
         zone.scaled = [[scaled(x), scaled(y)] for x, y in places]
@@ -124,7 +126,7 @@ class Sizer:
             raise FontError(f"a letter has {count} points")
         at = 10 + 2 * contours
         length = table.word(at)
-        code = table.part(at + 2, length)
+        code = bytes(table.part(at + 2, length))
         flags, at = _flags(table, at + 2 + length, count)
         across, at = _coordinates(table, at, flags, (X_BYTE, X_SAME))
         upwards, _at = _coordinates(table, at, flags, (Y_BYTE, Y_SAME))
@@ -162,6 +164,7 @@ class Sizer:
     def _add(self, letter: Zone, zone: Zone, part: Part) -> None:
         """Put a part at its place."""
         points = len(zone) - PHANTOMS
+        self.budget.spend(points)
         places = zone.now[:points]
         xx, xy, yx, yy = part.matrix
         if part.matrix != (ONE, 0, 0, ONE):
@@ -240,4 +243,4 @@ def _parts(table: Table) -> tuple[list[Part], bytes]:
             matrix, at = (xx, xy, yx, yy), at + 8
         parts.append(Part(flags, glyph, first, second, matrix))
     length = table.word(at) if flags & INSTRUCTIONS else 0
-    return parts, table.part(at + 2, length) if length else b""
+    return parts, bytes(table.part(at + 2, length)) if length else b""

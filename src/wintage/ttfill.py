@@ -12,6 +12,7 @@ the box around the outline, as the letters that Windows 95 and 98 draw show.
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from itertools import pairwise
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -21,6 +22,7 @@ from wintage.ttpoints import PIXEL
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from wintage.ttbudget import Budget
     from wintage.ttoutline import Outline, Point
 
 CENTRE = PIXEL // 2
@@ -28,7 +30,9 @@ CLOSE = 1e-6  # of 1/64 of a pixel: the same place, for numbers that were divide
 NO_DROPOUTS = (2, 3, 6, 7)  # kinds of SCANTYPE
 WITH_TIPS = (0, 4)
 IN_THE_MIDDLE = (4, 5)
-CROSSINGS = 200_000  # of one letter with rows and columns; real ones have some hundreds
+CROSSINGS = 200_000  # of one letter with rows or columns; real ones have some hundreds
+A_CROSSING = 3  # units of work: found, sorted, and looked at again for thin parts
+PIXELS_A_UNIT = 8  # of a row, for a unit of work
 ALL_SIDES = 2  # an outline that goes on crosses the sides of a square so often
 
 Pixel = tuple[int, int]
@@ -43,23 +47,27 @@ class Crossing(NamedTuple):
     upwards: int  # 1 or -1
 
 
-def fill(outline: Outline, reach: int) -> set[Pixel]:
+def fill(outline: Outline, reach: int, rows: range, budget: Budget) -> set[Pixel]:
     """Return the pixels of a letter: x from its origin, y up from the baseline.
 
-    A letter that goes further than ``reach`` pixels is refused.
+    Only those in ``rows`` are made, and a few beside them. A letter that goes further than
+    ``reach`` pixels is refused.
     """
     if any(max(abs(x), abs(y)) > reach * PIXEL for line in outline.contours for x, y, _ in line):
         raise FontError("a letter is many times larger than its size")
     pieces = [piece for contour in outline.contours for piece in _pieces(contour)]
     if not pieces:
         return set()
-    grid = _Grid(pieces)
-    drawn = set()
+    grid = _Grid(pieces, budget)
+    drawn: set[Pixel] = set()
     for row in grid.lines(1):
-        for start, end in grid.spans(1, row):
-            drawn |= {(x, row) for x in range(_after(start), _before(end) + 1)}
-        for start, end in grid.spans(1, row, touching=True):
-            drawn |= {(x, row) for x in range(_after(start), _before(end) + 1)}
+        if not rows.start - 1 <= row <= rows.stop:  # the thin parts look at the row next to them
+            continue
+        for touching in (False, True):
+            for start, end in grid.spans(1, row, touching=touching):
+                columns = range(_after(start), _before(end) + 1)
+                budget.spend(len(columns) // PIXELS_A_UNIT)
+                drawn.update((x, row) for x in columns)
     if outline.dropouts and outline.dropout_kind not in NO_DROPOUTS:
         for axis in (1, 0):
             _save_thin_parts(grid, axis, outline.dropout_kind, drawn)
@@ -90,8 +98,9 @@ def _save_thin_parts(grid: _Grid, axis: int, kind: int, drawn: set[Pixel]) -> No
 class _Grid:
     """An outline on the grid of pixel centres. Axis 1 stands for rows, 0 for columns."""
 
-    def __init__(self, pieces: list[Piece]) -> None:
+    def __init__(self, pieces: list[Piece], budget: Budget) -> None:
         self._pieces = pieces
+        self._budget = budget
         self.box = []  # the first and the last column and row that a pixel may be drawn in
         for axis in (0, 1):
             places = [place[axis] for piece in pieces for place in piece]
@@ -112,6 +121,7 @@ class _Grid:
             work += len(lines)
             if work > CROSSINGS:
                 raise FontError("the outline of a letter goes up and down too often")
+            self._budget.spend(1 + A_CROSSING * len(lines))
             for line in lines:
                 level = line * PIXEL + CENTRE
                 found.setdefault(line, []).extend(_crossings(piece, axis, level, touching=touching))
@@ -160,8 +170,14 @@ class _Grid:
 
     def _between(self, axis: int, line: int, before: int) -> int:
         """Count the crossings of a row or column between two neighbouring centres."""
-        start = before * PIXEL + CENTRE
-        return sum(start < one.at <= start + PIXEL for one in self.crossings(axis, line))
+        start = float(before * PIXEL + CENTRE)
+        crossings = self.crossings(axis, line)
+        first = bisect_right(crossings, start, key=_place)
+        return bisect_right(crossings, start + PIXEL, first, key=_place) - first
+
+
+def _place(crossing: Crossing) -> float:
+    return crossing.at
 
 
 def _after(place: float) -> int:

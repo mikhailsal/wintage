@@ -167,7 +167,7 @@ class Settings(Mover):
         selector, value = self.pop(), self.pop()
         if selector == 1:
             self.graphics.instruct = not value
-        else:
+        elif selector == 2:  # noqa: PLR2004 - later ones are for letters with smoothed edges
             self.graphics.from_prep = not value
 
     def coordinate(self, code: int) -> None:

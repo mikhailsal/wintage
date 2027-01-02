@@ -15,7 +15,8 @@ interface.
   (regular expressions with a time limit), `fonts.py`, `faces.py` (letters of TrueType fonts kept for a machine), `facelook.py` (which one
   is a text written in?), `truetype.py` (letters of a TrueType font as Windows 9x draws them),
   `sfnt.py` (its file), `ttoutline.py` (an outline fitted to a size), `ttmachine.py`, `ttstate.py` and `ttmoves.py` (the instructions
-  that do it), `ttpoints.py` (their arithmetic), `ttfill.py` (pixels), `keys.py`, `png.py`,
+  that do it), `ttpoints.py` (their arithmetic), `ttfill.py` (pixels), `ttbudget.py` (how much work a font may make),
+  `keys.py`, `png.py`,
   `layouts.py` (US and Russian), `typist.py` (the guest's layout: read, changed),
   `fontfiles.py` (fonts from the machine's disk), `machine.py` (definitions), `workspace.py`,
   `waiting.py` (waits on the screen and on the active window), `stillness.py` (changes, stillness, blinking cursors),

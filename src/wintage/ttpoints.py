@@ -141,7 +141,11 @@ class Graphics:
     dropout_kind: int = 0
 
     def for_letter(self) -> Graphics:
-        """Return the state a letter begins with: vectors, zones and the loop start afresh."""
+        """Return the state a letter begins with: vectors, zones and the loop start afresh.
+
+        If ``prep`` says that what it has set does not count, that goes for thin parts too, as the
+        specification has it. No font of Windows 95 or 98 says so: it was not compared.
+        """
         source = self if self.from_prep else Graphics()
         return replace(
             source,
@@ -152,6 +156,4 @@ class Graphics:
             zones=[1, 1, 1],
             loop=1,
             instruct=self.instruct,
-            dropouts=self.dropouts,
-            dropout_kind=self.dropout_kind,
         )
