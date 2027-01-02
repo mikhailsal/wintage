@@ -81,6 +81,7 @@ class Leader:
     _chosen: bool = False  # in this turn: nobody has noted yet which one is the quickest
     _sure: bool = False  # what the guest makes of a unit was seen in this turn
     _end: float = math.inf  # of the time for the place that it goes to now
+    _still: set[Spot] = field(default_factory=set)  # has made none of the moves of `_choose`
     _follows: bool = False  # it has followed a move of this turn: the place is the pointer's
 
     def prepare(self, places: Sequence[Place]) -> None:
@@ -164,6 +165,10 @@ class Leader:
     def _prove(self, place: Place) -> None:
         """See that all agree, or else bring it there as a `click` does. That forgets the copies."""
         if self._all_say(place, AGREES):
+            return
+        # A place that made none of three moves in a row, which another made, is no pointer.
+        self._all = [s for s in self._all if s not in self._still or s.read(self.vm) == place]
+        if self._all_say(place):
             return
         left = max(0.0, self._end - time.monotonic())
         pointer = Pointer(self.vm, self.sleep, search=False, seconds=left)
@@ -284,7 +289,7 @@ class Leader:
         room = sum(PROBE[:2])  # on that side of the goal, if the pointer is there already
         side = 1 if way >= room or (abs(way) < room and place[0] < room) else -1
         for turned in SIDES:
-            quick = self._spots
+            quick, self._still = self._spots, set(self._all)
             for way in PROBE:
                 if quick:
                     quick = self._followers(quick, way * side * turned)
@@ -295,7 +300,8 @@ class Leader:
 
     def _followers(self, spots: list[Spot], way: int) -> list[Spot]:
         """Return the spots that are the first to go this way; none if nothing does."""
-        before = [spot.read(self.vm) for spot in spots]
+        stood = {spot: spot.read(self.vm) for spot in self._all}
+        before = [stood[spot] for spot in spots]
         self._send(way, 0)
         self.taken()
         end = time.monotonic() + LATE_S
@@ -303,6 +309,7 @@ class Leader:
             now = [spot.read(self.vm) for spot in spots]
             seen = zip(spots, before, now, strict=True)
             if quick := [spot for spot, old, at in seen if at == (old[0] + way, old[1])]:
+                self._still = {spot for spot in self._still if spot.read(self.vm) == stood[spot]}
                 return quick
             self.sleep(LOOK_S)
         return []

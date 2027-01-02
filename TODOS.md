@@ -121,7 +121,7 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 **Why:** Each is a click beside its place, or a message that is not quite right.
 
-**Context:** In a turn the place that leads is proven by one move only, not by three as in a click: with a copy more than 0.5 s late and reports that get lost, 3 of 9,600 simulated turns went beside and were told as done (0 of 19,200 with copies up to 0.4 s late, the most ever measured). A turn gives up, and presses nothing, if a dead copy stands in a corner of the screen and the guest takes 0.5 s for a move. Left as they are: a `pointer.json` that fits a loaded state by chance (`Vm.load` only), limits of time that are overrun by 0.3-4 s, and a turn whose last `stop` QEMU refuses.
+**Context:** In a turn the place that leads is proven by one move only, not by three as in a click: with a copy more than 0.5 s late and reports that get lost, 6 of 9,600 simulated turns went beside and were told as done (0 of 19,200 with copies up to 0.4 s late, the most ever measured). A turn gives up, and presses nothing, if a dead copy stands in a corner of the screen and the guest takes 0.5 s for a move. Left as they are: a `pointer.json` that fits a loaded state by chance (`Vm.load` only), limits of time that are overrun by 0.3-4 s, and a turn whose last `stop` QEMU refuses.
 
 **Effort:** S
 **Priority:** P4

@@ -129,8 +129,8 @@
     plugged in), so it goes out in two halves. Of the places in the memory that follow the pointer, some are copies
     that are 0.2 s late or more: the first turn waits 0.5 s for them, goes two pixels aside and back, and is led by the
     one place that shows it first. That may be a quick copy, so the others stay noted, and before a button all of them must
-    say the goal. They are read while the guest stands still, which costs it no time, and looked at again for 0.25 s if one is late. If
-    they do not agree then, the pointer is brought there as by a `click` (`pointer.py`), which forgets what is proven to be a
+    say the goal. They are read while the guest stands still, which costs it no time, and looked at again for 0.25 s if one is late. A
+    place that has made none of the moves by which the quickest was chosen is dropped then. If the rest do not agree, the pointer is brought there as by a `click` (`pointer.py`), which forgets what is proven to be a
     copy: 0.5-2 s, once. A button comes to the guest after the moves before it, so the place is looked at
     once more while the button is down: if none of them says it any more, the turn is broken off, and a drag called off;
   - saved states: HMP `savevm`/`loadvm` inside the qcow2 disk.

@@ -685,6 +685,20 @@ def test_to_ask_all_places_costs_the_guest_no_time(crowd: Crowd, copies: int) ->
     assert crowd.now - now < 0.2
 
 
+def test_a_dead_place_in_the_note_costs_the_first_turn_little(crowd: Crowd) -> None:
+    """As in a ready point: nobody has noted the quickest place, and one does not move any more."""
+    pointer = Pointer(crowd, crowd.sleep)
+    pointer.note(pointer.spots((WIDTH, HEIGHT)).spots)
+    crowd.copies[0].at, crowd.copies[0].deaf = (700, 89), True
+    now = crowd.now
+    outcome = play(crowd, "click@90,60")
+    assert outcome.ok, outcome.message
+    assert crowd.now - now < 1.1  # 0.5 s of it is the rest before one is chosen
+    finish(crowd)
+    assert crowd.buttons == [("down", (90, 60)), ("up", (90, 60))]
+    assert noted(crowd) == {OWN, *COPIES[1:]}
+
+
 @pytest.mark.parametrize("seed", range(20))
 def test_what_is_told_of_a_turn_is_true(crowd: Crowd, seed: int) -> None:
     """The copies are late or do not move, and no program moves the pointer."""
