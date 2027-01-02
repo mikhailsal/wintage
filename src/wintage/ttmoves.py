@@ -317,10 +317,12 @@ class Mover:
                 self._shift(zone, point, shift, touch=True)
 
     def shift_zone(self, code: int) -> None:
-        """SHZ: the same for all points of a zone."""
-        self.pop()
+        """SHZ: the same for all points of a zone, that on the stack and not that of a pointer."""
+        number = self.pop()
+        if number not in (0, 1):
+            raise FontError(f"an instruction asks for zone {number}")
         shift, source = self._shift_of(code)
-        zone = self.zone(2)
+        zone = self.letter if number else self.twilight
         self.count(len(zone))
         for point in range(len(zone) - (0 if zone is self.twilight else PHANTOMS)):
             if (zone, point) != source:

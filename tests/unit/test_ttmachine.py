@@ -146,6 +146,13 @@ def test_a_contour_and_a_whole_letter_follow_a_point() -> None:
     assert everything == [(x + 64, y) for x, y in before]
 
 
+def test_a_zone_follows_a_point_by_its_number() -> None:
+    # The zone pointers still lead to the letter: only the point of reference has moved.
+    before = moved(b"")
+    program = code(0, "SRP2", 0, 64, "SHPIX", 0, "SHZ")
+    assert moved(program) == [(before[0][0] + 64, before[0][1]), *before[1:]]
+
+
 def test_a_point_is_put_where_two_lines_meet() -> None:
     # The left side of the stem and the lower side of the bar.
     program = code(2, 0, 1, 4, 7, "ISECT")
@@ -206,6 +213,7 @@ def test_a_letter_does_not_change_the_values_for_the_next_one() -> None:
         (code(-1, 5, "WS"), "writes to place -1"),
         (code(-1, "MDAP"), "asks for point -1"),
         (code(2, "SZP0"), "asks for zone 2"),
+        (code(2, "SHZ"), "asks for zone 2"),
         (code(0xFF, "SROUND"), "rounding that is not defined"),
         (b"\x41\x09\x00", "in the middle of an instruction"),
         (b"\x40", "in the middle of an instruction"),
