@@ -296,7 +296,7 @@ class Vm:
     ) -> None:
         """Press a mouse button where the pointer is, once or twice, and release it.
 
-        If that is not ``at``, a NotClickedError says so, and whether the button went down.
+        If that is not ``at``, a NotClickedError says so; a PressedError once the button went down.
         """
         press_at(self, button, sleep or time.sleep, double=double, at=at)
 

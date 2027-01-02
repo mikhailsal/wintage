@@ -12,7 +12,7 @@ from wintage.clicking import Click
 from wintage.covering import DRAWN_S
 from wintage.holding import COMBO_HOLD_S, REPEAT_AFTER_S, REPEAT_S
 from wintage.machine import parse_machine
-from wintage.mouse import BUTTON_HOLD_S, DONE_S, DOUBLE_PAUSE_S, DROP_S, NOTCH_S
+from wintage.mouse import BUTTON_HOLD_S, DOUBLE_PAUSE_S, DROP_S, NOTCH_S
 from wintage.png import RgbImage
 from wintage.pointer import NotClickedError
 from wintage.qemu import machine_paths
@@ -427,9 +427,10 @@ def test_a_click_presses_where_the_pointer_was_brought(
 ) -> None:
     frame = RgbImage(1, 1, bytes(3))
     monkeypatch.setattr(Vm, "frame", lambda _vm: frame)
+    monkeypatch.setattr("wintage.mouse.text_mode", lambda _vm, _frame: True)  # nobody can look
     monkeypatch.setattr(Vm, "move_to", lambda _vm, place, _sleep: keyboard.log.append(str(place)))
     vm.click(at=(5, 6), button="right")
-    assert keyboard.log == ["(5, 6)", DRAWN_S, "+right", BUTTON_HOLD_S, "-right", DONE_S]
+    assert keyboard.log == ["(5, 6)", DRAWN_S, "+right", BUTTON_HOLD_S, "-right"]
 
 
 class Way:
@@ -450,11 +451,11 @@ class Way:
     def is_at(self, _place: tuple[int, int]) -> bool:
         return True
 
-    def watch(self, _place: tuple[int, int]) -> None:
-        pass
+    def is_gone(self, _place: tuple[int, int]) -> bool:
+        return False
 
-    def stayed(self, _place: tuple[int, int]) -> bool:
-        return True
+    def limited(self, _what: str) -> contextlib.AbstractContextManager[None]:
+        return contextlib.nullcontext()
 
     def wait_read(self) -> None:
         pass
@@ -478,7 +479,7 @@ PICKED = ["+left", BUTTON_HOLD_S, "to 3,4", DROP_S]
 @pytest.mark.usefixtures("way")
 def test_a_drag_keeps_the_button_down_on_its_way(vm: Vm, keyboard: Keyboard) -> None:
     vm.drag_to((3, 4), "left", keyboard.sleep)
-    assert keyboard.log == [*PICKED, "-left", DONE_S]
+    assert keyboard.log == [*PICKED, "-left"]
 
 
 @pytest.mark.parametrize("error", [NotClickedError("stuck"), KeyboardInterrupt()])
@@ -487,7 +488,9 @@ def test_a_drag_given_up_drops_nothing(
 ) -> None:
     """Let go of half-way, a file would be moved to where the pointer came to."""
     way.error = error
-    with pytest.raises(type(error), match="called off: stuck" if str(error) else None):
+    with pytest.raises(
+        type(error), match="called off: the button went down, but stuck" if str(error) else None
+    ):
         vm.drag_to((3, 4), "left", keyboard.sleep)
     assert keyboard.log == [*PICKED, "+esc", "-esc", "-left"]
 

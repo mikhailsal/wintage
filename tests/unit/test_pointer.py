@@ -102,7 +102,8 @@ def test_the_pointer_comes_exactly_whatever_the_guest_makes_of_the_moves(
     for place in ((300, 180), (3, 5), (150, 100), (151, 100), (0, 0), (WIDTH - 1, HEIGHT - 1)):
         go(guest, *place)
         assert guest.place == place
-    assert guest.searches == 1  # the memory is searched once
+    # The memory is searched once; the move that ends this may get lost, and is made again.
+    assert guest.looked <= (3 if loses else 2)
 
 
 def test_it_tells_how_long_ago_the_last_move_was(
@@ -419,7 +420,7 @@ def test_a_guest_that_reads_no_mouse_for_long_is_told(
     Pointer(guest, guest.sleep).move_to((20, 20))
     start = guest.clock
     guest.until = start + 100
-    with pytest.raises(NotClickedError, match="has not read its mouse for 10 s: it is busy"):
+    with pytest.raises(NotClickedError, match="has not read all of its mouse for 10 s: it is busy"):
         Pointer(guest, guest.sleep).move_to((300, 180))
     assert guest.clock < start + READ_S + 1
     assert noted(paths) == {PLACE, WIDE}  # nothing is forgotten for it

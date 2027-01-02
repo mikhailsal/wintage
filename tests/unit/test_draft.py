@@ -449,6 +449,8 @@ def test_a_page_seen_when_an_input_was_refused_or_a_look_failed_is_known() -> No
     clicked = Entry(click, ok=True, message="", before=new, after=new)
     _, (first, _second) = draft(went, refused, clicked)
     assert first["until_text"] == "Your orders"
+    doubt = Entry(click, ok=False, message="CLICK IN DOUBT: it went down", before=new, after=new)
+    assert len(draft(went, doubt)[1]) == 2  # something may have come of it
     broken = Entry({"until_text": "x"}, ok=False, message="", before=new, after=None)
     _, (first,) = draft(went, broken)
     assert first["until_text"] == "Your orders"

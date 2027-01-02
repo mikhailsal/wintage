@@ -22,7 +22,7 @@ from wintage.labels import Missed, look, tell, unless_came
 from wintage.layouts import check_text
 from wintage.matching import SlowPatternError
 from wintage.pagelink import look_at_page
-from wintage.pointer import NOT_CLICKED, NotClickedError
+from wintage.pointer import NotClickedError
 from wintage.qmp import QmpError
 from wintage.turns import BrokenOffError, Turn, awake, runs_on, stands_still, take
 from wintage.typist import (
@@ -211,7 +211,7 @@ def _perform(
         ok, message, frame = False, f"SCREEN NOT READ: {error}", error.frame
         came = error.came
     except NotClickedError as error:
-        ok, message, frame = False, f"{NOT_CLICKED}: {error}", None
+        ok, message, frame = False, f"{error.begins}: {error}", None
     except NotTypedError as error:
         ok, message, frame = False, f"{NOT_TYPED}: {error}", None
     except SlowPatternError as error:

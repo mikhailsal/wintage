@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from random import Random
 
     from wintage.qemu import MachinePaths
+    from wintage.textscreen import TextScreen
 
     Place = tuple[int, int]
 
@@ -38,6 +39,18 @@ class Copy:
     coming: list[tuple[float, Place]] = field(default_factory=list)
 
 
+@dataclass
+class Button:
+    """A button that went down or up."""
+
+    what: str
+    sent: float  # when
+    said: dict[int, Place]  # by each place in the memory, when it was sent
+    still: float  # so long they had said so
+    done: float = float("inf")
+    at: Place | None = None  # where the pointer was when it was done
+
+
 class Crowd:
     """The guest, its clock, and what was pressed where. It is its own QMP client."""
 
@@ -57,8 +70,15 @@ class Crowd:
         self.home: Place | None = None  # a program puts the pointer back there
         self.every_s, self.next_back = 0.05, 0.0
         self.copies_hear_of_it = False  # when the pointer is put back
+        self.jumps = 0.0  # how often a program moves the pointer when a button goes down or up
+        self.jump_s = 0.0  # so long after it; 0: just before the button has its effect
+        self.jump_at = float("inf")
+        self.meddled: list[float] = []  # when a program moved it
+        self.changed = 0.0  # when anything in the memory last did
         self.buttons: list[tuple[str, Place]] = []
+        self.events: list[Button] = []  # the same in full
         self.searches = self.reports = 0
+        self.dos: TextScreen | None = None
         self.unanswered, self.holds, self.owed = False, 0, []  # type: ignore[var-annotated]
 
     @property
@@ -81,6 +101,7 @@ class Crowd:
         times += [self.next_read] if self.sent else []
         times += [self.read[0][0]] if self.read else []
         times += [self.next_back] if self.home else []
+        times += [self.jump_at]
         return min(times, default=float("inf"))
 
     def rest(self) -> None:
@@ -100,18 +121,37 @@ class Crowd:
         if self.home and self.now >= self.next_back:
             self.next_back = self.now + self.every_s
             if self.pointer != self.home:
-                self.pointer = self.home
-                if self.copies_hear_of_it:
-                    self._tell()
+                self.meddle(self.home)
+        if self.now >= self.jump_at:
+            self.jump_at = float("inf")
+            self.meddle((self.rnd.randrange(WIDTH), self.rnd.randrange(HEIGHT)))
         for copy in self.copies:
             if copy.deaf and self.now >= copy.wakes:
                 copy.deaf, copy.at, copy.coming = False, self.pointer, []
+                self.changed = self.now
             while copy.coming and copy.coming[0][0] <= self.now:
                 copy.at = copy.coming.pop(0)[1]
+                self.changed = self.now
+
+    def meddle(self, place: Place) -> None:
+        """Let a program put the pointer somewhere."""
+        self.pointer = place
+        self.meddled.append(self.now)
+        self.changed = self.now
+        if self.copies_hear_of_it:
+            self._tell()
 
     def _do(self, report: tuple[int, int] | str) -> None:
         if isinstance(report, str):
+            if before := self.rnd.random() < self.jumps and self.jump_s == 0:
+                self.meddle((self.rnd.randrange(WIDTH), self.rnd.randrange(HEIGHT)))
             self.buttons.append((report, self.pointer))
+            if report != "esc":
+                event = next(each for each in self.events if each.at is None)
+                event.done, event.at = self.now, self.pointer
+            if not before and self.rnd.random() < self.jumps:
+                self.jump_at = self.now + self.jump_s
+            self.changed = self.now
             for copy in self.copies:
                 if copy.scratch:
                     copy.at, copy.coming = self.rnd.choice(JUNK), []
@@ -124,6 +164,7 @@ class Crowd:
                 max(0, min(HEIGHT - 1, self.pointer[1] + y)),
             )
             self._tell()
+            self.changed = self.now
 
     def _tell(self) -> None:
         for copy in self.copies:
@@ -139,7 +180,12 @@ class Crowd:
         self.sleep(ASK_S)
         for event in arguments["events"]:
             if event["type"] == "btn":
-                self.sent.append("down" if event["data"]["down"] else "up")
+                what = "down" if event["data"]["down"] else "up"
+                said = {OWN: self.pointer} | {
+                    a: c.at for a, c in zip(COPIES, self.copies, strict=True)
+                }
+                self.events.append(Button(what, self.now, said, self.now - self.changed))
+                self.sent.append(what)
             elif event["type"] == "key":
                 self.sent.append("esc")
         return {}
@@ -160,8 +206,8 @@ class Crowd:
     def frame(self) -> RgbImage:
         return RgbImage(WIDTH, HEIGHT, bytes(3 * WIDTH * HEIGHT))
 
-    def text_screen(self) -> None:
-        return None
+    def text_screen(self) -> TextScreen | None:
+        return self.dos
 
     def _memory(self) -> bytearray:
         memory = bytearray(4096)

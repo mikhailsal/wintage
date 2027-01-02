@@ -181,8 +181,8 @@ def test_a_pointer_that_cannot_be_moved_does_not_hide_the_reason() -> None:
 def test_a_guest_too_busy_to_move_the_pointer_aside_is_told_at_once() -> None:
     """The text is there: "is not on the screen" would be wrong, and a second try 10 s more."""
     menu = Menu((29, 52), RUN)
-    menu.stuck = BusyGuestError("the guest has not read its mouse for 10 s")
-    assert click(menu, Click("Run")).startswith("NOT CLICKED: the guest has not read its mouse")
+    menu.stuck = BusyGuestError("the guest has not read all of its mouse")
+    assert click(menu, Click("Run")).startswith("NOT CLICKED: the guest has not read all of its")
     assert menu.tried == 1
 
 

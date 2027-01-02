@@ -4,15 +4,25 @@ from __future__ import annotations
 
 import contextlib
 import json
+from dataclasses import dataclass, field
 from random import Random
 from typing import TYPE_CHECKING, cast
 
 import pytest
 from crowd import COPIES, HEIGHT, OWN, WIDTH, Copy, Crowd
 
-from wintage.mouse import DROP_S, drag, press_at
-from wintage.pointer import KNOWN, WAY_S, BusyGuestError, NotClickedError, Pointer
+from wintage.mouse import BUTTON_HOLD_S, DOUBLE_PAUSE_S, DROP_S, drag, press_at
+from wintage.pointer import (
+    KNOWN,
+    NOT_CLICKED,
+    WAY_S,
+    BusyGuestError,
+    NotClickedError,
+    Pointer,
+    PressedError,
+)
 from wintage.qemu import machine_paths
+from wintage.textscreen import TextScreen, VideoState
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -22,13 +32,15 @@ if TYPE_CHECKING:
 
     Place = tuple[int, int]
 
+LOOK_S = 0.015  # to read all places one after another, and to send the button
 
-def click(guest: Crowd, place: Place) -> bool:
+
+def click(guest: Crowd, place: Place, presses: int = 1) -> bool:
     """Click as `Vm.click` does; tell whether that is told as done."""
     try:
         Pointer(guest, guest.sleep).move_to(place)
         guest.sleep(guest.rnd.choice((0.05, 0.3, 1.0)))  # the screen is read
-        press_at(cast("Vm", guest), "left", guest.sleep, double=False, at=place)
+        press_at(cast("Vm", guest), "left", guest.sleep, double=presses == 2, at=place)
     except NotClickedError:
         return False
     return True
@@ -57,6 +69,9 @@ def stir(guest: Crowd) -> None:
     guest.does_s = rnd.choice((0.005, 0.05, 0.3))
     guest.home, guest.every_s = None, rnd.choice((0.05, rnd.uniform(0.02, 3)))
     guest.copies_hear_of_it = rnd.random() < 0.5
+    guest.jumps = rnd.choice((0, 0, 0, 0.5))
+    guest.jump_s = rnd.choice((0, 0.001, rnd.uniform(0, 0.2)))
+    guest.jump_at = float("inf")
     if rnd.random() < 0.3:
         x, y = guest.pointer
         near = (max(0, min(WIDTH - 1, x + rnd.randrange(-3, 4))), y)
@@ -79,47 +94,90 @@ def search_as_a_turn(guest: Crowd) -> None:
         pointer.note(pointer.find((WIDTH, HEIGHT)))
 
 
-def go_about(guest: Crowd) -> tuple[int, list[str]]:
-    """Click or drag once; return how often it was told as done, and what was wrong with that."""
+@dataclass
+class Told:
+    """How often it was done, and what was told wrongly of it."""
+
+    done: int = 0
+    beside: list[str] = field(default_factory=list)  # told as done, which could be known
+    too_late: int = 0  # told as done, and a program moved the pointer too late for us to know
+    refused: list[str] = field(default_factory=list)  # all of it was right
+    lost: list[str] = field(default_factory=list)  # the pointer's own place is not noted any more
+
+    @property
+    def wrong(self) -> list[str]:
+        return self.beside + self.refused + self.lost
+
+
+def could_be_known(guest: Crowd, place: Place, end: Place | None) -> bool:
+    """Tell whether a button went beside its place, though the last look at it could show that.
+
+    Just before a press and a drop everything must say the place. While the button of a click is
+    down it is told if nothing says it any more. What a program does after the look nobody sees.
+    """
+    first = guest.events[0].sent
+    for nth, event in enumerate(guest.events):
+        proven = nth == 0 or end is not None
+        if event.at == (end if end and event.what == "up" else place):
+            continue
+        since = (event.sent if proven else first) - LOOK_S
+        if not any(since <= when <= event.done for when in guest.meddled):
+            return True
+        said = [event.said[address] for address in noted(guest)]
+        if not proven and event.still > LOOK_S and place not in said:
+            return True
+    return False
+
+
+def go_about(guest: Crowd, told: Told, name: str) -> None:
+    """Click or drag once, and see whether what is told of it is true."""
     rnd = guest.rnd
     place = anywhere(rnd, guest.pointer)
     end = anywhere(rnd, place) if rnd.random() < 0.3 else None
-    guest.buttons.clear()
-    done = click(guest, place) if end is None else drag_it(guest, place, end)
+    presses = rnd.choice((1, 1, 2)) if end is None else 1
+    for each in (guest.buttons, guest.events, guest.meddled):
+        each.clear()
+    done = click(guest, place, presses) if end is None else drag_it(guest, place, end)
     guest.home = guest.home if done else None
     guest.rest()
-    right = [("down", place), ("up", end or place)]
-    wrong = [f"{place} {end}: {guest.buttons}"] if done and guest.buttons != right else []
-    return done, wrong
+    right = guest.buttons == [("down", place), ("up", end or place)] * presses
+    what = f"{name}: {place} {end}: {guest.buttons}"
+    told.done += done
+    if done and not right:
+        known = could_be_known(guest, place, end)
+        told.beside += [what] * known
+        told.too_late += not known
+    if right and not done:
+        told.refused.append(what)
+    if OWN not in (noted(guest) or {OWN}):
+        told.lost.append(what)
 
 
-def live(folder: Path, seed: int, ways: int) -> tuple[int, list[str]]:
-    """Do several things in one guest; return how many were told as done, and the wrong ones."""
+def live(folder: Path, seed: int, ways: int) -> Told:
+    """Do several things in one guest."""
     folder.mkdir()
     paths = machine_paths(folder, "m")
     paths.folder.mkdir()
     guest = Crowd(paths, Random(seed))  # noqa: S311 - no secret
+    told = Told()
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("wintage.pointer.monotonic", guest.monotonic)
-        done = 0
-        wrong: list[str] = []
         if guest.rnd.random() < 0.8:  # else even the first search is made in the crowd
-            done += click(guest, (400, 300))
+            told.done += click(guest, (400, 300))
             guest.rest()
-        for _ in range(ways):
+        for way in range(ways):
             stir(guest)
             if guest.rnd.random() < 0.05:
                 search_as_a_turn(guest)
-            one, bad = go_about(guest)
-            done, wrong = done + one, wrong + [f"seed {seed}: {each}" for each in bad]
-    return done, wrong
+            go_about(guest, told, f"seed {seed}, {way}")
+    return told
 
 
-@pytest.mark.parametrize("seed", range(12))
-def test_nothing_is_told_as_done_that_went_beside_its_place(tmp_path: Path, seed: int) -> None:
-    done, wrong = live(tmp_path / "crowd", seed, 20)
-    assert wrong == []
-    assert done >= 4  # it does not just refuse everything
+@pytest.mark.parametrize("seed", range(20))
+def test_what_is_told_of_a_click_is_true(tmp_path: Path, seed: int) -> None:
+    told = live(tmp_path / "crowd", seed, 20)
+    assert told.wrong == []
+    assert told.done >= 4  # it does not just refuse everything
 
 
 @pytest.fixture
@@ -130,6 +188,7 @@ def crowd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Crowd:
     guest = Crowd(paths, Random(0))  # noqa: S311 - no secret
     monkeypatch.setattr("wintage.pointer.monotonic", guest.monotonic)
     assert click(guest, (400, 300))
+    guest.rest()
     assert noted(guest) == {OWN, *COPIES}
     guest.buttons.clear()
     guest.searches = 0
@@ -137,7 +196,8 @@ def crowd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Crowd:
 
 
 def noted(guest: Crowd) -> set[int]:
-    known = json.loads((guest.paths.folder / KNOWN).read_text("utf-8"))
+    file = guest.paths.folder / KNOWN
+    known = json.loads(file.read_text("utf-8")) if file.exists() else {"spots": []}
     return {address for address, _ in known["spots"]}
 
 
@@ -155,8 +215,9 @@ def test_a_copy_of_where_a_program_took_the_pointer_from_is_not_believed(
     crowd.home, crowd.every_s = (400, 300), every
     done = click(crowd, (402, 300))
     crowd.rest()
-    assert not done or crowd.buttons == [("down", (402, 300)), ("up", (402, 300))]
-    assert not done or every == 1  # a shorter one leaves no time for a click
+    # While the button is down the copies go on saying the place, and nobody can know better.
+    assert [place for what, place in crowd.buttons if what == "down"] == [(402, 300)] * done
+    assert not done or every > 0.1  # a shorter one leaves no time to prove the place
     if known:
         assert noted(crowd) == before
     crowd.home = None
@@ -204,7 +265,7 @@ def meddling(guest: Crowd, when: float, place: Place, times: int) -> Callable[[f
     def sleep(seconds: float) -> None:
         if seconds == when and left[0]:
             left[0] -= 1
-            guest.pointer = place
+            guest.meddle(place)
         guest.sleep(seconds)
 
     return sleep
@@ -248,15 +309,109 @@ def test_the_pointer_is_looked_at_just_before_the_button(crowd: Crowd) -> None:
     assert crowd.buttons[2:] == [("down", (19, 39)), ("up", (19, 39))]
 
 
-@pytest.mark.parametrize("presses", [1, 2])
-def test_a_pointer_that_is_taken_away_under_the_button_is_told(crowd: Crowd, presses: int) -> None:
-    """A double click goes on: to see who is right takes moves, and they would make two of it."""
+@pytest.mark.parametrize(
+    ("when", "double", "times"),
+    [
+        (BUTTON_HOLD_S, False, ""),
+        (BUTTON_HOLD_S, True, " once, not twice"),
+        (DOUBLE_PAUSE_S, True, " once, not twice"),
+    ],
+)
+def test_a_pointer_that_is_taken_away_once_the_button_went_down_is_told(
+    crowd: Crowd,
+    when: float,
+    double: bool,  # noqa: FBT001
+    times: str,
+) -> None:
+    """Nothing is pressed any more, and the mouse is not moved: that could make a drag of it."""
+    crowd.copies_hear_of_it = True
     Pointer(crowd, crowd.sleep).move_to((90, 60))
-    sleep = meddling(crowd, 0.1, (19, 39), 1)
-    with pytest.raises(NotClickedError, match="the button went down, but the pointer has not st"):
-        press_at(cast("Vm", crowd), "left", sleep, double=presses == 2, at=(90, 60))
+    before, reports = noted(crowd), crowd.reports
+    sleep = meddling(crowd, when, (19, 39), 1)
+    with pytest.raises(
+        PressedError, match=f"^the button went down{times}, but a program has moved"
+    ):
+        press_at(cast("Vm", crowd), "left", sleep, double=double, at=(90, 60))
     crowd.rest()
-    assert [what for what, _ in crowd.buttons] == ["down", "up"] * presses
+    assert [what for what, _ in crowd.buttons] == ["down", "up"]
+    assert crowd.reports == reports
+    assert noted(crowd) == before
+
+
+def test_copies_that_still_say_the_place_do_not_refuse_a_click_nor_change_the_note(
+    crowd: Crowd,
+) -> None:
+    """Nobody can know which are right: it was proven before, and that has to do."""
+    Pointer(crowd, crowd.sleep).move_to((90, 60))
+    before = noted(crowd)
+    sleep = meddling(crowd, BUTTON_HOLD_S, (19, 39), 1)
+    press_at(cast("Vm", crowd), "left", sleep, double=False, at=(90, 60))
+    crowd.rest()
+    assert noted(crowd) == before
+
+
+def test_a_late_copy_is_not_believed_after_the_button(crowd: Crowd) -> None:
+    """It catches up with a pointer that was taken away; the real place stays noted."""
+    for copy in crowd.copies:
+        copy.late = 0.165
+    Pointer(crowd, crowd.sleep).move_to((402, 300))
+    crowd.copies_hear_of_it, crowd.jumps = True, 1
+    click(crowd, (402, 300))
+    crowd.jumps = 0
+    crowd.sleep(1)
+    assert OWN in noted(crowd)
+    crowd.buttons.clear()
+    assert click(crowd, (90, 60))
+    crowd.rest()
+    assert crowd.buttons == [("down", (90, 60)), ("up", (90, 60))]
+
+
+def test_a_guest_that_stops_reading_after_the_press_is_not_told_as_not_clicked(
+    crowd: Crowd,
+) -> None:
+    Pointer(crowd, crowd.sleep).move_to((90, 60))
+
+    crowd.next_read = crowd.now + 99
+    with pytest.raises(
+        PressedError, match=r"^the button went down, but the guest has not read all"
+    ):
+        press_at(cast("Vm", crowd), "left", crowd.sleep, double=False, at=(90, 60))
+    assert PressedError.begins != NOT_CLICKED
+
+
+def test_no_button_goes_down_at_a_place_where_nothing_tells_of_the_pointer(crowd: Crowd) -> None:
+    (crowd.paths.folder / KNOWN).unlink()
+    press_at(cast("Vm", crowd), "left", crowd.sleep, double=False, at=(90, 60))  # it is looked for
+    crowd.rest()
+    assert crowd.buttons == [("down", (90, 60)), ("up", (90, 60))]
+    (crowd.paths.folder / KNOWN).unlink()
+    (crowd.paths.folder / KNOWN).mkdir()  # so nothing can be noted
+    assert click(crowd, (40, 30))
+    crowd.rest()
+    assert crowd.buttons[2:] == [("down", (40, 30)), ("up", (40, 30))]
+    crowd.home = (5, 5)
+    with pytest.raises(NotClickedError):
+        press_at(cast("Vm", crowd), "left", crowd.sleep, double=False, at=(90, 60))
+    assert len(crowd.buttons) == 4
+
+
+def test_in_a_text_mode_the_button_goes_down_wherever_the_pointer_is(crowd: Crowd) -> None:
+    """What Windows has kept of its pointer tells nothing there."""
+    crowd.dos = TextScreen(VideoState(3, 100, 30, 0, 0, 0), (), ())
+    press_at(cast("Vm", crowd), "left", crowd.sleep, double=True, at=(90, 60))
+    crowd.rest()
+    assert crowd.buttons == [("down", (400, 300)), ("up", (400, 300))] * 2
+
+
+def test_one_limit_holds_for_a_whole_drag(crowd: Crowd) -> None:
+    """Also if the pointer has to be brought back to the start of it."""
+    Pointer(crowd, crowd.sleep).move_to((402, 300))
+    crowd.pointer = (399, 300)
+    crowd.read_s = 0.7
+    began = crowd.now
+    with pytest.raises(NotClickedError, match=r"called off.*within 30 s"):
+        drag(cast("Vm", crowd), ((402, 300), (90, 60)), "left", crowd.sleep, ())
+    assert WAY_S <= crowd.now - began < WAY_S + 1
 
 
 def test_a_copy_that_never_moved_does_not_send_the_pointer_out_of_the_screen(crowd: Crowd) -> None:
@@ -311,20 +466,24 @@ def test_a_turn_gives_the_search_what_it_has_left(crowd: Crowd) -> None:
 
 
 @pytest.mark.parametrize("presses", [1, 2])
-def test_scratch_memory_that_a_button_overwrites_is_found_out(crowd: Crowd, presses: int) -> None:
+def test_scratch_memory_that_a_button_overwrites_costs_nothing(crowd: Crowd, presses: int) -> None:
     """Windows writes the place there at each move: half of what a search finds is of that kind."""
+    assert click(crowd, (90, 60))
+    usual = crowd.reports
+    assert click(crowd, (402, 300))
+    usual = crowd.reports - usual
     for copy in crowd.copies[:3]:
         copy.scratch = True
-    Pointer(crowd, crowd.sleep).move_to((402, 300))
-    press_at(cast("Vm", crowd), "left", crowd.sleep, double=presses == 2, at=(402, 300))
-    crowd.rest()
-    assert crowd.buttons == [("down", (402, 300)), ("up", (402, 300))] * presses
-    assert crowd.pointer == (402, 300)
-    assert noted(crowd) == {OWN, *COPIES[3:]}
+    for place in ((90, 60), (402, 300), (90, 60), (402, 300)):
+        crowd.rest()
+        crowd.buttons.clear()
+        reports = crowd.reports
+        assert click(crowd, place, presses)
+        crowd.rest()
+        assert crowd.buttons == [("down", place), ("up", place)] * presses
+        assert crowd.reports < reports + usual + 10
+        assert {OWN, *COPIES[3:]} <= noted(crowd)
     assert crowd.searches == 0
-    reports = crowd.reports  # now that they are known, no move is made for them
-    press_at(cast("Vm", crowd), "left", crowd.sleep, double=presses == 2, at=(402, 300))
-    assert crowd.reports == reports
 
 
 def test_scratch_memory_does_not_call_off_a_drag(crowd: Crowd) -> None:
@@ -333,23 +492,6 @@ def test_scratch_memory_does_not_call_off_a_drag(crowd: Crowd) -> None:
     assert drag_it(crowd, (402, 300), (90, 60))
     crowd.rest()
     assert crowd.buttons == [("down", (402, 300)), ("up", (90, 60))]
-
-
-def test_a_pointer_that_was_taken_away_is_not_taken_for_scratch_memory(crowd: Crowd) -> None:
-    """All copies still say the place, and they hear of the moves that are to show who is right."""
-    for copy in crowd.copies[:3]:
-        copy.scratch = True
-    Pointer(crowd, crowd.sleep).move_to((402, 300))
-    sleep = crowd.sleep
-
-    def away(seconds: float) -> None:
-        sleep(seconds)
-        if crowd.buttons == [("down", (402, 300))]:
-            crowd.pointer = (405, 300)
-
-    with pytest.raises(NotClickedError, match="has not stayed at 402,300"):
-        press_at(cast("Vm", crowd), "left", away, double=False, at=(402, 300))
-    assert noted(crowd) == {OWN, *COPIES}
 
 
 def test_a_search_that_has_missed_the_pointer_in_a_corner_finds_it_all_the_same(

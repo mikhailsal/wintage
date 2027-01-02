@@ -25,7 +25,7 @@ from wintage.highlight import in_text
 from wintage.image import Region
 from wintage.pagelink import look_at_page
 from wintage.png import RgbImage, decode_png, encode_png
-from wintage.pointer import NOT_CLICKED, NotClickedError
+from wintage.pointer import NotClickedError
 from wintage.qmp import QmpError
 from wintage.screentext import ScreenText
 from wintage.textscreen import TextScreen
@@ -179,7 +179,7 @@ def recording(vm: Vm, did: Fields) -> Iterator[Result]:
             result.screen = error.screen
         raise
     except (NotClickedError, NotTypedError) as error:
-        begins = NOT_CLICKED if isinstance(error, NotClickedError) else NOT_TYPED
+        begins = error.begins if isinstance(error, NotClickedError) else NOT_TYPED
         result.message = f"{begins}: {error}"
         raise
     except BaseException as error:

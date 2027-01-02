@@ -36,9 +36,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
     from wintage.following import Spot
-    from wintage.png import RgbImage
     from wintage.pointer import Place
-    from wintage.qemu import MachinePaths
     from wintage.uptake import Sleep
     from wintage.vm import Vm
 
@@ -103,12 +101,12 @@ class Leader:
         return bool(self._spots)
 
     def find(self, seconds: float) -> None:
-        """Look for it: the pointer goes to three corners, which takes seconds."""
+        """Look for it: the pointer goes to two corners, which takes seconds."""
         self.searched = True
         frame = self.vm.frame()
-        guest = _Standing(self.vm, self.standing)
         try:
-            pointer = Pointer(guest, self.sleep, seconds=min(WAY_S, seconds))
+            limit = min(WAY_S, seconds)
+            pointer = Pointer(self.vm, self.sleep, seconds=limit, standing=self.standing)
             self._spots = self._all = pointer.find((frame.width, frame.height))
         except NotClickedError as error:
             raise NotClickedError(f"{error}. {HIDDEN}") from error
@@ -184,7 +182,7 @@ class Leader:
         end = time.monotonic() + READ_S
         while unread(self.vm):
             if time.monotonic() > end:
-                raise NotClickedError(f"the guest has not read its mouse for {READ_S:g} s")
+                raise NotClickedError(f"the guest has not read all of its mouse for {READ_S:g} s")
             self.sleep(LOOK_S)
 
     def settle(self) -> str:
@@ -280,34 +278,6 @@ class Leader:
         if not self._sure:
             longer = max((0, 1), key=lambda axis: abs(report[axis]))
             self.gain = max(1, round(abs((came[longer] - start[longer]) / report[longer])))
-
-
-@dataclass(frozen=True)
-class _Standing:
-    """The guest for a search: it stands still while its whole memory is copied."""
-
-    vm: Vm
-    standing: Callable[[], AbstractContextManager[None]]
-
-    @property
-    def paths(self) -> MachinePaths:
-        return self.vm.paths
-
-    def frame(self) -> RgbImage:
-        return self.vm.frame()
-
-    def read_memory(self, address: int, size: int) -> bytes:
-        return self.vm.read_memory(address, size)
-
-    def whole_memory(self) -> bytes:
-        with self.standing():
-            return self.vm.whole_memory()
-
-    def move_mouse(self, dx: int, dy: int) -> None:
-        self.vm.move_mouse(dx, dy)
-
-    def monitor(self, command: str) -> str:
-        return self.vm.monitor(command)
 
 
 def _aside(place: Place) -> int:

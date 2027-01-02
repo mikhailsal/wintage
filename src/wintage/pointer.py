@@ -18,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import json
 import math
+import re
 import struct
 from dataclasses import dataclass, field
 from time import monotonic
@@ -28,6 +29,7 @@ from wintage.uptake import READ_S, unread
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
+    from contextlib import AbstractContextManager
 
     from wintage.png import RgbImage
     from wintage.qemu import MachinePaths
@@ -48,21 +50,29 @@ FAST_ROUNDS = 2  # that end elsewhere: a guest set up otherwise would jump to an
 ROUNDS = 24
 TRIES = 3  # rounds in which nothing follows: a move may get lost
 SEEN = 2  # moves in a row that one must make to have come
-THERE_AND_BACK = ((1, 2), (2, -1), (-3, -1))  # proof without leaving the place for good
 HOLDS = 3
 LOOK_S = 0.03
 # So many looks in a row must show the same: once all are where the move brings them, once only some
 # are, and if none is. That is 0.5 s; from a report read to the pointer moved, 0.05 s was the most.
 ALL, SOME, NONE = 2, 4, 18
 LOOKS = 70  # after so many it does not come to rest
+BESIDE = (61, 45)  # pixels from a corner: few other numbers in the memory look like that place
 CORNER_S = (0.4, 2.0)  # to get into a corner; the second for a guest slowed down by others
 WAY_S = 30.0  # for a whole way, a search included, however busy the guest is
 HELD = ": the guest reads its mouse, but a program holds the pointer or puts it elsewhere"
-NOT_CLICKED = "NOT CLICKED"  # how the message about it begins, in results and in the journal
+NOT_CLICKED = "NOT CLICKED"  # so a draft knows the steps that did nothing
 
 
 class NotClickedError(ValueError):
     """The mouse button was not pressed: there is no such place, or the pointer cannot get there."""
+
+    begins = NOT_CLICKED  # the message about it, in results and in the journal
+
+
+class PressedError(NotClickedError):
+    """The button went down, but something is wrong with it. Once more may be once too often."""
+
+    begins = "CLICK IN DOUBT"
 
 
 class BusyGuestError(NotClickedError):
@@ -113,11 +123,14 @@ class Pointer:
     sleep: Sleep
     search: bool = True  # for the place in the memory; not with a button down: it goes to corners
     seconds: float = WAY_S  # for all of a way
+    # What lets the guest stand still while its memory is copied and searched, if anything does.
+    standing: Callable[[], AbstractContextManager[None]] = contextlib.nullcontext
     sent: float = 0.0  # when the last move went out
     _ahead: int = 0  # moves that the guest may not have read yet
     _end: float = math.inf  # of the time for this way
+    _what: str = ""  # has not been done then
     _trails: Trails = field(default_factory=lambda: Trails((0, 0)))
-    _doubted: set[Spot] = field(default_factory=set)  # said another place while a button was used
+    _unwritten: Known | None = None  # a note that the file did not take
 
     def move_to(self, place: Place) -> float:
         """Bring the pointer to a place of the screen, exactly, or raise NotClickedError.
@@ -128,7 +141,7 @@ class Pointer:
         frame = self.guest.frame()
         size = frame.width, frame.height
         check_inside(place, size)
-        with self._limited(f"did not come to {place[0]},{place[1]}"):
+        with self.limited(f"did not come to {place[0]},{place[1]}"):
             known = self._load()
             self._trails = self._begin(known.spots, size)
             if self._come(place, known):
@@ -143,7 +156,7 @@ class Pointer:
 
     def hold_at(self, place: Place, pause: float) -> None:
         """Bring the pointer to a place, and see that it is still there after a pause."""
-        with self._limited(f"did not come to {place[0]},{place[1]}"):
+        with self.limited(f"did not come to {place[0]},{place[1]}"):
             for _ in range(HOLDS):
                 self.move_to(place)
                 self.sleep(pause)
@@ -153,38 +166,17 @@ class Pointer:
         raise NotClickedError(f"the pointer does not stay at {place[0]},{place[1]}")
 
     def is_at(self, place: Place) -> bool:
-        """Tell whether the pointer is there for sure, or nothing is known of it at all."""
-        known = self._load().spots
-        return not known or agreed(spot.read(self.guest) for spot in known) == place
+        """Tell whether the pointer is there for sure: all that is known of it says so."""
+        return agreed(spot.read(self.guest) for spot in self._load().spots) == place
 
-    def watch(self, place: Place) -> None:
-        """Note who says another place now, while a button is down or has just come up."""
-        self._doubted |= {s for s in self._load().spots if s.read(self.guest) != place}
+    def is_gone(self, place: Place) -> bool:
+        """Tell whether nobody says that place any more. If only some do not, nothing is known.
 
-    def stayed(self, place: Place) -> bool:
-        """Tell whether the pointer has been there for sure, each time that it was watched.
-
-        Those that said another place may be right, or scratch memory: Windows writes the place
-        there at each move, and a button puts something else over it. So the pointer is moved a
-        little and back. If one that never said another place makes all these moves exactly, they
-        began at this place, and what said otherwise is forgotten. The others need not agree: what
-        the button has opened may have stopped them.
+        These may be right, for copies are late. Or they are scratch memory: Windows writes the
+        place there at each move, and a button puts something else over it.
         """
-        if not self._doubted:
-            return True
-        frame = self.guest.frame()
-        size = frame.width, frame.height
-        sure = [spot for spot in self._load().spots if spot not in self._doubted]
-        with self._limited(f"was not seen to stay at {place[0]},{place[1]}"):
-            self._trails = self._begin(sure, size)
-            x, y = (1 if at < length // 2 else -1 for at, length in zip(place, size, strict=True))
-            for way in THERE_AND_BACK:
-                self._make((way[0] * x, way[1] * y))
-        if self._trails.made < len(THERE_AND_BACK):
-            return False
-        self._doubted = set()
-        self.note([spot for spot in sure if spot in self._trails.of])
-        return True
+        known = self._load().spots
+        return bool(known) and all(spot.read(self.guest) != place for spot in known)
 
     def place(self) -> Place | None:
         """Return where the pointer is, as most say, for what is no matter of a button.
@@ -203,7 +195,7 @@ class Pointer:
 
     def find(self, size: Place) -> list[Spot]:
         """Look for what holds the place, by going to corners of the screen. It is not noted yet."""
-        with self._limited("was not found"):
+        with self.limited("was not found"):
             self._locate(size)
         return list(self._trails.of)
 
@@ -213,28 +205,30 @@ class Pointer:
             "spots": [(spot.address, FORMATS.index(spot.form)) for spot in spots],
             "quickest": spots.index(quickest) if quickest else None,
         }
-        with contextlib.suppress(OSError):  # it only makes the next click quicker
+        self._unwritten = None
+        try:
             (self.guest.paths.folder / KNOWN).write_text(json.dumps(known), encoding="utf-8")
+        except OSError:  # then the next click has to look for it again
+            self._unwritten = Known(spots, quickest)
 
     @contextlib.contextmanager
-    def _limited(self, what: str) -> Iterator[None]:
-        """Give all that is done inside one limit of time, and a longer one around it its due."""
-        outer, self._end = self._end, min(self._end, monotonic() + self.seconds)
+    def limited(self, what: str) -> Iterator[None]:
+        """Give all that is done inside one limit of time, unless one around it holds already."""
+        if self._end < math.inf:
+            yield
+            return
+        self._end, self._what = monotonic() + self.seconds, what
         try:
             yield
-        except _OverError as error:
-            if outer != math.inf:
-                raise
-            raise BusyGuestError(
-                f"the pointer {what} within {self.seconds:g} s: the guest is too busy, or "
-                "a program moves it"
-            ) from error
         finally:
-            self._end = outer
+            self._end = math.inf
 
     def _check_time(self) -> None:
         if monotonic() > self._end:
-            raise _OverError
+            raise BusyGuestError(
+                f"the pointer {self._what} within {self.seconds:g} s: the guest is too busy, or "
+                "a program moves it"
+            )
 
     def _begin(self, spots: list[Spot], size: Place) -> Trails:
         return Trails.begin(self._look(spots, size), size)
@@ -270,12 +264,9 @@ class Pointer:
         return False
 
     def _step(self, place: Place, proof: int, *, fast: bool = False) -> bool | None:
-        """Make one of these moves, and tell whether it was followed."""
-        return self._make(self._trails.way(place, proof), fast=fast)
-
-    def _make(self, way: Place, *, fast: bool = False) -> bool | None:
-        """Move, wait until all is at rest, and judge who has followed (see `Trails.judge`)."""
+        """Make one of these moves, and judge who has followed it (see `Trails.judge`)."""
         trails = self._trails
+        way = trails.way(place, proof)
         self._travel(*way, fast=fast)
         now, rests = self._settled(trails.due(way))
         followed = trails.judge(way, now) if rests else trails.forget(now)
@@ -327,7 +318,8 @@ class Pointer:
         while unread(self.guest):
             if monotonic() > end:
                 raise BusyGuestError(
-                    f"the guest has not read its mouse for {READ_S:g} s: it is busy, or it hangs"
+                    f"the guest has not read all of its mouse for {READ_S:g} s: it is busy, or it "
+                    "hangs"
                 )
             self._check_time()
             self.sleep(LOOK_S)
@@ -380,22 +372,20 @@ class Pointer:
         taken. If the next move is made exactly too, the pointer was still there meanwhile, and its
         own place is among these.
         """
-        x, y = (length * 5 // 8 + 1 for length in size)  # a place that no other numbers look like
+        place = size[0] - 1 - BESIDE[0], BESIDE[1]  # near the last corner
         for _ in range(TRIES):  # the move that decides may get lost
-            if not self._steer((x, y), PROOF - 1):
+            if not self._steer(place, PROOF - 1):
                 return False
             self.sleep(CORNER_S[0])  # most of what was written by the way only is gone then
-            self._trails.join(_search(self.guest.whole_memory(), (x, y)), (x, y))
-            if self._step((x, y), PROOF):  # the last of the proof
-                return self._steer((x, y), PROOF)  # what said so by chance does not follow
+            self._trails.join(self._search(place), place)
+            if self._step(place, PROOF):  # the last of the proof
+                return self._steer(place, PROOF)  # what said so by chance does not follow
         return False
 
     def _in_corners(self, size: Place, pause: float) -> list[Spot]:
-        """Go to corners, and see what in the memory follows."""
+        """Go to two corners, and see what in the memory follows."""
         spots = self._in_corner((1, 1), size, pause)
-        for corner in ((-1, -1), (1, -1)):
-            spots = self._in_corner(corner, size, pause, spots)
-        return spots
+        return self._in_corner((1, -1), size, pause, spots)
 
     def _in_corner(
         self, to: Place, size: Place, pause: float, among: Iterable[Spot] | None = None
@@ -407,8 +397,18 @@ class Pointer:
         self.sleep(pause)
         x, y = (size[axis] - 1 if to[axis] > 0 else 0 for axis in (0, 1))
         if among is None:
-            return list(_search(self.guest.whole_memory(), (x, y)))
+            return self._search((x, y))
         return [spot for spot in among if spot.read(self.guest) == (x, y)]
+
+    def _search(self, place: Place) -> list[Spot]:
+        """Return all that says this place in the whole memory."""
+        found: list[Spot] = []
+        with self.standing():
+            memory = self.guest.whole_memory()
+            for form in FORMATS:  # by `re`, which is twice as quick here as `bytes.find`
+                wanted = re.compile(re.escape(struct.pack(form, *place)))
+                found += [Spot(each.start(), form) for each in wanted.finditer(memory)]
+        return found
 
     def _load(self) -> Known:
         """Return what is noted.
@@ -416,6 +416,8 @@ class Pointer:
         A mere list is from before copies were told for sure. A turn may have left a single one of
         it, and that may be a copy: then nothing is known.
         """
+        if self._unwritten is not None:
+            return self._unwritten
         try:
             read = json.loads((self.guest.paths.folder / KNOWN).read_text(encoding="utf-8"))
             old = isinstance(read, list)
@@ -425,10 +427,6 @@ class Pointer:
         except (OSError, ValueError, TypeError, LookupError):  # none yet, or cut off
             return Known([])
         return Known([]) if old and len(spots) == 1 else Known(spots, quickest)
-
-
-class _OverError(Exception):
-    """The time for a way is over."""
 
 
 def check_inside(place: Place, size: Place) -> None:
@@ -443,12 +441,3 @@ def _inside(place: Place, size: Place) -> bool:
 
 def _distance(at: Place | None, place: Place) -> float:
     return math.inf if at is None else max(abs(at[0] - place[0]), abs(at[1] - place[1]))
-
-
-def _search(memory: bytes, place: Place) -> Iterator[Spot]:
-    for form in FORMATS:
-        wanted = struct.pack(form, *place)
-        at = memory.find(wanted)
-        while at >= 0:
-            yield Spot(at, form)
-            at = memory.find(wanted, at + 1)

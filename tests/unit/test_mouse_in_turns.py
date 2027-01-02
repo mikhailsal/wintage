@@ -520,7 +520,7 @@ def test_a_pointer_not_known_yet_is_found_first(desk: Desk) -> None:
     assert outcome.ok, outcome.message
     assert "which had to be found first" in outcome.message
     assert desk.searches == 2  # once for what a program might have moved away the first time
-    assert desk.lived < 3.5  # it stood still while its memory was copied
+    assert desk.lived < 2.5  # it stood still while its memory was copied
     assert "found first" not in play(desk, "click@30,20").message
 
 
@@ -629,7 +629,7 @@ def test_a_guest_that_does_not_read_its_mouse_is_waited_for_as_with_keys(desk: D
     assert desk.pressed == clicks_at((10, 10))
     desk.reads, lived = False, desk.lived
     outcome = play(desk, "click@90,10")
-    assert "has not read its mouse for 10 s" in outcome.message
+    assert "has not read all of its mouse for 10 s" in outcome.message
     assert desk.lived - lived < 10.3
     assert nothing_is_down(desk)
 
