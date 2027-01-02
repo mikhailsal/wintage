@@ -16,6 +16,10 @@ copies them from the machine's own disk, which is only read:
 These are Microsoft's fonts, and the letters are drawn of them: neither folder ever goes into git. Without TrueType fonts on the
 disk the command does the first half only. A font that is broken is told, and the others are still made.
 
+Where our picture of a letter is not quite that of Windows, the letter is missing or "�". Its left part may be a letter
+by itself then: "D" in Times New Roman Bold 9 comes as "I�". Signs of the same dots cannot be told from each other:
+" in Arial Italic may come as two '.
+
 ## The faces that are looked for
 
 Every face at every size takes time whenever a screen is read, up to 0.1 s on one full of text. So ten are looked for
@@ -28,7 +32,7 @@ without being asked for, those that were found most on screens of programs, game
 | Times New Roman, its bold | 16 | web pages, WordPad |
 | Courier New | 13 | web pages, WordPad |
 | Tahoma | 11 | programs of 1999 and later |
-| Verdana | 11 | web pages (on Windows 98; Windows 95 has none) |
+| Verdana | 11 | web pages (Windows 98; our Windows 95 has the file and does not use it) |
 
 ## A text that is not read
 
@@ -45,8 +49,9 @@ The place should hold one font and one size, a dozen letters or more, and nothin
 If two faces read it about as well, or none reads five letters, nothing is kept and the answer says what came nearest.
 Give another place then. These are never found:
 
-- **letters with smoothed edges**. Windows 98 can do that ("Display", "Effects"); it is off in a fresh install and
-  in our ready points, and Windows 95 has it only with an addition. Switch it off in the guest;
+- **letters with smoothed edges**. Windows 98 can do that, and it is off in our ready points. To switch it off in
+  the guest: Display, the page "Effects" ("Эффекты"), the checkbox "Сглаживать неровности экранных шрифтов".
+  With it on, thin letters of 13 to 16 pixels are drawn as before and are read; bold ones and large ones are not;
 - letters that a program draws itself, from pictures of its own;
 - bold or slanted letters that Windows makes up because the font has no file for them;
 - signs (Wingdings, Marlett).

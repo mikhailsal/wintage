@@ -291,13 +291,25 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 ### Bold and slanted letters that Windows makes itself
 
-**What:** Draw the bold or slanted letters of a TrueType font that has no file for them, as Windows does (Tahoma slanted, a game's only font in bold).
+**What:** Draw the bold or slanted letters of a TrueType font that has no file for them, as Windows does (Tahoma slanted, a game's only font in bold, perhaps the heading of Windows 95's welcome window).
 
 **Why:** Such text is not read, and `--look` refuses it.
 
 **Context:** For bitmap fonts the bold face is imitated already (`Font.emboldened`). How Windows 95 and 98 do it for outlines must be measured on pictures of the guests, as the rest of `src/wintage/truetype.py` was.
 
 **Effort:** M
+**Priority:** P4
+**Depends on:** None
+
+### A letter and a dot of the next one read as another letter
+
+**What:** In tiny TrueType sizes two letters that touch may be read with one dot counted for both: "лЩ" in Courier New Italic 9 comes as "љЩ", "сФ" in Arial 9 as "єФ".
+
+**Why:** It is a wrong letter, not a "�". Seen twice in 220,000 letters that the guests drew, in no face that is looked for by default.
+
+**Context:** `words.py` lets a letter reach into the cell of its neighbour, and does not ask whether both claim the same dot. Where they do, a pair that shares none should win. Mind the time: the question must be asked only where two letters overlap.
+
+**Effort:** S
 **Priority:** P4
 **Depends on:** None
 
