@@ -256,7 +256,8 @@ Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` 
 - The pointer's way takes 0.02-0.1 s of the guest's time (to 0.3 on a busy computer), and the answer tells how much. Some 0.5 s
   more where a report of the mouse got lost (one in a hundred or fewer), 0.1 s for the first place after an `aim@`, once a turn where Windows has another speed of the
   pointer, and once a run. Single turns take more, once each: 1 s the first one of a run on Windows 98, 1.2-1.4 s one after a
-  right click on 95, some 5.5 s the first one after another window came up, where the place that led has stopped. In a run where nobody has clicked yet the pointer is looked for first, through two corners of the
+  right click on 95, 1-5 s the first one after another window came up. Where the place that led has stopped with that window,
+  this one may also be broken off after some 7 s, with nothing pressed: make it again. In a run where nobody has clicked yet the pointer is looked for first, through two corners of the
   screen, 4-7 s: `click` once before the game.
 - A click that is told as done went down at its pixel, also in a guest that is late. That counts together: how late it moves the
   pointer after it has read the mouse (0.05 s was the most seen, with the computer as busy as could be), and how late the copy
