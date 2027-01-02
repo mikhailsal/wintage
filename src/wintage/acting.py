@@ -23,7 +23,7 @@ from wintage.layouts import check_text
 from wintage.matching import SlowPatternError
 from wintage.pagelink import look_at_page
 from wintage.pointer import NotClickedError
-from wintage.qmp import QmpError
+from wintage.qmp import QmpClosedError, QmpError
 from wintage.turns import BrokenOffError, Turn, awake, runs_on, stands_still, take
 from wintage.typist import (
     NOT_TYPED,
@@ -60,6 +60,7 @@ MOST_NOTCHES = 100
 LONGEST_HOLD_S = 60.0
 CLICKED_S = 1.0  # Internet Explorer 5 loses the wheel for some 0.5 s after a click
 SIGN_S = 2.0  # the sign of the layout on the taskbar changes at once; it counts after a second
+LOST = (QmpClosedError, ConnectionError, TimeoutError)  # QEMU is gone, or does not answer
 
 
 @dataclass(frozen=True)
@@ -211,7 +212,7 @@ def _perform(
         ok, message, frame = False, f"SCREEN NOT READ: {error}", error.frame
         came = error.came
     except NotClickedError as error:
-        ok, message, frame = False, f"{error.begins}: {error}", None
+        return _not_clicked(vm, before, error), None, before
     except NotTypedError as error:
         ok, message, frame = False, f"{NOT_TYPED}: {error}", None
     except SlowPatternError as error:
@@ -375,6 +376,19 @@ def _settle(vm: Vm, sleep: Sleep) -> tuple[str, RgbImage | None]:
         rest = f"the screen changed and has not come to rest in {SETTLE_LIMIT_S:g} s"
         return f"{rest}{error.moved}", error.frame
     return "the screen changed and came to rest", rested.frame
+
+
+def _not_clicked(vm: Vm, before: RgbImage, error: NotClickedError) -> Outcome:
+    """Tell of it whatever else goes wrong: the button may have gone down."""
+    message = f"{error.begins}: {error}"
+    try:
+        frame = vm.frame()
+    except (QmpError, OSError) as failed:
+        # If the connection broke before, all that is known now is that there is none.
+        lost = next((each for each in (error.__cause__, failed) if isinstance(each, LOST)), None)
+        then = f"MACHINE STOPPED OR HUNG: {lost}" if lost else f"NO PICTURE: {failed}"
+        return Outcome(ok=False, message=f"{message}; then {then}", frame=None)
+    return Outcome(ok=False, message=message, frame=frame, changed=diff_box(before, frame))
 
 
 def _dead(vm: Vm, before: RgbImage, message: str) -> Outcome:

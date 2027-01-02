@@ -111,7 +111,9 @@ def press_at(vm: Vm, button: str, sleep: Sleep, *, double: bool, at: Place | Non
     except FAILURES as error:
         if not pressed:
             raise
-        raise PressedError(_pressed(error, " once, not twice" if pressed < due else "")) from error
+        raise PressedError(
+            _pressed(error, " perhaps once only" if pressed < due else "")
+        ) from error
 
 
 def _back_to(pointer: Pointer, place: Place) -> None:

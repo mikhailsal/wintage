@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
     from wintage.following import Spot
+    from wintage.png import RgbImage
     from wintage.pointer import Place
     from wintage.uptake import Sleep
     from wintage.vm import Vm
@@ -52,6 +53,7 @@ TRIES = 3  # with nothing that moves: a report may get lost
 SIDES = (1, 1, -1, 1)  # towards the goal, for it may be at an edge; the other way if that was wrong
 LOOK_S = 0.001
 LATE_S = 0.5  # from when a report is read until the pointer moves; 0.05 is the most ever seen
+SETTLES_S = 0.1  # the same, where an earlier move may pass for the last one: twice the most seen
 REST_S = 2.0  # then it must have come to rest: a program may move it all the time
 AGREES, AGREE_S = 25, 0.01  # looks for a copy that is late; 0.08 s was the most ever seen
 LEAD_S = 20.0  # for one place, however busy the guest is
@@ -82,6 +84,7 @@ class Leader:
     _sure: bool = False  # what the guest makes of a unit was seen in this turn
     _end: float = math.inf  # of the time for the place that it goes to now
     _still: set[Spot] = field(default_factory=set)  # has made none of the moves of `_choose`
+    _unsure: bool = False  # a move of before may still be on its way, and pass for a later one
     _follows: bool = False  # it has followed a move of this turn: the place is the pointer's
 
     def prepare(self, places: Sequence[Place]) -> None:
@@ -95,7 +98,11 @@ class Leader:
             )
         for place in places:
             check_inside(place, size)
-        self._all, quickest = Pointer(self.vm, self.sleep).spots(size)
+        self._know(Pointer(self.vm, self.sleep), frame)
+
+    def _know(self, pointer: Pointer, frame: RgbImage) -> None:
+        """Take what it knows, with what it could not write down."""
+        self._all, quickest = pointer.spots((frame.width, frame.height))
         self._spots = [quickest] if quickest else self._all
 
     @property
@@ -133,6 +140,7 @@ class Leader:
                 del reports[1:]
             came = self._go(now, reports)
             if came is None:
+                self._unsure = True  # did it get lost, or is it just late?
                 stuck += 1
                 if stuck == TRIES:
                     if self._chosen or len(self._all) == 1:
@@ -165,7 +173,13 @@ class Leader:
     def _prove(self, place: Place) -> None:
         """See that all agree, or else bring it there as a `click` does. That forgets the copies."""
         if self._all_say(place, AGREES):
-            return
+            if not self._unsure:
+                return
+            # They may say so for a move of before, with the last one read and not done yet.
+            self._unsure = False
+            self.sleep(SETTLES_S)
+            if self._all_say(place):
+                return
         # A place that made none of three moves in a row, which another made, is no pointer.
         self._all = [s for s in self._all if s not in self._still or s.read(self.vm) == place]
         if self._all_say(place):
@@ -177,7 +191,7 @@ class Leader:
             pointer.move_to(place)
         except NotClickedError as error:
             raise NotClickedError(f"{error}. {HIDDEN}") from error
-        self.prepare(())
+        self._know(pointer, self.vm.frame())
 
     def _note(self, pointer: Pointer) -> None:
         pointer.note(self._all, self._spots[0] if len(self._spots) == 1 else None)
@@ -211,7 +225,7 @@ class Leader:
 
     def move_by(self, way: Place) -> None:
         """Move the mouse by its own units, and look at nothing."""
-        self.goal, self._end = None, math.inf
+        self.goal, self._end, self._unsure = None, math.inf, True
         for report in _together(*(_split(each, MOST) for each in way)):
             self._send(*report)
         self.taken()  # or a button that goes up at once might come together with it

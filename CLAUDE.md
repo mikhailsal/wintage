@@ -177,8 +177,8 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `drop`, `drop_at`, 
   (`has not read all of its mouse for 10 s`, `did not come to X,Y within 30 s`: look what it does, then click again). A drag has
   30 s too, once the pointer is at its start. `a program holds` it is no matter of time: a game that wants `turn` and `aim@`.
 - `CLICK IN DOUBT: the button went down, but ...`: a program took the pointer away just then, or the guest stopped reading its
-  mouse. Something may have been clicked, perhaps the right thing: look before you click again. `went down once, not twice`: a
-  double click was not finished.
+  mouse. Something may have been clicked, perhaps the right thing: look before you click again. `went down perhaps once only`: a
+  double click may not have been finished.
 - After a click the pointer stays there: a tooltip may come up, and a menu item under it lights up. A letter under it
   cannot be read (`Выпо�нить`). `click` moves it aside and looks again; `find` and `wait` do not, a timeout of `wait` tells of it.
   A tip that covers what is to be clicked is waited out: a text that is really gone is told some 7 s later for it.
@@ -254,13 +254,14 @@ Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` 
   button with the right arrow held, `shift-right-left-click@` the left one with shift and that arrow. `right@300,200` and
   `right-shift-click@300,200` are refused: the button or the arrow?
 - The pointer's way takes 0.02-0.1 s of the guest's time (to 0.3 on a busy computer), and the answer tells how much. Some 0.5 s
-  more where a report of the mouse got lost (one in a hundred or fewer), once a turn where Windows has another speed of the
+  more where a report of the mouse got lost (one in a hundred or fewer), 0.1 s for the first place after an `aim@`, once a turn where Windows has another speed of the
   pointer, and once a run. Single turns take more, once each: 1 s the first one of a run on Windows 98, 1.2-1.4 s one after a
   right click on 95, some 5.5 s the first one after another window came up, where the place that led has stopped. In a run where nobody has clicked yet the pointer is looked for first, through two corners of the
   screen, 4-7 s: `click` once before the game.
-- A click that is told as done went down at its pixel, also in a guest that moves the pointer as late as 0.5 s after it has read
-  the mouse (0.05 s was the most seen, with the computer as busy as could be). Later than that is not promised, nor what a
-  program does to the pointer within the few milliseconds of the press, or while a copy of its place still says that pixel.
+- A click that is told as done went down at its pixel, also in a guest that is late. That counts together: how late it moves the
+  pointer after it has read the mouse (0.05 s was the most seen, with the computer as busy as could be), and how late the copy
+  of the place is that may lead (0.08-0.4 s seen), up to 0.5 s in all. Right after an `aim@`, or a move that had to be sent
+  again, the guest itself may be 0.1 s late. Later than that is not promised, nor what a program does to the pointer within the few milliseconds of the press, or while a copy of its place still says that pixel.
 - The button goes down as soon as the pointer is there. If a program must see it there first: `move@300,200 click`. Two clicks
   at one place within 0.5 s are a double click: put `:0.5` between. No button stays down from one turn to the next, and there is no wheel.
 - `TURN BROKEN OFF` (exit 1): the pointer could not be led, or was not at its place when the button was down; the message names

@@ -129,7 +129,9 @@
     plugged in), so it goes out in two halves. Of the places in the memory that follow the pointer, some are copies
     that are 0.2 s late or more: the first turn waits 0.5 s for them, goes two pixels aside and back, and is led by the
     one place that shows it first. That may be a quick copy, so the others stay noted, and before a button all of them must
-    say the goal. They are read while the guest stands still, which costs it no time, and looked at again for 0.25 s if one is late. A
+    say the goal. They are read while the guest stands still, which costs it no time, and looked at again for 0.25 s if one is late. After an
+    `aim@`, or a move that was sent again, they may agree on the place of an earlier move with the last one read and not
+    done yet: the guest runs on for 0.1 s then, twice the most that was seen, and all must still say the goal. A
     place that has made none of the moves by which the quickest was chosen is dropped then. If the rest do not agree, the pointer is brought there as by a `click` (`pointer.py`), which forgets what is proven to be a
     copy: 0.5-2 s, once. A button comes to the guest after the moves before it, so the place is looked at
     once more while the button is down: if none of them says it any more, the turn is broken off, and a drag called off;

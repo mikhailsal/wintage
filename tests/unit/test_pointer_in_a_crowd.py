@@ -331,8 +331,8 @@ def test_the_pointer_is_looked_at_just_before_the_button(crowd: Crowd) -> None:
     ("when", "double", "times"),
     [
         (BUTTON_HOLD_S, False, ""),
-        (BUTTON_HOLD_S, True, " once, not twice"),
-        (DOUBLE_PAUSE_S, True, " once, not twice"),
+        (BUTTON_HOLD_S, True, " perhaps once only"),
+        (DOUBLE_PAUSE_S, True, " perhaps once only"),
     ],
 )
 def test_a_pointer_that_is_taken_away_once_the_button_went_down_is_told(
@@ -697,6 +697,76 @@ def test_a_dead_place_in_the_note_costs_the_first_turn_little(crowd: Crowd) -> N
     finish(crowd)
     assert crowd.buttons == [("down", (90, 60)), ("up", (90, 60))]
     assert noted(crowd) == {OWN, *COPIES[1:]}
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_an_aim_that_is_done_late_does_not_pass_for_the_way(crowd: Crowd, seed: int) -> None:
+    """It brings the pointer just to the place, with the move of the way read and not done yet."""
+    assert play(crowd, "move@400,300").ok
+    crowd.rnd, crowd.does_s = Random(seed), 0.05  # noqa: S311 - no secret
+    crowd.copies[5].late = 0.015
+    assert play(crowd, "aim@+40,0:0.02", "right-click@480,300").ok
+    finish(crowd)
+    assert crowd.buttons == [("down", (480, 300)), ("up", (480, 300))]
+
+
+def test_a_move_that_was_sent_again_for_it_came_late_does_not_go_on_under_the_button(
+    crowd: Crowd,
+) -> None:
+    assert play(crowd, "move@400,300").ok
+    takes = [0.6, 0.15]  # the first one shows after the second was sent, and is where it should be
+
+    class Late(Random):
+        def uniform(self, _a: float, _b: float) -> float:
+            return takes.pop(0) if takes else 0.0
+
+    crowd.rnd = Late(0)
+    outcome = play(crowd, "click@440,300")
+    assert (outcome.ok, takes) == (True, []), outcome.message
+    finish(crowd)
+    assert crowd.buttons == [("down", (440, 300)), ("up", (440, 300))]
+
+
+@pytest.mark.parametrize("move", ["right-click@90,60", "double-click@90,60", "drag@90,60..200,60"])
+def test_a_turn_cancelled_at_its_last_look_presses_nothing(
+    crowd: Crowd, monkeypatch: pytest.MonkeyPatch, move: str
+) -> None:
+    assert play(crowd, "move@400,300").ok
+    read, cancelled = crowd.read_memory, False
+
+    def last_look(address: int, size: int) -> bytes:
+        nonlocal cancelled
+        cancelled = cancelled or (crowd.state == "paused" and crowd.pointer == (90, 60))
+        return read(address, size)
+
+    def sleep(seconds: float) -> None:
+        if cancelled:
+            raise CancelledCallError("cancelled")
+        crowd.sleep(seconds)
+
+    monkeypatch.setattr(crowd, "read_memory", last_look)
+    with pytest.raises(CancelledCallError):
+        perform(cast("Vm", crowd), Step(turn=Turn((move,))), sleep)
+    assert crowd.state == "paused"
+    finish(crowd)
+    assert crowd.buttons == []
+
+
+def test_a_turn_with_a_note_that_cannot_be_written_goes_on(crowd: Crowd) -> None:
+    (crowd.paths.folder / KNOWN).unlink()
+    (crowd.paths.folder / KNOWN).mkdir()
+    sleep = crowd.sleep
+
+    def stops(seconds: float) -> None:
+        crowd.copies[0].deaf = ("up", (400, 300)) in crowd.buttons
+        sleep(seconds)
+
+    crowd.sleep = stops  # type: ignore[method-assign]
+    outcome = play(crowd, "right-click@400,300:0.2", "click@90,60")
+    assert outcome.ok, outcome.message
+    finish(crowd)
+    places = (400, 300), (90, 60)
+    assert crowd.buttons == [(what, place) for place in places for what in ("down", "up")]
 
 
 @pytest.mark.parametrize("seed", range(20))

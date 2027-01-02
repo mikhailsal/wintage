@@ -278,6 +278,7 @@ class _Clock:
         self.leader.taken()  # the keys too: the program is to hear of them before the button
         down, up = (button_events(mouse.button, down=each) for each in (True, False))
         off = call_off_events(mouse.button, keys) if drag else None
+        self.sleep(0)  # the last chance to give it up
         return held_down(self.vm.qmp, down, up, off)
 
     def _drag(self, move: Move, path: tuple[Place, ...], begin: float) -> None:
