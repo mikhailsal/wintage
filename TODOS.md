@@ -552,6 +552,18 @@ Not known: whether a button that lights up or is pressed changes only the colour
 **Priority:** P4
 **Depends on:** None
 
+### A unit test of the CD drive that failed once
+
+**What:** Find out why `test_an_answer_that_was_cut_off_is_not_taken_for_an_empty_drive[blockdev-change-medium]` in `tests/unit/test_cddrive.py` can fail.
+
+**Why:** It stopped a push that had nothing to do with it. If the test is right, `put` may forget a CD after Ctrl-C.
+
+**Context:** Seen once, on 2027-01-02, in a full run on a busy computer; which line failed was not kept. The next full runs passed, and so did 120 runs of that file, 12 at a time. The test has a thread that answers as QEMU over a real socket. Keep the whole output when it comes again.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ## Web
 
 ### Rare moments in which the text of a page is wrong
