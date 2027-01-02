@@ -9,6 +9,7 @@ from wintage.acting import Step
 from wintage.answers import DONE, told_rest, told_still
 from wintage.clicking import Click, Drop
 from wintage.image import Region
+from wintage.png import RgbImage
 from wintage.waiting import WaitSpec
 
 BUTTON = (12, 12, 24, 7)  # drawn pressed, where the click goes; the screen is 60 pixels high
@@ -24,7 +25,7 @@ def test_a_button_drawn_pressed_is_not_told_as_the_answer() -> None:
     outcome = act(pressed(), Step(click=ITEM))
     assert outcome.ok
     assert outcome.frame == drawn([BUTTON])
-    assert outcome.message.startswith(f"{REST}; it differs in {Region(*BUTTON)}, only where")
+    assert outcome.message.startswith(f"{REST}; it differs in {Region(*BUTTON)}, and only a")
     assert outcome.message.endswith(DONE)
 
 
@@ -83,19 +84,25 @@ def test_a_wait_of_its_own_is_told_as_before() -> None:
 
 
 @pytest.mark.parametrize(
-    ("box", "told"),
+    ("boxes", "told"),
     [
-        ((12, 12, 24, 7), True),
-        ((12, 12, 24, 8), False),  # higher than an eighth of the screen: a menu, a window
-        ((12, 16, 24, 7), False),  # beside the click
-        ((0, 15, 120, 1), True),
+        ([(12, 12, 24, 7)], True),
+        ([(12, 12, 24, 8)], False),  # more than an eighth of the screen: a menu, a window
+        ([(12, 2, 24, 3), (12, 50, 24, 3)], True),  # the icon chosen before is no longer so
+        ([(12, 2, 24, 4), (12, 50, 24, 4)], False),
+        ([(40, 30, 50, 5)], True),  # a tooltip that went with the click
     ],
 )
-def test_it_is_a_low_place_that_the_click_went_to(
-    box: tuple[int, int, int, int], *, told: bool
+def test_a_change_of_a_few_rows_may_be_no_answer(
+    boxes: list[tuple[int, int, int, int]], *, told: bool
 ) -> None:
-    step = Step(click=ITEM, place=(20, 15))
-    assert (DONE in told_rest(step, drawn([]), drawn([box]))) == told
+    assert (DONE in told_rest(Step(click=ITEM), drawn([]), drawn(boxes))) == told
+
+
+def test_a_screen_of_another_size_is_a_change() -> None:
+    other = told_rest(Step(click=ITEM), drawn([]), RgbImage(4, 2, bytes(24)))
+    assert other.startswith("; it differs in ")
+    assert DONE not in other
 
 
 @pytest.mark.parametrize(

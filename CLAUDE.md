@@ -297,7 +297,7 @@ Waiting (`wait`, and `click`/`key`/`type` with the same options):
   ignored.
 - **A picture after an input with no wait may still be the old screen; that is no reason to click again.** `the click is done: do not
   repeat it. The machine stands still again`: between turns the picture is taken before the program has answered, and
-  `turn M :0.3 --shot PNG` (or longer) shows what came of it. `it differs in X,Y,W,H, only where the click went`: perhaps just the
+  `turn M :0.3 --shot PNG` (or longer) shows what came of it. `it differs in X,Y,W,H, and only a little`: perhaps just a
   button drawn pressed, and the next screen takes some seconds more; for a checkbox it is all there is. `but that may not come
   from the click`: something moved by itself before it too. Wait for what should come, or look again later. Without such a word nothing is
   promised either: a large change may be the first of two. After a key only the place of the change is told.

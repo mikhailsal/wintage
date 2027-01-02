@@ -45,10 +45,8 @@ from wintage.waiting import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from wintage.clicking import Aimed
     from wintage.pagelink import PageView
     from wintage.png import RgbImage
-    from wintage.pointer import Place
     from wintage.textscreen import TextScreen
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen, WaitResult
@@ -82,7 +80,6 @@ class Step:
     turn: Turn | None = None  # instead of all that: a turn of a machine that then stands still
     missed: Missed | None = None  # once it is done: what the click may have hit but a button
     doubt: str = ""  # once it is done: what else than its click may have changed the screen
-    place: Place | None = None  # once it is done: where its click went, if nothing came after that
 
     @property
     def acts(self) -> bool:
@@ -254,7 +251,7 @@ def _give(
         missed = look(vm, step.click, aimed, start)
         done.append("click")
         told = replace(step.wait, doubt=doubt) if step.wait else None
-        step = replace(step, wait=told, doubt=doubt, missed=missed, place=_clicked(step, aimed))
+        step = replace(step, wait=told, doubt=doubt, missed=missed)
     if step.wait and before and step.acts:  # not before the click: reading takes a while
         step = replace(step, wait=_knowing_old_failure(vm, step.wait, before, page, dos))
     if before and not step.click and (_only_stable(step.wait) or (step.wait and step.wait.change)):
@@ -282,14 +279,6 @@ def _hover(vm: Vm, step: Step, before: RgbImage | None, sleep: Sleep) -> Hover |
     if step.wait is not None and step.wait.has_condition and not step.wait.change:
         return None
     return Hover(vm, sleep, step.wait.region if step.wait else None)
-
-
-def _clicked(step: Step, aimed: Aimed) -> Place | None:
-    """Return where the click went, if that is the last of the input and no drag or mere move."""
-    after = step.wheel or step.text or step.keys
-    if step.click is None or step.click.button == NO_BUTTON or aimed.drop or after:
-        return None
-    return aimed.targets[0].place if aimed.targets else None
 
 
 def _with_layout(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> RgbImage:

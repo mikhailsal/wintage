@@ -521,7 +521,7 @@ Not known: whether a button that lights up or is pressed changes only the colour
 
 **Why:** `click ... --change` in a menu of a game was done at once, with the old menu on the picture: the button stayed down for the 3 s that the new one took to load.
 
-**Context:** What lights up under the pointer is waited for before the press (`hover.py`). Nothing tells a pressed button from a checkbox that was clicked, though, so it counts, and the message says where the change is. With no wait at all the message says, for such a small change where the click went, that it may be only that and that the click need not be repeated (`answers.py`); `--change` and `until_change` only name the place. A wait for a text, a window or a picture of the new screen has no such doubt. Perhaps a wait for a change outside a region (`--not-region`) would do, or one for a change of a given size; neither should become the default.
+**Context:** What lights up under the pointer is waited for before the press (`hover.py`). Nothing tells a pressed button from a checkbox that was clicked, though, so it counts, and the message says where the change is. With no wait at all the message says, for such a small change, that it may be only that and that the click need not be repeated (`answers.py`); `--change` and `until_change` only name the place. A wait for a text, a window or a picture of the new screen has no such doubt. Perhaps a wait for a change outside a region (`--not-region`) would do, or one for a change of a given size; neither should become the default.
 
 **Effort:** S
 **Priority:** P4
@@ -665,7 +665,7 @@ Not known: whether a button that lights up or is pressed changes only the colour
 ## Completed
 
 ### A picture too early for the answer of the program
-**Completed:** 2027-01-02. After a click with `--shot` and no wait, or `act` with none, the picture often showed the old screen, and an agent clicked everything twice. Now the message says what differs, that the click is done, and how to see more (`answers.py`), if only the place of the click has changed, if something moved by itself or if all is as it was. Between turns `click`, `key`, `type`, `move` and `wheel` say that the program may not have answered yet and which `turn` shows it; the game does not go on for that.
+**Completed:** 2027-01-02. After a click with `--shot` and no wait, or `act` with none, the picture often showed the old screen, and an agent clicked everything twice. Now the message says what differs, that the click is done, and how to see more (`answers.py`), if only a little of the screen has changed, if something moved by itself or if all is as it was. Between turns `click`, `key`, `type`, `move` and `wheel` say that the program may not have answered yet and which `turn` shows it; the game does not go on for that.
 
 ### Text in TrueType fonts outside web pages
 **Completed:** 2027-01-02. `text`, `find`, `wait` and `click` read ten usual TrueType faces, a DOS window among them, and any other one after `wintage fonts NAME --look x,y,w,h`, which finds the face and size of a text on the screen (`faces.py`, `facelook.py`). The letters are drawn by our own code as the guests draw them (`truetype.py`), not cut from the screen. Smoothed edges are not read.
