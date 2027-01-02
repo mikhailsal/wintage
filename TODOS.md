@@ -268,6 +268,25 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P3
 **Depends on:** None
 
+### Letters that a program draws itself
+
+**What:** Teach wintage a program's own font from a place on the screen and the text that stands there, as `wintage fonts NAME --learn X,Y,W,H "Play Custom"` could do, and read with it from then on.
+
+**Why:** The menus of games are written in letters of their own. They can be neither clicked nor waited for by text, so an agent clicks by pixels and has no wait that tells it when the next screen is there.
+
+**Context:** `--look` tries the TrueType fonts of the machine and rightly finds nothing (tried on the briefing of a game: "none of 92 faces reads anything there"). What is there already: `place_of` in `src/wintage/textplace.py` cuts the shapes out of a place, and `Font` and `Glyph` in `src/wintage/fonts.py` hold letters from anywhere, as columns of pixels. The reader takes them like any others. What would be needed:
+- to cut the place into letters and give each its character. The shapes of one line from left to right do that where no two letters touch; "i", "j", ":", "%" and "Й" are of several shapes. If the count does not match the text, refuse, as `--look` does when in doubt. The same letter in two places must give the same picture: that is a check of the text and of the cut;
+- letters of several colours. In the briefing and the menu looked at, each letter has five shades of green on black, the lightest in the middle of a stroke and a dark shadow; the reader looks for letters of one colour (`src/wintage/colours.py`). Small texts in the same game, such as the lines of its panel, have mostly one light colour and a shadow. Either one shade is taken as the letter (the lightest holds only a part of it, and may fall into pieces), or the reader learns to compare several colours at once;
+- the cell: its width with the gap to the next letter, the width of a space, the height and the baseline. The widths come from neighbours in the text, the space from a text of two words;
+- letters that were never shown stay "�", so a font must grow: a second place adds to it and must not contradict it;
+- files of their own beside `faces/` in `var/<name>/`, never in git: they are drawn by the game. A consumer would have to teach them anew on each computer, or keep them itself.
+
+Not known: whether a button that lights up or is pressed changes only the colours or the pictures too; whether the same letters stand on a ground with a pattern or are blended into it; whether the shades are the same on each screen and in each video mode; whether a letter is drawn the same at each place; how much time one more font in several colours takes at every reading. The smoothed letters of Windows 98 need a reader of several colours too. Look at pictures of several games before the form is chosen. "Click on a picture" above is the cheaper way for a few buttons, and `wait --image` waits for one today.
+
+**Effort:** L
+**Priority:** P3
+**Depends on:** None
+
 ### Put the pointer in its place by writing to memory
 
 **What:** A second way to move the pointer, for special cases: write the place into the guest's memory instead of moving the mouse there. Moving stays the usual way.
@@ -502,7 +521,7 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 **Why:** `click ... --change` in a menu of a game was done at once, with the old menu on the picture: the button stayed down for the 3 s that the new one took to load.
 
-**Context:** What lights up under the pointer is waited for before the press (`hover.py`). Nothing tells a pressed button from a checkbox that was clicked, though, so it counts, and the message says where the change is. A wait for a text, a window or a picture of the new screen has no such doubt. Perhaps a wait for a change outside a region (`--not-region`) would do, or one for a change of a given size; neither should become the default.
+**Context:** What lights up under the pointer is waited for before the press (`hover.py`). Nothing tells a pressed button from a checkbox that was clicked, though, so it counts, and the message says where the change is. With no wait at all the message says, for such a small change, that it may be only that and that the click need not be repeated (`answers.py`); `--change` and `until_change` only name the place. A wait for a text, a window or a picture of the new screen has no such doubt. Perhaps a wait for a change outside a region (`--not-region`) would do, or one for a change of a given size; neither should become the default.
 
 **Effort:** S
 **Priority:** P4
@@ -531,6 +550,18 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 **Effort:** S
 **Priority:** P4
+**Depends on:** None
+
+### A unit test of the CD drive that failed once
+
+**What:** Find out why `test_an_answer_that_was_cut_off_is_not_taken_for_an_empty_drive[blockdev-change-medium]` in `tests/unit/test_cddrive.py` can fail.
+
+**Why:** It stopped a push that had nothing to do with it. If the test is right, `put` may forget a CD after Ctrl-C.
+
+**Context:** Seen once, on 2027-01-02, in a full run on a busy computer; which line failed was not kept. The next full runs passed, and so did 120 runs of that file, 12 at a time. The test has a thread that answers as QEMU over a real socket. Keep the whole output when it comes again.
+
+**Effort:** S
+**Priority:** P3
 **Depends on:** None
 
 ## Web
@@ -635,6 +666,9 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 
 ### The pointer that did not come to its place on Windows 95
 **Completed:** 2027-01-02. The guest was not busy: programs keep copies of the pointer's place, and with another window in front they stood still and outvoted the right one. Now a place that stands still while another one follows is forgotten (`pointer.py`). Of 120 moves over control panel sheets in Windows 95, 9 were refused and 43 took more than 5 s; now none, 1.3 s at most. A guest that does not read its mouse is waited for, 10 s, and the message tells that from a pointer that is held. A pointer put aside to read what it covers no longer comes to lie on the next text (`covering.py`).
+
+### A picture too early for the answer of the program
+**Completed:** 2027-01-02. After a click with `--shot` and no wait, or `act` with none, the picture often showed the old screen, and an agent clicked everything twice. Now the message says what differs, that the click is done, and how to see more (`answers.py`), if only a little of the screen has changed, if something moved by itself or if all is as it was. Between turns `click`, `key`, `type`, `move` and `wheel` say that the program may not have answered yet and which `turn` shows it; the game does not go on for that.
 
 ### Text in TrueType fonts outside web pages
 **Completed:** 2027-01-02. `text`, `find`, `wait` and `click` read ten usual TrueType faces, a DOS window among them, and any other one after `wintage fonts NAME --look x,y,w,h`, which finds the face and size of a text on the screen (`faces.py`, `facelook.py`). The letters are drawn by our own code as the guests draw them (`truetype.py`), not cut from the screen. Smoothed edges are not read.

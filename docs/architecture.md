@@ -236,6 +236,13 @@
     change: a checkbox changes no more than that. Instead the message tells where the change is, and
     what still changed just before the button went down. With a wait for stillness after it, it is the
     place of the change that counted, and the message tells if that is gone again at the end;
+  - after an input with no wait the screen may have changed and come to rest, and still be the old one: a
+    game draws its button pressed and then loads for some seconds. To wait longer would slow down each
+    click on a checkbox, and no time is long enough. So `answers.py` tells what differs from the last look before
+    the button went down. It says that the click is done, need not be repeated, and may not be answered yet, if only
+    a few pixels differ (up to a twentieth of the screen: a button, two icons of which the other is chosen now, a
+    tooltip that went, the pointer as an hourglass), if something moved before the click too, or if all is as it was (so too after `NOTHING CHANGED`). Between turns the command takes its
+    picture at once, for a game must not go on alone, and says so, with the turn that shows more;
   - some programs write the name of a small button with a picture beside it, and that text takes no
     clicks: the click hits it, nothing happens, and it looks as if it had been lost. `labels.py`
     asks Windows right after the click (20-65 ms, and no button waits for it) what lies there. If it

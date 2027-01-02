@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from wintage import cli, mcp_tools
+from wintage import cli, cli_input, mcp_tools
 from wintage.acting import Outcome, Step
 from wintage.cli_wait import EXIT_USAGE
 from wintage.clicking import Click, Drop
@@ -41,7 +41,7 @@ def test_the_command_clicks(
         steps.append(step)
         return 0
 
-    monkeypatch.setattr(cli, "_do", do)
+    monkeypatch.setattr(cli_input, "_do", do)
     assert cli.main(["click", "m", *words]) == 0
     assert steps[0].click == click
     assert (steps[0].wait is not None) == ("--text" in words)
@@ -105,7 +105,7 @@ def test_commands_that_point_and_that_hold_a_key(monkeypatch: pytest.MonkeyPatch
         steps.append(step)
         return 0
 
-    monkeypatch.setattr(cli, "_do", do)
+    monkeypatch.setattr(cli_input, "_do", do)
     assert cli.main(["move", "m", "OK"]) == 0
     assert cli.main(["move", "m", "--at", "3,4"]) == 0
     assert cli.main(["key", "m", "right-spc", "--hold", "2"]) == 0
@@ -125,7 +125,7 @@ def test_the_command_turns_the_wheel(monkeypatch: pytest.MonkeyPatch) -> None:
         steps.append(step)
         return 0
 
-    monkeypatch.setattr(cli, "_do", do)
+    monkeypatch.setattr(cli_input, "_do", do)
     assert cli.main(["wheel", "m", "-3"]) == 0
     assert steps == [Step(wheel=-3)]
     assert cli.main(["wheel", "m", "101"]) == EXIT_USAGE

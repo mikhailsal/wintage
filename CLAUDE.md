@@ -28,7 +28,7 @@ interface.
   tells), `uptake.py` (whether the guest has taken the keys), `holding.py` (keys and buttons kept down), `mouse.py` (drag, wheel, keys held meanwhile), `turns.py` (a machine that stands still between moves), `moves.py` (how a move is written), `leading.py` (the pointer in a turn: its way computed), `pagetables.py`,
   `dosmemory.py` (programs that DOS keeps in memory),
   `highlight.py` (the chosen line of a menu or a list),
-  `targets.py` (`name@run`, start, stop), `acting.py` (click, type, press, wait, look), `tables.py`
+  `targets.py` (`name@run`, start, stop), `acting.py` (click, type, press, wait, look), `answers.py` (is a picture after an input the answer yet?), `tables.py`
   (checked TOML tables), `recipe.py` (format), `playing.py`, `journal.py` (what was done with a
   run), `draft.py` (a recipe out of it), `cddrive.py` (files for the guest on a CD), `discmaking.py`
   (makes the CD), `shownwords.py` (what its screens said),
@@ -240,7 +240,8 @@ Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` 
   tell. `turn M` alone stops it where it is, `turn M --go-on` lets it run on.
 - Keys: `up:0.5`, `left-up:0.2` (both at once), `ctrl` (no time: 0.1 s), `:0.2` (nothing pressed).
 - Mouse, at pixels of the picture: `click@300,200`, `right-click@`, `double-click@`, `shift-click@`, `ctrl-right-click@`;
-  `click@300,200:0.5` holds the button so long. `move@799,300:1` only points (the edge of a map, to scroll it).
+  `click@300,200:0.5` holds the button so long. `move@799,300:1` only points (the edge of a map, to scroll it:
+  that may work only at the very edge of the picture, `move@0,300`, where `move@2,300` does nothing).
   `drag@100,100..300,250:0.5` is a frame around units; `..+200,+150` is so far from the start, `9,9..90,9..90,90` has a stop.
   `click:0.5` with no place presses where the pointer is. Not texts: `find` gives their pixels while the machine stands still.
 - A game that aims with the mouse: `aim@+40,0` moves the mouse itself by 40 of its units at once (each number with its sign; a
@@ -260,6 +261,7 @@ Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` 
   the move and says if the button went down. The moves after it were not made, nothing is pressed any more, the machine stands
   still. So it ends 2 s after the last report too if a program moves the pointer all the time, and after 20 s for one place. Look before you repeat a click: it may have hit something else. A game that hides the pointer or puts it back wants `aim@`.
 - `--frames 4` takes so many pictures (9 at most), evenly over the turn, to see how something moves: all in one PNG, in rows. In MCP each is a picture (`save_to`: all in one).
+- `THE MACHINE DOES NOT STAND STILL`: QEMU refused to stop it after an input or a wait, and the game goes on. `turn M` stops it.
 - `text`, `find`, `front`, `shot` and a mere look work while it stands still. `click`, `key`, `type`, `wait`, `put` and recipes let
   it run for as long as they take, and then it stands still again. In a test so do `vm.perform` and `vm.put`, but not
   `vm.press` or `vm.wait_for_text`: call `vm.turn(go_on=True)` before those.
@@ -293,9 +295,16 @@ Waiting (`wait`, and `click`/`key`/`type` with the same options):
   a text regex (any mode), `--window` and `--highlighted` (below), `--region` to look at one part
   of the picture (not text).
   `--shot` saves the screen at the end (after an input with no wait: once the screen has changed and stood still for
-  a second, as in `act`, but at once if the machine stands still between turns), also on a timeout or a hang; if the file cannot be written
+  a second, as in `act`, but at once if the machine stands still between turns: see below), also on a timeout or a hang; if the file cannot be written
   then, that is only a warning, and the exit code stays that of the failure. Blinking cursors are
   ignored.
+- **A picture after an input with no wait may still be the old screen; that is no reason to click again.** `the click is done: do not
+  repeat it. The machine stands still again`: between turns the picture is taken before the program has answered, and
+  `turn M :0.3 --shot PNG` (or longer) shows what came of it. `it differs in X,Y,W,H, and only a little`: perhaps just a
+  button drawn pressed, and the next screen takes some seconds more; for a checkbox it is all there is. `but that may not come
+  from the click`: something moved by itself before it too, or the button went down so late that a tooltip may be the change
+  (the brackets at the end say which). `NOTHING CHANGED` is no reason either: a slow program may still answer. Wait for what should come, or look again later. Without such a word nothing is
+  promised either: a large change may be the first of two. After a key only the place of the change is told.
 - `--change` after a click counts all that is drawn from the press on, a button that goes down too: that cannot be told from
   a checkbox. The message says where the change is: if it is only what you clicked, the new screen is yet to come. Better
   wait for a text, a window or a picture of the new screen.
@@ -357,7 +366,8 @@ prefer them to the commands above: `act` clicks, types, presses, waits and retur
 `play` and `draft` are the recipe commands.
 - Give `act` an `until_text`, `until_window` or `until_highlighted` when you know what comes.
   Without a wait it returns once the screen has changed and stood still for a second: a slow
-  machine may pause longer half-way.
+  machine may pause longer half-way. `The click is done, do not repeat it` in the message: that may be no answer yet (see `--shot`).
+  So it does between turns too, and a game goes on for that second or more: play by `turn`.
 - Results that begin with TIMEOUT, FAILURE SEEN, NOT CLICKED, NOT TYPED, TURN BROKEN OFF, RECIPE FAILED, NOTHING CHANGED, BAD PATTERN,
   SCREEN NOT READ (`fail_text` with no fonts to read the screen with) or MACHINE STOPPED OR HUNG
   are not marked as errors: read the first line.

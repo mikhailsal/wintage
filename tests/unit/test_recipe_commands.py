@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from wintage import cli, cli_recipe, mcp_tools, playing
+from wintage import cli, cli_input, cli_recipe, mcp_tools, playing
 from wintage.acting import Outcome, Step
 from wintage.cli_wait import EXIT_FAILED, EXIT_USAGE
 from wintage.fontfiles import FontsMissingError
@@ -97,7 +97,7 @@ def vm(workspace: Workspace, monkeypatch: pytest.MonkeyPatch) -> FakeVm:
         ok = step.text != "bad"
         return Outcome(ok, "seen" if ok else "TIMEOUT: Done", FRAME)
 
-    for module in (cli, cli_recipe, mcp_tools):
+    for module in (cli, cli_input, cli_recipe, mcp_tools):
         monkeypatch.setattr(module, "running", running)
     for performer in (playing, mcp_tools):
         monkeypatch.setattr(performer, "perform", perform)

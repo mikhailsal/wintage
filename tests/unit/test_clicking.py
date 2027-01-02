@@ -534,7 +534,8 @@ def test_a_click_alone_is_an_input() -> None:
     assert step.describe() == "double right click 'Open'"
     outcome = perform(cast("Vm", vm), step, lambda _seconds: None)
     assert vm.did == ["to 22,12", "right True"]
-    assert outcome.message == "the screen changed and came to rest"
+    rest = "the screen changed and came to rest"
+    assert outcome.message == f"{rest}; it differs in 0,0,200,60"
 
 
 def test_no_more_than_eight_places_are_listed() -> None:
