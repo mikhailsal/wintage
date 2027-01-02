@@ -13,7 +13,7 @@ interface.
   `reading.py` (text off a graphics screen), `colours.py` (in which colours), `glyphtree.py` (letters by their columns of
   pixels), `words.py` (letters side by side), `found.py` (which finds are text), `strokes.py` ("I" before a text, dotted frames), `screentext.py` (its lines, search), `matching.py`
   (regular expressions with a time limit), `fonts.py`, `faces.py` (letters of TrueType fonts kept for a machine), `facelook.py` (which one
-  is a text written in?), `truetype.py` (letters of a TrueType font as Windows 9x draws them),
+  is a text written in?), `textplace.py` (what stands in one place of a screen), `truetype.py` (letters of a TrueType font as Windows 9x draws them),
   `sfnt.py` (its file), `ttoutline.py` (an outline fitted to a size), `ttmachine.py`, `ttstate.py` and `ttmoves.py` (the instructions
   that do it), `ttpoints.py` (their arithmetic), `ttfill.py` (pixels), `ttbudget.py` (how much work a font may make),
   `keys.py`, `png.py`,
@@ -332,8 +332,8 @@ Text in graphics modes (`text`, `find`, `wait`):
 - TrueType text (docs/fonts.md) is read in ten faces: Arial and Arial Bold 13 and 16 pixels, Times New Roman and its
   bold 16, Courier New 13, Tahoma 11, Verdana 11, Lucida Console 10 (a DOS window). Another text that you see in a picture
   and `text` does not tell: `fonts M --look x,y,w,h` with a place of one font and size, a dozen letters or more. It
-  tells the face and the text, and all runs of the machine read with it from then on. If it refuses, nothing is kept: take
-  another place, or ask for a picture. `--face "Arial Bold" --size 24` if you know it; `--add game.ttf` for a font that a
+  tells the face and the text, and all runs of the machine read with it from then on. If it refuses, nothing is kept (two faces may read the same
+  there: it names both): take another place, or ask for a picture. `--face "Arial Bold" --size 24` if you know it; `--add game.ttf` for a font that a
   program brings, then `--look`. Each face costs up to 0.1 s at every reading: no more than are needed.
 - Not read: letters with smoothed edges (off in the ready points; docs/fonts.md), web pages in other faces (through the proxy, above).
   A DOS window in another font: `alt-ret` makes it full screen, a text mode that is read.

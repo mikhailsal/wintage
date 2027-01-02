@@ -14,13 +14,12 @@ one, they stay on this computer.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
 import os
 import re
-import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
-from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from wintage.fonts import MAX_SIZE, Font, Glyph
@@ -28,7 +27,8 @@ from wintage.sfnt import FontError, TrueTypeFile
 from wintage.truetype import draw
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from pathlib import Path
 
 # Chosen by what was seen on screens and by the time they take: all of them together 0.1 s more on
 # a desktop, 0.5 s on one full of windows. Verdana has come with Internet Explorer, not before.
@@ -46,6 +46,7 @@ USUAL = (
 )
 SUFFIX = ".letters"
 FONT_SUFFIX = ".ttf"
+LOCK = "faces.lock"  # beside the folder
 FORMAT = 1
 MAX_FILE = 32 * 1024 * 1024  # bytes; the largest font of Windows 98 has less than one
 SIZES = range(8, 97)  # pixels
@@ -53,8 +54,8 @@ FEW = 4  # faces: for these more processes are not worth their start
 _NAME = re.compile(r"(.+)-(\d{1,3})")
 
 
-class OtherFontError(ValueError):
-    """Another font has a file of this name already."""
+class FontFileError(ValueError):
+    """A file cannot be taken as a font: by its name or size, or another font has its name."""
 
 
 class Face(NamedTuple):
@@ -88,49 +89,87 @@ def _data_of(file: Path) -> bytes:
     return data
 
 
-def fonts_in(folder: Path) -> tuple[dict[str, Path], list[str]]:
-    """Return the fonts of a folder by their names, and what is wrong with the other ones."""
-    fonts: dict[str, Path] = {}
+def check_font_file(file: Path, name: str) -> None:
+    """Refuse what no font to add can be, by its name and size: it may have a long way to go."""
+    if not name.lower().endswith(FONT_SUFFIX):
+        raise FontFileError(f"{name}: a TrueType font ends in {FONT_SUFFIX}")
+    _check_name(name)
+    if not file.is_file():
+        raise FontFileError(f"{name} is not a file")
+    if file.stat().st_size > MAX_FILE:
+        raise FontFileError(f"{name} is larger than {MAX_FILE >> 20} MB")
+
+
+def _check_name(name: str) -> None:
+    """Refuse a name that is not to be seen whole: letters are called after their font."""
+    if name.startswith(".") or not name.isprintable():
+        raise FontFileError(f"{name!r}: no name for a font here, rename it")
+
+
+def fonts_in(folder: Path) -> tuple[dict[Path, str], list[str]]:
+    """Return the fonts of a folder with their names, and what is wrong with the other ones.
+
+    Two files may have one name in them: a game has an "Arial" of its own.
+    """
+    fonts: dict[Path, str] = {}
     wrong = []
     for file in sorted(folder.glob(f"*{FONT_SUFFIX}")):
         try:
-            fonts.setdefault(read_font(file).name, file)
+            fonts[file] = read_font(file).name
         except (FontError, OSError) as error:
             wrong.append(f"{file.name}: {error}")
     return fonts, wrong
 
 
-def font_named(fonts: dict[str, Path], name: str) -> Path | None:
-    """Find a font by its name, or by that of its file, in letters of any case."""
+def fonts_named(fonts: Mapping[Path, str], name: str) -> list[Path]:
+    """Find the fonts of a name, in letters of any case; the whole name of a file means just it."""
     wanted = name.casefold()
-    for known, file in fonts.items():
-        if wanted in (known.casefold(), file.stem.casefold(), file.name.casefold()):
-            return file
-    return None
+    if files := [file for file in fonts if file.name.casefold() == wanted]:
+        return files
+    return [file for file in fonts if wanted in (fonts[file].casefold(), file.stem.casefold())]
 
 
-def add_font(folder: Path, source: Path, name: str) -> Path:
-    """Copy a font file into the folder under a name; the letters drawn of an older one go.
+@contextlib.contextmanager
+def changing(folder: Path) -> Iterator[None]:
+    """Let one command at a time change the fonts and letters of a machine, from look to write."""
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    with folder.with_name(LOCK).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
-    Two fonts may have files of one name: a game's own and one of Windows. The first one stays.
+
+def add_font(folder: Path, source: Path, name: str, chars: str) -> tuple[Path, list[str]]:
+    """Copy a font file into the folder under a name; return that, and the faces drawn anew.
+
+    Those are the faces of an older one that are kept. If the new one cannot be drawn so, the old
+    one stays as it is: somebody chose those sizes, and only the letters tell of them. Two fonts
+    may have files of one name: a game's own and one of Windows. The first one stays.
     """
+    _check_name(name)
     target = folder / name.lower()
     data = _data_of(source)
-    title = TrueTypeFile(data).name
+    font = TrueTypeFile(data)
     there = _data_of(target) if target.exists() else None
     if there == data:
-        return target
+        return target, []
     if there is not None:
         with contextlib.suppress(FontError):  # a broken one may be replaced by any
             old = TrueTypeFile(there).name
-            if old != title:
-                raise OtherFontError(f"{target.name} is there already and is another font, {old}")
-    folder.mkdir(parents=True, exist_ok=True)
+            if old != font.name:
+                raise FontFileError(f"{target.name} is there already and is another font, {old}")
+    files, told = {}, []
     for face in kept_in(folder):
         if face.file == target:
-            face.letters.unlink()
-    _write(target, data)
-    return target
+            try:
+                files[face.letters] = _letters(draw(font, face.size, chars))
+            except FontError as error:
+                message = f"at {face.size} pixels, which are kept of an older one: {error}"
+                raise FontError(message) from error
+            told.append(f"{font.name} {face.size}")
+    folder.mkdir(parents=True, exist_ok=True)
+    # The font comes last: if this ends half-way, the next time finds the old one and does it all.
+    _write({**files, target: data})
+    return target, told
 
 
 def kept_in(folder: Path) -> list[Face]:
@@ -139,9 +178,9 @@ def kept_in(folder: Path) -> list[Face]:
     return [Face(folder / f"{name[1]}{FONT_SUFFIX}", int(name[2])) for name in names if name]
 
 
-def usual_in(fonts: dict[str, Path]) -> list[Face]:
+def usual_in(fonts: Mapping[Path, str]) -> list[Face]:
     """Return the faces that are kept without being asked for."""
-    return [Face(fonts[name], size) for name, size in USUAL if name in fonts]
+    return [Face(file, size) for name, size in USUAL for file in fonts if fonts[file] == name]
 
 
 def draw_faces(faces: Sequence[Face], chars: str) -> list[Font | FontError]:
@@ -167,37 +206,64 @@ def _drawn(job: tuple[Face, str]) -> Font | FontError:
 
 def keep(face: Face, font: Font) -> None:
     """Write the letters of a face to their file."""
+    _write({face.letters: _letters(font)})
+
+
+def _letters(font: Font) -> bytes:
     glyphs = [[glyph.chars, glyph.before, glyph.columns, glyph.after] for glyph in font.glyphs]
     kept = {"format": FORMAT, "name": font.name, "height": font.height, "ascent": font.ascent}
-    text = json.dumps({**kept, "glyphs": glyphs}, separators=(",", ":"))
-    _write(face.letters, text.encode("ascii"))
+    return json.dumps({**kept, "glyphs": glyphs}, separators=(",", ":")).encode("ascii")
 
 
-def _write(file: Path, data: bytes) -> None:
-    """Write a file whole or not at all: another program may read a screen meanwhile."""
-    handle, name = tempfile.mkstemp(dir=file.parent, prefix=f".{file.stem}-")
+def _write(files: Mapping[Path, bytes]) -> None:
+    """Write all of these files or none, each at once: another program may read a screen now."""
+    new = {file: file.with_name(f".{file.name}.new") for file in files}
     try:
-        with os.fdopen(handle, "wb") as stream:
-            stream.write(data)
-        Path(name).replace(file)
-    except BaseException:
-        Path(name).unlink()
-        raise
+        for file, data in files.items():
+            new[file].write_bytes(data)
+        for file, written in new.items():
+            written.replace(file)
+    finally:
+        for written in new.values():
+            written.unlink(missing_ok=True)
 
 
 def load_faces(folder: Path) -> list[Font]:
     """Read the letters of all faces that are kept in a folder."""
     fonts: dict[tuple[Glyph, ...], Font] = {}
-    for file in sorted(folder.glob(f"*{SUFFIX}")):
-        try:
-            font = _parse(json.loads(file.read_text(encoding="utf-8")))
-        except (ValueError, TypeError, KeyError, RecursionError) as error:
-            raise ValueError(
-                f"{file}: no letters that this version can read ({error}): delete it, "
-                "or run `wintage fonts` again"
-            ) from error
+    for face in kept_in(folder):
+        font = _load(face)
         fonts.setdefault(font.glyphs, font)
     return list(fonts.values())
+
+
+def drop_unreadable(folder: Path) -> tuple[dict[Face, str], list[str]]:
+    """Delete letters that cannot be read: one such file stops every look at a screen.
+
+    Return the names of the faces that are left, and what was deleted. To be called when all that
+    can be drawn anew has been: letters of a font that is gone cannot.
+    """
+    names, dropped = {}, []
+    for face in kept_in(folder):
+        try:
+            names[face] = f"{_load(face).name} {face.size}"
+        except ValueError:
+            face.letters.unlink()
+            dropped.append(
+                f"{face.letters.name}: deleted, this version cannot read it, nor draw it anew "
+                f"from {face.file.name}"
+            )
+    return names, dropped
+
+
+def _load(face: Face) -> Font:
+    try:
+        return _parse(json.loads(face.letters.read_text(encoding="utf-8")))
+    except (ValueError, TypeError, KeyError, RecursionError) as error:
+        raise ValueError(
+            f"{face.letters}: no letters that this version can read ({error}): delete it, "
+            "or run `wintage fonts` again"
+        ) from error
 
 
 def _parse(kept: dict[str, object]) -> Font:

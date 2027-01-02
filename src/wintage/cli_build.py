@@ -6,7 +6,7 @@ import sys
 import time
 from typing import TYPE_CHECKING
 
-from wintage.cli_fonts import take_fonts
+from wintage.cli_fonts import say_left_out, take_fonts
 from wintage.installing import BUILD, build
 from wintage.qemu import LaunchError
 from wintage.targets import UsageError
@@ -37,6 +37,7 @@ def cmd_build(workspace: Workspace, args: argparse.Namespace) -> int:
         print(f"wintage: no fonts to read graphics modes with: {error}", file=sys.stderr)
     else:
         tell(f"{len(taken.fonts) + len(taken.faces)} fonts to read its screen with")
+        say_left_out(taken.wrong)
     return 0
 
 

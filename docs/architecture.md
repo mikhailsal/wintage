@@ -50,7 +50,9 @@
     `var/<name>/faces/` with a file of letters for each face and size that is looked for, in JSON. Reading needs
     only those. `--look` tries every font in the sizes that the height of the letters allows: first a few
     frequent letters, by the shapes of touching pixels that they are made of, then the whole text with the
-    eight best. It keeps a face only if no other one reads nearly as much, or that one reads the same;
+    eight best. Only shapes that lie wholly in the place count (`textplace.py`). It keeps a face only if the
+    letters that it reads explain 95 of 100 pixels of the text and no other face comes near. Of two that
+    read the same neither is kept. A lock beside the folder lets one command at a time change it;
   - TrueType letters (`truetype.py`, `sfnt.py`, `ttoutline.py`, `ttmachine.py`, `ttstate.py`, `ttmoves.py`,
     `ttpoints.py`, `ttfill.py`, `ttbudget.py`): `draw(font, size, chars)` gives a face at a size as a `Font`, each letter pixel
     for pixel as Windows 95 and 98 draw it without smoothing. An outline is scaled, fitted to the pixels by the

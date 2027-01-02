@@ -304,6 +304,18 @@ ties the guest's clock to the instructions it ran; it is slower, and it was neve
 **Priority:** P3
 **Depends on:** None
 
+### `--look` at underlined text and at letters that touch
+
+**What:** Let `wintage fonts NAME --look` find the face of a text whose letters touch each other (small bold slanted faces) or are underlined (links).
+
+**Why:** It refuses such a place, and somebody must know the face for `--face`. Of 1,000 made-up texts of one to four words in all fonts of Windows 98 it found nothing for 16 that have five letters or more, and kept no wrong face.
+
+**Context:** The first round in `src/wintage/facelook.py` compares whole shapes of touching pixels with single letters, so letters that touch match none. Capitals of Comic Sans and Impact are higher than `CAPITAL` allows, so their size is not tried. The line under a text counts as its ink, of which the face must explain 95 of 100 pixels (`SURE`); `place_of` in `src/wintage/textplace.py` could take it off.
+
+**Effort:** S
+**Priority:** P4
+**Depends on:** None
+
 ### Bold and slanted letters that Windows makes itself
 
 **What:** Draw the bold or slanted letters of a TrueType font that has no file for them, as Windows does (Tahoma slanted, a game's only font in bold, perhaps the heading of Windows 95's welcome window).

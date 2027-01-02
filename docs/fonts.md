@@ -15,6 +15,7 @@ copies them from the machine's own disk, which is only read:
 
 These are Microsoft's fonts, and the letters are drawn of them: neither folder ever goes into git. Without TrueType fonts on the
 disk the command does the first half only. A font that is broken is told, and the others are still made.
+One command at a time changes the fonts of a machine; another one waits for it.
 
 Where our picture of a letter is not quite that of Windows, the letter is missing or "�". Its left part may be a letter
 by itself then: "D" in Times New Roman Bold 9 comes as "I�". Signs of the same dots cannot be told from each other:
@@ -43,11 +44,21 @@ uv run wintage fonts win98se@try1 --look 40,90,300,20
 ```
 
 It tries every font of the machine in all sizes that fit, 10 to 60 s, tells the face and the text that it reads,
-and keeps the face. From then on all runs of this machine read with it, those that run already too.
-The place should hold one font and one size, a dozen letters or more, and nothing over it.
+and keeps the face. From then on all runs of this machine read with it, those that run already too, and so do
+a wait, a test and an MCP server that are going on.
+The place should hold one font and one size, a dozen letters or more, not underlined, and nothing over it. It may be as tight as the
+letters are. What only reaches into it from outside is left out, and so are lines and frames over 96 pixels long.
 
-If two faces read it about as well, or none reads five letters, nothing is kept and the answer says what came nearest.
-Give another place then. These are never found:
+A wrong face would read wrong letters from then on, so a face is kept only beyond doubt: it reads five letters or
+more, they make up at least 95 of 100 pixels that the text has in its colour, and no other face comes near that.
+Else nothing is kept, and the answer says what came nearest and how much of the text it explains. Give another place then.
+
+**Two faces may read the same there** and still differ in letters that this text does not have: Arial and a game's own
+version of it. Then both are named and neither is kept. Give a place with more letters, or say which one it is
+with `--face` (below). That helps too where the letters touch each other, as in small bold slanted faces: there `--look`
+often finds nothing.
+
+These are never found:
 
 - **letters with smoothed edges**. Windows 98 can do that, and it is off in our ready points. To switch it off in
   the guest: Display, the page "Effects" ("Эффекты"), the checkbox "Сглаживать неровности экранных шрифтов".
@@ -63,7 +74,8 @@ uv run wintage fonts win98se --face "Arial Bold" --size 24    # --size may be gi
 ```
 
 The size is that of the font in pixels: points times 4/3 at the usual 96 dots per inch, so 12 points are 16.
-A wrong name is answered with the names that there are.
+A wrong name is answered with the names that there are. Two files may have one name in them, as a game's own "Arial"
+beside that of Windows: then the files are listed, and `--face arial.ttf` means just that file.
 
 ### A font that a program brings
 
@@ -71,9 +83,12 @@ A wrong name is answered with the names that there are.
 uv run wintage fonts win98se --add game.ttf       # then --look, or --size 20 at once
 ```
 
-With `--host` the file goes along to the other computer.
+With `--host` the file goes along to the other computer. It must be a `.ttf` file of 32 MB at most, with a name of
+printable characters. A newer version of a font takes the place of the old one, and the sizes that were kept are
+drawn anew. If it cannot be drawn in one of them, the command says so and the old one stays as it was.
 
 ## To leave a face out again
 
 Delete its letters, `var/win98se/faces/arialbd-24.letters`. The ten usual ones come back with the next
-`wintage fonts win98se`, which draws the others that are kept anew too.
+`wintage fonts win98se`, which draws the others that are kept anew too. Letters whose font is gone stay as they are;
+if they are damaged or of another version of wintage, that command deletes them and says so.

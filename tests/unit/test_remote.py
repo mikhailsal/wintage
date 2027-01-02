@@ -20,6 +20,7 @@ from wintage import cli
 from wintage.acting import Step
 from wintage.carried import Carried, carrying, here
 from wintage.cli_wait import EXIT_FAILED, EXIT_TIMEOUT, EXIT_USAGE
+from wintage.faces import MAX_FILE
 from wintage.hosts import KEPT, USUAL_COMMAND, Host, host_of
 from wintage.journal import step_fields
 from wintage.png import RgbImage, read_png, save_png
@@ -217,6 +218,16 @@ def test_what_cannot_go_is_told_before_anything_is_done(
     assert "no folder nowhere" in capsys.readouterr().err
     assert call("wait", "win98se@a", "--image", "nothing.png") == 1
     assert "nothing.png" in capsys.readouterr().err
+    Path("large.ttf").touch()
+    os.truncate("large.ttf", MAX_FILE + 1)
+    Path("folder.ttf").mkdir()
+    for name, why in (
+        ("folder.ttf", "not a file"),
+        ("large.ttf", "larger than 32 MB"),
+        ("a.zip", "ends in .ttf"),
+    ):
+        assert call("fonts", "win98se", "--add", name) == EXIT_USAGE
+        assert why in capsys.readouterr().err
     assert not (tmp_path / "ssh-said").exists()
 
 

@@ -10,16 +10,18 @@ from typing import TYPE_CHECKING, NamedTuple
 from wintage.carried import here
 from wintage.cells import text_mode
 from wintage.cli_wait import region
-from wintage.facelook import look, read_with, winner
+from wintage.facelook import look, read_with, reads_all, winner
 from wintage.faces import (
-    FONT_SUFFIX,
     SIZES,
     Face,
-    OtherFontError,
+    FontFileError,
     add_font,
+    changing,
+    check_font_file,
     draw_faces,
-    font_named,
+    drop_unreadable,
     fonts_in,
+    fonts_named,
     keep,
     kept_in,
     letters_for,
@@ -28,22 +30,24 @@ from wintage.faces import (
 )
 from wintage.fontfiles import fetch_fonts
 from wintage.fonts import load_fonts
-from wintage.image import crop
 from wintage.qemu import LaunchError
 from wintage.sfnt import FontError
 from wintage.targets import UsageError, resolve, running
+from wintage.textplace import place_of
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from wintage.facelook import Looked
-    from wintage.image import Region
     from wintage.machine import Machine
     from wintage.qemu import MachinePaths
+    from wintage.textplace import TextPlace
     from wintage.workspace import Workspace
 
 ADVICE = """\
-Give a place with plain text in one font and one size, a dozen letters or more, and nothing over it.
+Give a place with text in one font and one size, a dozen letters or more, not underlined, and
+nothing over it.
+If you know which of two faces it is: --face NAME --size PIXELS.
 Letters with smoothed edges fit no font, nor do pictures of letters that a program draws itself. For
 a font that the program brings: --add FILE.ttf, then --look again."""
 
@@ -54,17 +58,26 @@ class Taken(NamedTuple):
     fonts: list[str]
     faces: list[str]
     wrong: list[str]
+    truetype: int  # fonts that are there, whether any face of them is kept or not
 
 
 def take_fonts(machine: Machine, paths: MachinePaths) -> Taken:
     """Copy the fonts from a machine's disk, and draw the letters of the faces that are kept."""
-    asked = kept_in(paths.faces)  # before the letters of a font that has changed are dropped
-    fetched = fetch_fonts(machine, paths)
-    fonts, wrong = fonts_in(paths.faces)
-    there = [face for face in asked if face.file.exists()]
-    faces = list(dict.fromkeys([*usual_in(fonts), *there]))
-    told, bad = _draw_and_keep(faces, machine)
-    return Taken(fetched.fonts, told, fetched.wrong + wrong + bad)
+    with changing(paths.faces):
+        fetched = fetch_fonts(machine, paths)
+        fonts, wrong = fonts_in(paths.faces)
+        there = [face for face in kept_in(paths.faces) if face.file.exists()]
+        faces = list(dict.fromkeys([*usual_in(fonts), *there]))
+        _told, bad = _draw_and_keep(faces, machine)
+        names, dropped = drop_unreadable(paths.faces)
+    told = [names[face] for face in dict.fromkeys([*faces, *names]) if face in names]
+    return Taken(fetched.fonts, told, fetched.wrong + wrong + bad + dropped, len(fonts))
+
+
+def say_left_out(wrong: Iterable[str]) -> None:
+    """Tell of fonts that are not read with, and why."""
+    for line in wrong:
+        print(f"wintage: left out: {line}", file=sys.stderr)
 
 
 def _draw_and_keep(faces: Sequence[Face], machine: Machine) -> tuple[list[str], list[str]]:
@@ -89,51 +102,62 @@ def cmd_fonts(workspace: Workspace, args: argparse.Namespace) -> int:
     if args.size and args.face is None and args.add is None:
         raise UsageError("--size belongs to --face or --add")
     if args.look is not None:
-        return _look(workspace, args.machine, args.look)
+        machine, paths, _run = resolve(workspace, args.machine)
+        with changing(paths.faces):
+            return _look(workspace, args, machine, paths)
     name, is_run, _run = args.machine.partition("@")
     if is_run:
         raise UsageError(f"a run reads with its machine's fonts: wintage fonts {name}")
     machine, paths, _none = resolve(workspace, name)
-    if args.add is not None:
-        return _add(machine, paths, args)
-    if args.face is not None:
-        return _face(machine, paths, args.face, args.size)
+    if args.add is not None or args.face is not None:
+        with changing(paths.faces):
+            return (_face if args.add is None else _add)(machine, paths, args)
     taken = take_fonts(machine, paths)
     print(f"{paths.fonts}: {', '.join(taken.fonts)}")
-    print(f"{paths.faces}: {', '.join(taken.faces) or 'no TrueType fonts'}")
-    for line in taken.wrong:
-        print(f"wintage: left out: {line}", file=sys.stderr)
+    none = "no TrueType fonts"
+    if taken.truetype:
+        none = f"of {taken.truetype} TrueType fonts no usual one; --look or --face adds others"
+    print(f"{paths.faces}: {', '.join(taken.faces) or none}")
+    say_left_out(taken.wrong)
     return 0
 
 
 def _add(machine: Machine, paths: MachinePaths, args: argparse.Namespace) -> int:
-    if args.add.suffix.lower() != FONT_SUFFIX:
-        raise UsageError(f"{args.add}: a TrueType font ends in {FONT_SUFFIX}")
-    asked = kept_in(paths.faces)
+    source = here(args.add)
     try:
-        file = add_font(paths.faces, here(args.add), args.add.name)
-    except (FontError, OtherFontError) as error:
+        check_font_file(source, args.add.name)
+    except FontFileError as error:
+        raise UsageError(str(error)) from error
+    chars = letters_for(machine.windows_codepage)
+    try:
+        file, told = add_font(paths.faces, source, args.add.name, chars)
+    except (FontError, FontFileError) as error:
         raise LaunchError(f"{args.add}: {error}") from error
     print(f"{file}: added")
-    sizes = [face.size for face in asked if face.file == file and not face.letters.exists()]
-    if sizes or args.size:
-        return _keep_sizes(machine, paths, file, [*sizes, *(args.size or ())])
-    print("its letters are drawn at the size that --look finds, or that --size says")
+    if told:
+        print(f"{', '.join(told)}: {_kept(paths)}")
+    if args.size:
+        return _keep_sizes(machine, paths, file, args.size)
+    if not told:
+        print("its letters are drawn at the size that --look finds, or that --size says")
     return 0
 
 
-def _face(machine: Machine, paths: MachinePaths, name: str, sizes: Sequence[int]) -> int:
+def _face(machine: Machine, paths: MachinePaths, args: argparse.Namespace) -> int:
     fonts = _fonts(machine, paths)
-    file = font_named(fonts, name)
-    if file is None:
-        raise LaunchError(f"no font {name!r}: there are {', '.join(sorted(fonts))}")
-    return _keep_sizes(machine, paths, file, sizes)
+    files = fonts_named(fonts, args.face)
+    if not files:
+        names = ", ".join(sorted(set(fonts.values())))
+        raise LaunchError(f"no font {args.face!r}: there are {names}")
+    if len(files) > 1:
+        names = " or ".join(f"--face {file.name}" for file in files)
+        raise LaunchError(f"{len(files)} fonts are called {args.face!r}: {names}?")
+    return _keep_sizes(machine, paths, files[0], args.size)
 
 
-def _fonts(machine: Machine, paths: MachinePaths) -> dict[str, Path]:
+def _fonts(machine: Machine, paths: MachinePaths) -> Mapping[Path, str]:
     fonts, wrong = fonts_in(paths.faces)
-    for line in wrong:
-        print(f"wintage: left out: {line}", file=sys.stderr)
+    say_left_out(wrong)
     if not fonts:
         raise LaunchError(
             f"no TrueType fonts yet: `wintage fonts {machine.name}` takes them from the disk "
@@ -156,35 +180,36 @@ def _kept(paths: MachinePaths) -> str:
     return f"kept, one of {len(kept_in(paths.faces))} faces that are looked for now"
 
 
-def _look(workspace: Workspace, target: str, place: Region) -> int:
+def _look(
+    workspace: Workspace, args: argparse.Namespace, machine: Machine, paths: MachinePaths
+) -> int:
     """Find the face that a text on the screen is written in, and keep it."""
-    machine, paths, _run = resolve(workspace, target)
     fonts = _fonts(machine, paths)
-    with running(workspace, target) as vm:
+    with running(workspace, args.machine) as vm:
         frame = vm.frame()
         if text_mode(vm, frame):
             raise LaunchError("a text mode: that is read without fonts")
-    picture = crop(frame, place)
-    known = [*load_fonts(paths.fonts, machine.codepage), *load_faces(paths.faces)]
-    text, letters = read_with(known, picture)
-    found, tried = look(picture, fonts, letters_for(machine.windows_codepage))
-    if letters and letters >= max((one.letters for one in found), default=0):
-        print(f"no other face is needed, this is read there already:\n{text}")
+    place = place_of(frame, args.look)
+    known = read_with([*load_fonts(paths.fonts, machine.codepage), *load_faces(paths.faces)], place)
+    if reads_all(known, place):
+        print(f"no other face is needed, this is read there already:\n{known.text}")
         return 0
-    best = winner(found)
+    found, tried = look(place, fonts, letters_for(machine.windows_codepage))
+    best = winner(found, place)
     if best is None:
-        print(f"wintage: {_refusal(found, tried)}\n{ADVICE}", file=sys.stderr)
+        print(f"wintage: {_refusal(found, place, tried)}\n{ADVICE}", file=sys.stderr)
         return 1
     keep(best.face, best.font)
-    print(f"{best.font.name} {best.face.size}: {_kept(paths)}. It reads there:\n{best.text}")
+    print(f"{best.name}: {_kept(paths)}. It reads there:\n{best.read.text}")
     return 0
 
 
-def _refusal(found: Sequence[Looked], tried: int) -> str:
+def _refusal(found: Sequence[Looked], place: TextPlace, tried: int) -> str:
     if not found:
         return f"none of {tried} faces reads anything there; nothing is kept"
     near = "; ".join(
-        f"{one.font.name} {one.face.size} reads {' / '.join(one.text.splitlines())!r}"
+        f"{one.name} reads {' / '.join(one.read.text.splitlines())!r}, "
+        f"{one.read.share(place):.0%} of what is written there"
         for one in found[:2]
     )
     return f"no face is beyond doubt, and nothing is kept: {near}"

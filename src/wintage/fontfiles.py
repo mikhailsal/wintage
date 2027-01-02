@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from wintage.faces import FONT_SUFFIX, OtherFontError, add_font
+from wintage.faces import FONT_SUFFIX, FontFileError, add_font, letters_for
 from wintage.fat import copy_all, first_partition, run
 from wintage.fonts import load_fonts
 from wintage.pruning import owned
@@ -70,18 +70,18 @@ def fetch_fonts(machine: Machine, paths: MachinePaths) -> Fetched:
         if not load_fonts(chosen, machine.codepage):
             raise LaunchError(f"no bitmap fonts in WINDOWS\\FONTS on {disk}")
         _replace_folder(paths.fonts, chosen)
-        wrong = _take_truetype(files, paths.faces)
+        wrong = _take_truetype(files, paths.faces, letters_for(machine.windows_codepage))
     return Fetched(sorted(file.name for file in paths.fonts.iterdir()), wrong)
 
 
-def _take_truetype(source: Path, target: Path) -> list[str]:
+def _take_truetype(source: Path, target: Path, chars: str) -> list[str]:
     """Copy the good ones; those that were added by hand stay among them."""
     wrong = []
     for file in sorted(source.iterdir()):
         if file.suffix.lower() == FONT_SUFFIX:
             try:
-                add_font(target, file, file.name)
-            except (FontError, OtherFontError) as error:
+                add_font(target, file, file.name, chars)
+            except (FontError, FontFileError) as error:
                 wrong.append(f"{file.name}: {error}")
     return wrong
 

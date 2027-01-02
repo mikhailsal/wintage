@@ -245,9 +245,11 @@ def test_the_command_says_how_to_look_and_takes_the_fonts(
     workspace: Workspace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr("wintage.cli_build.build", lambda *_: Path("disk"))
-    monkeypatch.setattr("wintage.cli_build.take_fonts", lambda *_: Taken(["a.fon"], ["A 9"], []))
+    taken = Taken(["a.fon"], ["A 9"], ["b.ttf: not a TrueType font"], 2)
+    monkeypatch.setattr("wintage.cli_build.take_fonts", lambda *_: taken)
     assert cli.main(["--root", str(workspace.root), "build", "m"]) == 0
-    out = capsys.readouterr().out
+    out, err = capsys.readouterr()
+    assert "left out: b.ttf: not a TrueType font" in err
     assert "m@build" in out
     assert "2 fonts" in out
     assert cli.main(["--root", str(workspace.root), "build", "m@try"]) == 2
