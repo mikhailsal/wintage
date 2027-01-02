@@ -327,6 +327,20 @@ def test_a_copy_that_comes_late_each_time_does_no_harm(paths: MachinePaths, each
     assert guest.searches == 1
 
 
+def test_a_first_move_that_gets_lost_sends_nobody_to_the_corners(paths: MachinePaths) -> None:
+    """Where the places disagree, or it is there already, the first move is a single one."""
+    quiet = True
+    guest = Copying(paths, lambda _move: quiet)
+    go(guest, 150, 100)
+    quiet = False
+    guest.put(200, 90)
+    for place in ((300, 180), (300, 180)):
+        guest.loses = guest.moves + 1  # the next one, and none after it
+        go(guest, *place)
+        assert guest.place == place
+    assert guest.searches == 1
+
+
 def test_a_copy_that_has_stopped_at_the_very_place_is_not_believed(paths: MachinePaths) -> None:
     """It may be all that is known, for a turn notes one place only."""
     guest = Copying(paths, lambda _move: False)

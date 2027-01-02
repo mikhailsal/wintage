@@ -195,7 +195,7 @@ class Pointer:
             at, changed, still = self._settled(at, size)
             moved = moved or changed
             stuck = 0 if changed else stuck + 1
-            if not moved:
+            if not moved and attempt:  # the first time the only move may have got lost
                 return False
         return False
 
