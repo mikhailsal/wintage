@@ -12,7 +12,8 @@ interface.
   `throwaway.py` (runs, ready points), `again.py` (a stopped run boots again), `pruning.py` (what killed programs left), `pytest_plugin.py`, `textscreen.py`,
   `reading.py` (text off a graphics screen), `colours.py` (in which colours), `glyphtree.py` (letters by their columns of
   pixels), `words.py` (letters side by side), `found.py` (which finds are text), `strokes.py` ("I" before a text, dotted frames), `screentext.py` (its lines, search), `matching.py`
-  (regular expressions with a time limit), `fonts.py`, `truetype.py` (letters of a TrueType font as Windows 9x draws them),
+  (regular expressions with a time limit), `fonts.py`, `faces.py` (letters of TrueType fonts kept for a machine), `facelook.py` (which one
+  is a text written in?), `textplace.py` (what stands in one place of a screen), `truetype.py` (letters of a TrueType font as Windows 9x draws them),
   `sfnt.py` (its file), `ttoutline.py` (an outline fitted to a size), `ttmachine.py`, `ttstate.py` and `ttmoves.py` (the instructions
   that do it), `ttpoints.py` (their arithmetic), `ttfill.py` (pixels), `ttbudget.py` (how much work a font may make),
   `keys.py`, `png.py`,
@@ -49,7 +50,7 @@ interface.
 - `.mcp.json` (gitignored, from `.mcp.example.json`): MCP servers with paths on this computer.
 - `media/` (gitignored): the owner's installation media (ISO and the like) on this computer.
 - `var/<machine>/` (gitignored): disk, `qmp.sock`, `qemu.pid`, `lpt1.txt`, `tmp/`, `runs/<run>/`,
-  `ready/<tag>/`, `fonts/` (Microsoft's bitmap fonts: they never go into git either).
+  `ready/<tag>/`, `fonts/` and `faces/` (Microsoft's fonts and letters drawn of them: they never go into git either).
 - `tests/unit/` (no emulator), `tests/integration/` (real QEMU, marker `integration`).
 
 ## Rules
@@ -101,6 +102,7 @@ uv run wintage find win98se "OK|Отмена"     # x,y to click <tab> line; 1 =
 uv run wintage front win98se                # active window, focus, layout, highlighted line: what, x,y,w,h, kind, title
 uv run wintage text win98se --active        # only the active window and its menus; `find` has it too
 uv run wintage fonts win98se                # once, machine off: fonts to read graphics modes with
+uv run wintage fonts win98se@try1 --look 40,90,300,20        # read the text there from now on, whatever its font (10-60 s)
 uv run wintage shot win98se /tmp/s.png [--region x,y,w,h]    # any mode
 uv run wintage key win98se alt-f4 ret
 uv run wintage key win98se right-spc --hold 2          # both down for 2 s, as in a game
@@ -127,7 +129,7 @@ along and come back by themselves. For a site of this computer: `--host NAME tun
 the guest, a whole step is `vm.perform(step)`, and `vm.paths` cannot be opened there. MCP too: `wintage --host NAME mcp`.
 Both computers need the same version. Only `up --cdrom` takes a path of the other computer.
 
-Throwaway runs: use these for tests and experiments. Every command above but `fonts` takes `name@run`.
+Throwaway runs: use these for tests and experiments. Every command above but `fonts` without `--look` takes `name@run`.
 ```sh
 uv run wintage up win98se@try1 --ready desktop [--vnc 7]   # goes on from a ready point
 uv run wintage up win98se@prep              # or boot on a throwaway layer
@@ -327,11 +329,18 @@ Text in graphics modes (`text`, `find`, `wait`):
 - `^` and `$` are the ends of a line in every pattern, for `wait` as for `click`: `^list$` is a whole line.
 - Case matters: "Display", not "display" (or `(?i)`). Reading a changed screen takes 1-2 s,
   one full of a game's textures 2-3 s, the slowest seen 5.4 s.
-- Not read: TrueType text (web pages: only through the proxy, above; WordPad, often a DOS window: `alt-ret` makes it full screen,
-  a text mode that is read).
+- TrueType text (docs/fonts.md) is read in ten faces: Arial and Arial Bold 13 and 16 pixels, Times New Roman and its
+  bold 16, Courier New 13, Tahoma 11, Verdana 11, Lucida Console 10 (a DOS window). Another text that you see in a picture
+  and `text` does not tell: `fonts M --look x,y,w,h` with a place of one font and size, a dozen letters or more. It
+  tells the face and the text, and all runs of the machine read with it from then on. If it refuses, nothing is kept (two faces may read the same
+  there: it names both): take another place, or ask for a picture. `--face "Arial Bold" --size 24` if you know it; `--add game.ttf` for a font that a
+  program brings, then `--look`. Each face costs up to 0.1 s at every reading: no more than are needed.
+- Not read: letters with smoothed edges (off in the ready points; docs/fonts.md), web pages in other faces (through the proxy, above).
+  A DOS window in another font: `alt-ret` makes it full screen, a text mode that is read.
   Do not go back to a window from there: in 24 bits the next scroll spoils the whole screen (TODOS.md).
 - `fonts` refuses while the machine runs, with no disk, without `mcopy` (mtools), or when
-  `var/<name>/fonts` holds anything but plain `.fon` files; the old fonts stay then.
+  `var/<name>/fonts` holds anything but plain `.fon` files; the old fonts stay then. Broken TrueType fonts are told and
+  left out. `--look` needs the machine running, `--face` and `--add` do not care.
 - Left idle for a while, Windows 98 blanks the screen and `text` prints nothing: press `ctrl`.
 What is in front (`front`, and the first lines of an MCP answer):
 - Windows 95 and 98 themselves say which window is active and what has the focus, with the full

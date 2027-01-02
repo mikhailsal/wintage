@@ -43,8 +43,8 @@ takes for a failure.
 
 ## The text of a page
 
-Web pages are drawn with TrueType fonts, which cannot be read off the screen. But Internet Explorer
-itself knows its words and their places, and a second script in each page tells them to the proxy.
+Web pages are drawn in many TrueType fonts and sizes, of which few are read off the screen
+([fonts.md](fonts.md)). But Internet Explorer itself knows its words and their places, and a second script in each page tells them to the proxy.
 
 ### As a part of the screen
 

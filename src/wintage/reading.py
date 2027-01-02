@@ -1,4 +1,4 @@
-"""Read text off a graphics screen by exact comparison with the system's bitmap fonts.
+"""Read text off a graphics screen by exact comparison with the letters of the system's fonts.
 
 Old Windows draws a letter as the same pixels every time, so nothing is guessed:
 
@@ -60,15 +60,23 @@ class Reader:
 
     def read(self, image: RgbImage) -> ScreenText:
         """Return the texts on the screen, top to bottom, then left to right."""
+        return self.screen_text(self.texts(image))
+
+    def texts(self, image: RgbImage) -> list[Found]:
+        """Return the texts with what they were read from: the font, the colour, the pixels."""
         found: list[Found] = []
         for colour, whole in colour_columns(image):
             columns = without_dotted_lines(whole)
             for (font, y), chains in self._chains(columns, image.height).items():
                 lines = _lines(columns, (font, self.fonts[font]), self._last[font], y, chains)
                 found += [line._replace(colour=colour) for line in lines]
+        return texts_among(found, lambda one: self._begun(image, one))
+
+    def screen_text(self, found: Iterable[Found]) -> ScreenText:
+        """Put texts that were found in order."""
         texts = [
             TextLine(resolve(item.options), item.region, item.starts, self._twins_in(item.fonts))
-            for item in texts_among(found, lambda one: self._begun(image, one))
+            for item in found
         ]
         texts.sort(key=lambda line: (line.region.y, line.region.x))
         return ScreenText(tuple(texts))
@@ -109,6 +117,8 @@ class Reader:
             for size, top in starts:
                 y = row - top
                 if y < 0 or y + size.height > height:
+                    continue
+                if columns[x] >> y & size.mask not in size.firsts:  # four times of five
                     continue
                 leads = list(size.leads(columns, x, y))
                 if leads and (size.height, y) not in words:

@@ -10,13 +10,11 @@ from __future__ import annotations
 from itertools import takewhile
 from typing import TYPE_CHECKING, NamedTuple
 
-from wintage.glyphtree import MAX_GLYPH_WIDTH, Node
-
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
     from wintage.fonts import Glyph
-from wintage.glyphtree import Size
+    from wintage.glyphtree import Node, Size
 
 MAX_WEAK = 12  # dots or dashes in a row; a longer row is a line of the picture
 MAX_SPACES = 3  # more than this between two words makes them separate texts
@@ -110,7 +108,7 @@ class Words:
         known = self._size.known[font]
         while todo:
             end, spaces, weak = todo.pop()
-            before = self._cells(max(start, end - MAX_GLYPH_WIDTH), end)
+            before = self._cells(max(start, end - self._size.widest), end)
             steps = set()
             for width in self._size.widths[font]:
                 glyph = known.get(before[-width:]) if width <= len(before) else None
@@ -153,7 +151,7 @@ class Words:
         """Add the dots, dashes and strokes ("I", "l") just before a text, from ``start`` on."""
         while True:
             end = chain.hits[0].x
-            before = self._cells(max(start, end - MAX_GLYPH_WIDTH), end)
+            before = self._cells(max(start, end - self._size.widest), end)
             fits = [
                 glyph
                 for columns, glyph in self._size.weak[font]
@@ -179,7 +177,7 @@ class Words:
         found = self._seen[x, spilt] = []
         y, mask = self._y, self._size.mask
         nodes: list[tuple[Node, Ink]] = [(self._size.root, ())]
-        for i, column in enumerate(self._columns[x : x + MAX_GLYPH_WIDTH]):
+        for i, column in enumerate(self._columns[x : x + self._size.widest]):
             seen, known = column >> y & mask, spilt[i] if i < len(spilt) else 0
             if known or self._size.spills:
                 nodes = [step for node in nodes for step in self._shared(node, seen, known)]
@@ -197,16 +195,19 @@ class Words:
             yield node.next[seen], ()
         if len(ink) == self._size.reach and not known:
             return
-        spills = [spill for spill in self._size.spills if spill & ~seen == 0]
+        room = len(ink) < self._size.reach
+        out = ~seen
+        spills = [s for s in self._size.spills if not s & out and (s or ink)] if room else []
+        if not spills and (ink or not known):
+            return  # so it is at most places: nothing leans over there
         for column, after in node.next.items():
-            if column & ~seen:
+            if column & out:
                 continue
             if known and not ink and column | known == seen:
                 yield after, ()
-            if len(ink) < self._size.reach:
-                for spill in spills:
-                    if (spill or ink) and column | known | spill == seen:
-                        yield after, (*ink, spill)
+            for spill in spills:
+                if column | known | spill == seen:
+                    yield after, (*ink, spill)
 
     def _read(self, font: int, x: int) -> Chain:
         """Return the split into letters that explains the most pixels, from here to the right.

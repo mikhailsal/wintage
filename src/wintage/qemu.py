@@ -48,6 +48,11 @@ class MachinePaths:
         return (self.base or self.folder) / "fonts"
 
     @property
+    def faces(self) -> Path:
+        """TrueType fonts, and the letters drawn of them to read the screen with."""
+        return (self.base or self.folder) / "faces"
+
+    @property
     def qmp_socket(self) -> Path:
         """QMP control socket."""
         return self.folder / "qmp.sock"

@@ -8,6 +8,7 @@ import pytest
 from cdimage import make_cd
 
 from wintage import cli, installing
+from wintage.cli_fonts import Taken
 from wintage.installing import build, fill, load_install
 from wintage.machine import load_secrets
 from wintage.qemu import LaunchError, MachinePaths
@@ -244,11 +245,13 @@ def test_the_command_says_how_to_look_and_takes_the_fonts(
     workspace: Workspace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr("wintage.cli_build.build", lambda *_: Path("disk"))
-    monkeypatch.setattr("wintage.cli_build.fetch_fonts", lambda *_: ["a.fon"])
+    taken = Taken(["a.fon"], ["A 9"], ["b.ttf: not a TrueType font"], 2)
+    monkeypatch.setattr("wintage.cli_build.take_fonts", lambda *_: taken)
     assert cli.main(["--root", str(workspace.root), "build", "m"]) == 0
-    out = capsys.readouterr().out
+    out, err = capsys.readouterr()
+    assert "left out: b.ttf: not a TrueType font" in err
     assert "m@build" in out
-    assert "1 fonts" in out
+    assert "2 fonts" in out
     assert cli.main(["--root", str(workspace.root), "build", "m@try"]) == 2
 
 

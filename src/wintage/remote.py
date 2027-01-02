@@ -17,6 +17,7 @@ from typing import IO, TYPE_CHECKING, Literal
 
 from wintage.carried import full_name
 from wintage.discmaking import check_sources, name_of
+from wintage.faces import FontFileError, check_font_file
 from wintage.hosts import Host, HostError, no_answer
 from wintage.recipe import SUFFIX, load_recipe
 from wintage.serving import PROTOCOL
@@ -77,6 +78,12 @@ def cargo_of(args: argparse.Namespace) -> Cargo:
         cargo.read(args.image)
     if str(named.get("recipe", "")).endswith(SUFFIX):  # else the name of one that is there
         cargo.read_recipe(Path(args.recipe))
+    if named.get("add") is not None:
+        try:
+            check_font_file(args.add, args.add.name)
+        except FontFileError as error:
+            raise UsageError(str(error)) from error
+        cargo.read(args.add)
     if named.get("files"):
         check_sources(args.files)
         for file in args.files:

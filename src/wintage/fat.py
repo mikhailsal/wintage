@@ -45,6 +45,13 @@ def run(command: Sequence[str]) -> None:
         raise LaunchError(f"{command[0]}: {done.stderr.strip()}")
 
 
+def copy_all(image: str, pattern: str, to: Path) -> None:
+    """Copy all files of this pattern from a disk to a folder here; that there are none is fine."""
+    done = _run(["mcopy", "-n", "-i", image, pattern, str(to)])
+    if done.returncode != 0 and not done.stderr.strip().endswith("not found"):
+        raise LaunchError(f"mcopy: {done.stderr.strip()}")
+
+
 def _run(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
     environment = {**os.environ, "MTOOLS_SKIP_CHECK": "1"}  # Windows 98 geometry looks odd to it
     nobody = subprocess.DEVNULL  # mtools ask what to do with a name that is there: nobody answers

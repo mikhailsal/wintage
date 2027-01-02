@@ -6,7 +6,7 @@ wintage up win98se --boot-once d     # first boot from the CD, later boots from 
 wintage text win98se                 # the text on the screen (video memory, or by the fonts)
 wintage find win98se "OK"            # where to click: x,y and the line
 wintage front win98se                # the active window, focus, layout, highlighted line
-wintage fonts win98se                # once: copy the fonts that graphics modes are read with
+wintage fonts win98se [--look x,y,w,h]   # once: the fonts to read with; or: what is this one?
 wintage shot win98se screen.png [--region x,y,w,h]
 wintage key win98se ret              # or ctrl-alt-delete, alt-f4, ...
 wintage key win98se ret --change --stable 1 --shot s.png   # act, wait, look: one call
@@ -57,11 +57,12 @@ from typing import TYPE_CHECKING
 from wintage.acting import Step, give_input
 from wintage.carried import here
 from wintage.cli_build import add_build_command
+from wintage.cli_fonts import add_fonts_command
 from wintage.cli_host import add_host_option, add_tunnel_command, cmd_there, goes_away
 from wintage.cli_proxy import add_page_command, add_proxy_command
 from wintage.cli_put import add_put_command
 from wintage.cli_recipe import add_recipe_commands
-from wintage.cli_text import checked_pattern, cmd_fonts, print_front, print_places, print_text
+from wintage.cli_text import checked_pattern, print_front, print_places, print_text
 from wintage.cli_turn import add_turn_command
 from wintage.cli_wait import (
     EXIT_FAILED,
@@ -333,7 +334,6 @@ def build_parser() -> argparse.ArgumentParser:
         ("down", cmd_down, "power off"),
         ("status", cmd_status, "run state"),
         ("front", cmd_front, "the active window, the focus and the highlighted lines"),
-        ("fonts", cmd_fonts, "copy the screen fonts from the disk, to read graphics modes"),
     ]
     for name, handler, text in simple:
         command = sub.add_parser(name, help=text)
@@ -393,6 +393,7 @@ def _add_upkeep_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser
     ready.add_argument("tag")
     ready.add_argument("--replace", action="store_true", help="replace the point of this name")
     ready.set_defaults(handler=cmd_ready)
+    add_fonts_command(sub)
     prune_help = "delete the runs of killed test sessions, and disk copies of a killed `fonts`"
     sub.add_parser("prune", help=prune_help).set_defaults(handler=cmd_prune)
     monitor = sub.add_parser("monitor", help="run a command of QEMU's monitor (HMP)")

@@ -18,6 +18,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unit"))
 from letters import fnt, fon
 from startmenu import open_start
+from tinyfont import TinyFont
 from windows import start_windows
 
 from wintage.fontfiles import fetch_fonts
@@ -70,16 +71,22 @@ def test_fonts_come_from_the_disk_and_the_disk_stays_as_it_was(tmp_path: Path) -
     machine = dataclasses.replace(definition, name="m", disk=Disk("disk.qcow2", "8M"))
     ini = b"[boot]\r\nfonts.fon=vgasys.fon\r\n"
     fonts = {f"FONTS/{name}.FON": fon(fnt()) for name in ("SSERIFE", "SSERIFF", "8514SYS")}
-    make_disk(paths, {"SYSTEM.INI": ini, **fonts}, tmp_path)
+    outlines = {"FONTS/TINY.TTF": TinyFont().file(), "FONTS/BROKEN.TTF": b"not a font"}
+    make_disk(paths, {"SYSTEM.INI": ini, **fonts, **outlines}, tmp_path)
     before = paths.disk("disk.qcow2").read_bytes()
     paths.fonts.mkdir()
     (paths.fonts / "old.fon").touch()
 
-    assert fetch_fonts(machine, paths) == ["sserife.fon"]
+    names, wrong = fetch_fonts(machine, paths)
+    assert names == ["sserife.fon"]
+    assert [line.split(":")[0].lower() for line in wrong] == ["broken.ttf"]
+    assert [file.name for file in paths.faces.iterdir()] == ["tiny.ttf"]
     assert (paths.fonts / "sserife.fon").read_bytes() == fon(fnt())
     assert paths.disk("disk.qcow2").read_bytes() == before
     assert list(paths.scratch.iterdir()) == []
 
+    make_disk(paths, {"SYSTEM.INI": ini, "FONTS/SSERIFE.FON": fon(fnt())}, tmp_path)
+    assert fetch_fonts(machine, paths) == (["sserife.fon"], [])  # no TrueType ones there
     make_disk(paths, {"SYSTEM.INI": ini, "FONTS/SSERIFE.FON": b"not a font"}, tmp_path)
     with pytest.raises(ValueError, match="not a 16-bit"):
         fetch_fonts(machine, paths)

@@ -19,7 +19,6 @@ ABOVE = 3  # the highest row that is looked at, over the place where a stroke be
 # What is looked at around that place, by column: the first row, counted from ABOVE, and how many.
 # The place itself and the blank dot over it are the same everywhere, and cost nothing.
 WINDOWS = ((0, 9), (2, 5), (3, 2))
-MAX_GLYPH_WIDTH = 48
 DOWN, BESIDE = 0b1111111, 0b1111  # as much of a stroke, and of the column after it, tells it
 
 
@@ -53,6 +52,7 @@ class Size:
         self.height = height
         self.mask = (1 << height) - 1
         self.root = Node()
+        self.widest = 0  # columns of a letter, with what it draws before its cell
         self.reach = 0  # columns that the next letter may draw into a cell
         self.spills: set[int] = set()  # and what they can be
         # First drawn column of a letter -> the one after it -> how far the cell may begin before
@@ -76,6 +76,7 @@ class Size:
         self.reach = max(self.reach, reach)
         for glyph in font.glyphs:
             self.spills.update(glyph.before)
+            self.widest = max(self.widest, len(glyph.before) + len(glyph.columns))
             forms = [glyph.columns]
             if glyph.ink and underline < 1 << font.height:
                 forms.append(tuple(column | underline for column in glyph.columns))
@@ -135,9 +136,10 @@ class Size:
                 before = first
 
     def leads(self, columns: list[int], x: int, y: int) -> Iterator[int]:
-        """Yield how far before this drawn column a cell may begin, with its top on row ``y``."""
-        if columns[x] >> y & self.mask not in self.firsts:
-            return
+        """Yield how far before this drawn column a cell may begin, with its top on row ``y``.
+
+        The column must be one of :attr:`firsts`.
+        """
         seconds = self.firsts[columns[x] >> y & self.mask]
         before, second, third = (
             columns[place] >> y & self.mask if 0 <= place < len(columns) else 0

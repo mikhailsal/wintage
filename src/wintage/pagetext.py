@@ -1,6 +1,6 @@
 """The text of the web page in the guest's browser, and where on the screen each piece of it is.
 
-Pages are drawn with TrueType fonts, which nothing here can read off the screen. But Internet
+Pages are drawn in TrueType fonts of any size, of which few are read off the screen. But Internet
 Explorer 5 and later knows where it has drawn each word. So the proxy adds a script to every page
 that tells the visible words, form fields and pictures, each time what is to be seen changes. It
 sends them to an address of the page's own site, which the proxy keeps to itself, with XMLHTTP: a
