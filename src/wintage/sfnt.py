@@ -31,12 +31,12 @@ class FontError(ValueError):
 class Table:
     """One table: numbers out of it, and never from beyond its end."""
 
-    def __init__(self, tag: str, data: bytes) -> None:
-        """Take the bytes of a table; its name is for messages."""
+    def __init__(self, tag: str, data: bytes | memoryview) -> None:
+        """Take the bytes of a table, or a view of them; its name is for messages."""
         self.tag = tag
-        self.data = data
+        self.data = memoryview(data)  # parts of it are no copies
 
-    def part(self, at: int, length: int) -> bytes:
+    def part(self, at: int, length: int) -> memoryview:
         """Return so many bytes."""
         if at < 0 or length < 0 or at + length > len(self.data):
             raise FontError(f"table {self.tag!r} ends too early")
@@ -99,7 +99,7 @@ class TrueTypeFile:
 
     def program(self, tag: str) -> bytes:
         """Return the instructions of a table: ``fpgm`` or ``prep``."""
-        return self._tables[tag].data if tag in self._tables else b""
+        return bytes(self._tables[tag].data) if tag in self._tables else b""
 
     def control_values(self) -> tuple[int, ...]:
         """Return the distances that the instructions take from a table."""
@@ -134,9 +134,8 @@ class TrueTypeFile:
             start, end = offsets.long(4 * glyph), offsets.long(4 * glyph + 4)
         else:
             start, end = (2 * word for word in offsets.words(2 * glyph, 2))
-        if start == end:
-            return None
-        return Table("glyf", self._tables["glyf"].part(start, end - start))
+        description = self._tables["glyf"].part(start, end - start)
+        return Table("glyf", description) if start < end else None
 
     def width(self, glyph: int) -> tuple[int, int]:
         """Return the distance to the next letter, and that to the left edge of this one."""
@@ -154,6 +153,8 @@ class TrueTypeFile:
         for index in range(count):
             row = 8 + index * length
             if table.part(row, 1)[0] == size:
+                if 2 + glyph >= length:  # the next row, of another size
+                    raise FontError(f"table 'hdmx' has no width for outline {glyph}")
                 return table.part(row + 2 + glyph, 1)[0]
         return None
 
@@ -193,16 +194,17 @@ class TrueTypeFile:
     def _code_table(self) -> tuple[Table, bool]:
         """Return the list of characters, and whether they are symbols."""
         table = self._tables["cmap"]
-        for index in range(table.word(2)):
-            platform, encoding = table.words(4 + 8 * index, 2)
-            start = table.long(8 + 8 * index)
+        entries = [4 + 8 * index for index in range(table.word(2))]
+        starts = sorted(table.long(entry + 4) for entry in entries)
+        for entry in entries:
+            platform, encoding = table.words(entry, 2)
+            start = table.long(entry + 4)
             if platform != WINDOWS or encoding not in (UNICODE, SYMBOLS):
                 continue
-            kind, length = table.words(start, 2)
-            if kind == SEGMENTS:
-                # Some fonts give a length that is too short: what follows is a part of it too.
-                whole = table.part(start, max(length, len(table.data) - start))
-                return Table("cmap", whole), encoding == SYMBOLS
+            if table.word(start) == SEGMENTS:
+                # Some fonts give a length that is too short. So it goes on to the next one.
+                end = next((other for other in starts if other > start), len(table.data))
+                return Table("cmap", table.part(start, end - start)), encoding == SYMBOLS
         raise FontError("it has no list of characters for Windows")
 
     def _name(self) -> str:
@@ -213,7 +215,11 @@ class TrueTypeFile:
         entries = [table.words(6 + 12 * index, 6) for index in range(count)]
         for entry in sorted(entries, key=lambda entry: entry[2] != ENGLISH):  # else any language
             if entry[0] == WINDOWS and entry[3] == FULL_NAME:
-                name = table.part(strings + entry[5], entry[4]).decode("utf-16-be", "replace")
+                text = bytes(table.part(strings + entry[5], entry[4]))
+                try:
+                    name = text.decode("utf-16-be")
+                except UnicodeDecodeError:
+                    continue
                 if name.strip() and name.isprintable():
                     return name.strip()
         raise FontError("it has no name")
@@ -231,5 +237,5 @@ def _tables(data: bytes) -> dict[str, Table]:
         tag, _sum, start, length = ENTRY.unpack(head.part(12 + 16 * index, 16))
         name = tag.decode("latin-1")
         # A table that goes on after the end of the file is an error only once it is read there.
-        result[name] = Table(name, data[start : start + length])
+        result[name] = Table(name, head.data[start : start + length])
     return result

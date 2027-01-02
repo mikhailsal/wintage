@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from wintage.fonts import MAX_SIZE, MIN_HEIGHT, Font, Glyph
 from wintage.sfnt import FontError
+from wintage.ttbudget import SpentError
 from wintage.ttfill import fill
 from wintage.ttoutline import Sizer
 
@@ -23,13 +24,17 @@ Picture = tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]  # before the
 def draw(font: TrueTypeFile, size: int, chars: Iterable[str]) -> Font:
     """Draw letters at a size in pixels; those that the font does not have are left out.
 
-    A letter whose own description is damaged is left out too: the others may be good.
+    A letter whose own description is damaged is left out too: the others may be good. A font that
+    makes too much work is refused as a whole.
     """
+    if not 0 < size <= MAX_SIZE:
+        raise FontError(f"letters are drawn at up to {MAX_SIZE} pixels, not at {size}")
     above, below = font.cell(size)
     height = above + below
     if not MIN_HEIGHT <= height <= MAX_SIZE or above < 0 or below < 0:
         raise FontError(f"its lines are {height} pixels high at the size {size}")
     sizer = Sizer(font, size)
+    rows = range(-below, above)
     pictures: dict[Picture, str] = {}
     damage: FontError | None = None
     for char in chars:
@@ -42,7 +47,11 @@ def draw(font: TrueTypeFile, size: int, chars: Iterable[str]) -> Font:
             width = outline.width if listed is None else listed
             if not 0 < width <= MAX_SIZE:
                 continue
-            picture = _picture(fill(outline, REACH * size), width, above, height)
+            picture = _picture(
+                fill(outline, REACH * size, rows, sizer.budget), width, above, height
+            )
+        except SpentError:
+            raise
         except FontError as error:
             damage = error
             continue

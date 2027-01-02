@@ -47,11 +47,13 @@
     disk is only read: `qemu-img convert` to a temporary raw file, then mtools. It refuses while the
     machine runs, and when `var/<name>/fonts` holds anything but plain `.fon` files;
   - TrueType letters (`truetype.py`, `sfnt.py`, `ttoutline.py`, `ttmachine.py`, `ttstate.py`, `ttmoves.py`,
-    `ttpoints.py`, `ttfill.py`): `draw(font, size, chars)` gives a face at a size as a `Font`, each letter pixel
+    `ttpoints.py`, `ttfill.py`, `ttbudget.py`): `draw(font, size, chars)` gives a face at a size as a `Font`, each letter pixel
     for pixel as Windows 95 and 98 draw it without smoothing. An outline is scaled, fitted to the pixels by the
     font's own instructions, and filled. Nothing uses it yet but the tests. What goes wrong with a
     font is a `FontError`; a damaged letter is left out. A font is data from a disk that we do not
-    control: every offset is checked, and its instructions, calls, points and crossings have limits;
+    control: every offset is checked, a letter has limits, and all letters of a size share one budget
+    of work (`ttbudget.py`): instructions, points, crossings, pixels. A font that spends it is refused
+    as a whole: with the later letters missing it would look like a good one;
   - keyboard (`uptake.py`): QMP `input-send-event` with QEMU qcodes. QEMU keeps 16 bytes for the
     guest and drops what comes after them, so nothing is sent before the keyboard controller's status
     (port 0x64, bit 0) says that all was read. Windows 9x looks whether ctrl, alt or the Windows key is

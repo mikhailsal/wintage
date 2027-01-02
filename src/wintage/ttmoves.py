@@ -7,6 +7,7 @@ methods. :mod:`wintage.ttmachine` has the other half: the stack, arithmetic and 
 from __future__ import annotations
 
 from wintage.sfnt import FontError
+from wintage.ttbudget import Budget
 from wintage.ttpoints import (
     FAR,
     GENTLE,
@@ -23,10 +24,9 @@ from wintage.ttpoints import (
 )
 
 ROUNDED, AT_LEAST, NEW_REFERENCE = 4, 8, 16  # bits of MDRP and MIRP
-# Work that a font may make: instructions, and points that they go through. Those of Windows 98
-# take up to 6,000 for one letter and 190,000 for all letters of a size.
+# Work that a letter may make: instructions, and points that they go through. Those of Windows 98
+# take up to 6,000 for one.
 STEPS = 100_000
-ALL_STEPS = 2_000_000
 PHANTOMS = 4  # points after those of the letter: its origin, its width, and the same for columns
 
 
@@ -43,15 +43,16 @@ class Mover:
         self.stack: list[int] = []
         self.scale = (1, 1)  # design units -> 1/64 of a pixel: times the one, over the other
         self._steepness = ONE
-        self.steps = self._all_steps = 0
+        self.steps = 0
+        self.budget = Budget()
 
     def count(self, work: int = 1) -> None:
         """Count the work that the instructions make, so that it comes to an end."""
         work = max(1, work)
         self.steps += work
-        self._all_steps += work
-        if self.steps > STEPS or self._all_steps > ALL_STEPS:
+        if self.steps > STEPS:
             raise FontError("its instructions do not come to an end")
+        self.budget.spend(work)
 
     def scaled(self, units: int) -> int:
         """Turn units of the design into 1/64 of a pixel."""
@@ -134,6 +135,7 @@ class Mover:
 
     def _loop(self) -> range:
         times, self.graphics.loop = self.graphics.loop, 1
+        self.count(times)
         return range(times)
 
     def _along_freedom(self, distance: int) -> Vector:
@@ -256,7 +258,8 @@ class Mover:
         graphics = self.graphics
         zone, near, far = self.zone(2), self.zone(0), self.zone(1)
         first, last = (near, graphics.reference[1]), (far, graphics.reference[2])
-        in_design = self.letter is zone is near is far
+        # The parts of a composite are scaled already: what it has for a design is no such units.
+        in_design = self.letter is zone is near is far and not self.is_composite
         whole = self._before(last, first, in_design=in_design)
         now = self.between(last, first)
         for _ in self._loop():

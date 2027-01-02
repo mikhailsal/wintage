@@ -25,8 +25,9 @@ if TYPE_CHECKING:
 CALLS = 32  # within each other
 VERSION = 35  # what GETINFO tells of Windows 95 and 98: outlines are fitted in both directions
 LONG = 1 << 32
+NUMBERS_A_UNIT = 16  # of a list that is copied, for a unit of work
 NPUSHB, NPUSHW, PUSHB, PUSHW, MDRP = 0x40, 0x41, 0xB0, 0xB8, 0xC0
-IF, ELSE, EIF, FDEF, ENDF = 0x58, 0x1B, 0x59, 0x2C, 0x2D
+IF, ELSE, EIF, FDEF, ENDF, IDEF = 0x58, 0x1B, 0x59, 0x2C, 0x2D, 0x89
 # Instructions that share a method with others and do something of their own in it.
 JMPR, JROT, CLEAR, DEPTH, DUP, CINDEX, SWAP, ROLL = 0x1C, 0x78, 0x22, 0x24, 0x20, 0x25, 0x23, 0x8A
 WS, WCVTF, RCVT, ODD = 0x42, 0x70, 0x45, 0x56
@@ -72,23 +73,30 @@ class Machine(Settings):
         """Run the programs that the font has for all letters and for all of this size."""
         super().__init__([], font.limits.twilight)
         self.scale = (size * PIXEL, font.em)
-        self.control_values = [self.scaled(units) for units in font.control_values()]
+        values = font.control_values()
+        self.budget.spend(len(values))
+        self.control_values = [self.scaled(units) for units in values]
         self.size = size
         self._storage = [0] * font.limits.storage
         self._most = font.limits.stack
         self._functions: dict[int, Code] = {}
+        self._instructions: dict[int, Code] = {}  # those that the font has made itself
+        self._is_letter = False
         self._depth = 0
         self._code: Code = b""
         self._at = 0
         self._run(font.program("fpgm"))
         self.graphics = Graphics()
+        self.steps = 0
         self._run(font.program("prep"))
+        self._is_letter = True
         self._start = self.graphics
         self._kept = self.control_values, self._storage, self.twilight
 
     def fit(self, letter: Zone, code: Code, *, is_composite: bool) -> tuple[bool, int]:
         """Run the instructions of a letter; returns whether thin parts are saved, and how."""
         values, storage, twilight = self._kept  # a letter does not change them for the next one
+        self.budget.spend(len(twilight) + (len(values) + len(storage)) // NUMBERS_A_UNIT)
         self.control_values, self._storage = list(values), list(storage)
         self.twilight = twilight.copy()
         self.letter, self.is_composite = letter, is_composite
@@ -99,7 +107,7 @@ class Machine(Settings):
 
     def _run(self, code: Code) -> None:
         self.stack.clear()
-        self.steps = self._depth = 0
+        self._depth = 0
         self.directions_changed()
         self._execute(code)
 
@@ -120,9 +128,12 @@ class Machine(Settings):
                 continue
             here, self._at = self._at, following
             action = self._ACTIONS.get(operation)
-            if action is None:
+            if action is not None:
+                action(self, operation)
+            elif operation in self._instructions:
+                self._execute(self._instructions[operation])
+            else:
                 raise FontError(f"byte {here} of a program is no instruction: {operation:#x}")
-            action(self, operation)
         self._depth -= 1
         self._code, self._at = outer
 
@@ -151,6 +162,7 @@ class Machine(Settings):
             values = [signed(high << 8 | low, WORD) for high, low in pairs]
         else:
             values = list(data)
+        self.count(len(values))
         self.stack += values
         self._check_stack()
 
@@ -205,13 +217,17 @@ class Machine(Settings):
             raise FontError("a program jumps out of itself")
         self._at = target
 
-    def _define(self, _code: int) -> None:
-        """FDEF: keep a function."""
+    def _define(self, code: int) -> None:
+        """FDEF, IDEF: keep a function, or an instruction that fonts did not have before."""
+        if self._is_letter:  # all letters after it would be drawn with that
+            raise FontError("a letter defines a function: only the programs for all letters may")
+        kept = self._functions if code == FDEF else self._instructions
         number, start, at = self.pop(), self._at, self._at
         while at < len(self._code):
             self.count()
             if self._code[at] == ENDF:
-                self._functions[number] = self._code[start:at]
+                self.count(at - start)
+                kept[number] = self._code[start:at]
                 self._at = at + 1
                 return
             at = self._after(at)
@@ -302,7 +318,7 @@ class Machine(Settings):
             (_else, (ELSE,)),
             (_if, (IF,)),
             (_jump, (0x1C, 0x78, 0x79)),
-            (_define, (FDEF,)),
+            (_define, (FDEF, IDEF)),
             (_call, (0x2A, 0x2B)),
             (_nothing, (EIF, *range(0x6C, 0x70))),
             (_pop_one, (0x21, 0x4F, 0x7E, 0x7F)),
