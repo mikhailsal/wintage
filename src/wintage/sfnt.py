@@ -14,6 +14,10 @@ NEEDED = ("cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp")
 MAX_TABLES = 64
 MAX_TWILIGHT = 4096  # points that a font may keep beside those of the letter
 MAX_STACK = 8192
+# Bytes of the tables that are taken as a whole for a size, before any work is counted. Real fonts
+# have up to 7,400 of distances and 5,000 of a program.
+LONGEST = {"cvt ": 1 << 15, "fpgm": 1 << 16, "prep": 1 << 16}
+MAX_NAMES = 4096  # real fonts have up to 200: some texts in each of many languages
 WINDOWS, UNICODE = 3, 1  # platform and encoding of the tables Windows reads
 SYMBOLS = 0
 ENGLISH = 0x409  # US English: the names that programs ask for a font by
@@ -81,6 +85,10 @@ class TrueTypeFile:
         missing = [tag for tag in NEEDED if tag not in self._tables]
         if missing:
             raise FontError(f"no table {', '.join(missing)}: not a TrueType font")
+        for tag, most in LONGEST.items():
+            length = len(self._tables[tag].data) if tag in self._tables else 0
+            if length > most:
+                raise FontError(f"table {tag!r} is too long: {length} bytes")
         head, limits = self._tables["head"], self._tables["maxp"]
         self.em = head.word(18)
         if not self.em:
@@ -212,6 +220,8 @@ class TrueTypeFile:
         if table is None:
             raise FontError("it has no name")
         count, strings = table.words(2, 2)
+        if count > MAX_NAMES:
+            raise FontError(f"it says that it has {count} names")
         entries = [table.words(6 + 12 * index, 6) for index in range(count)]
         for entry in sorted(entries, key=lambda entry: entry[2] != ENGLISH):  # else any language
             if entry[0] == WINDOWS and entry[3] == FULL_NAME:

@@ -10,7 +10,8 @@ from dataclasses import replace
 import pytest
 from tinyfont import BOX, Shape, TinyFont
 
-from wintage.sfnt import FontError, TrueTypeFile
+from wintage.sfnt import LONGEST, FontError, TrueTypeFile
+from wintage.truetype import draw
 
 
 def test_a_font_says_its_name_and_has_numbers_for_its_characters() -> None:
@@ -61,6 +62,23 @@ def test_tables_of_one_place_are_kept_once() -> None:
         tracemalloc.stop()
     assert font.glyph_of("O") == 2
     assert kept < size
+
+
+# Value: protects=the memory of the computer: --look opens a font in every processor at once
+# Value: fails_when=a table becomes numbers, 20 times its size, before anything limits it
+@pytest.mark.parametrize("tag", ["cvt ", "fpgm", "prep"])
+def test_a_table_for_all_letters_has_a_limit_before_it_is_read(tag: str) -> None:
+    most = LONGEST[tag]
+    assert TrueTypeFile(TinyFont(programs={tag: bytes(most)}).file()).name == "Tiny"
+    data = TinyFont(programs={tag: bytes(1 << 22)}).file()
+    tracemalloc.start()
+    try:
+        with pytest.raises(FontError, match=f"table '{tag}' is too long: 4194304 bytes"):
+            draw(TrueTypeFile(data), 13, "OLT")
+        _kept, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 1 << 20
 
 
 def test_a_symbol_font_has_no_letters() -> None:
@@ -131,6 +149,7 @@ def without(tag: str) -> TinyFont:
         (TinyFont(programs={"hhea": bytes(36)}).file(), "letters have no width"),
         (TinyFont(programs={"name": bytes(6)}).file(), "has no name"),
         (TinyFont(name="a\nb").file(), "has no name"),
+        (TinyFont(programs={"name": b"\0\0\xff\xff" + bytes(99)}).file(), "has 65535 names"),
         (TinyFont(twilight=60000).file(), "wants 60000 points"),
         (TinyFont().file()[:300], "ends too early"),
     ],
