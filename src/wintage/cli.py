@@ -55,6 +55,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wintage.acting import Step, give_input
+from wintage.answers import told_still
 from wintage.carried import here
 from wintage.cli_build import add_build_command
 from wintage.cli_fonts import add_fonts_command
@@ -208,8 +209,11 @@ def _do(workspace: Workspace, args: argparse.Namespace, step: Step) -> int:
         reference = before_input(vm, step, args.shot)  # if it fails, the journal has no entry
         with recording(vm, step_fields(step)) as result:
             if step.acts:
-                with awake(vm, still=stands_still(vm)):  # between turns it runs only for this
+                still = stands_still(vm)
+                with awake(vm, still=still):  # between turns it runs only for this
                     done, reference = give_input(vm, step, reference)
+                if still and step.wait is None:
+                    print(told_still(step, args.machine))
             code = after_input(vm, done, args, reference)
             result.ok, result.message = True, "done"
         return code

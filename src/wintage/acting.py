@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from wintage.answers import told_rest
 from wintage.cells import text_mode
 from wintage.clicking import NO_BUTTON, Click, press, ready
 from wintage.fontfiles import FontsMissingError
@@ -44,8 +45,10 @@ from wintage.waiting import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from wintage.clicking import Aimed
     from wintage.pagelink import PageView
     from wintage.png import RgbImage
+    from wintage.pointer import Place
     from wintage.textscreen import TextScreen
     from wintage.vm import Vm
     from wintage.waiting import AnyScreen, WaitResult
@@ -79,6 +82,7 @@ class Step:
     turn: Turn | None = None  # instead of all that: a turn of a machine that then stands still
     missed: Missed | None = None  # once it is done: what the click may have hit but a button
     doubt: str = ""  # once it is done: what else than its click may have changed the screen
+    place: Place | None = None  # once it is done: where its click went, if nothing came after that
 
     @property
     def acts(self) -> bool:
@@ -250,7 +254,7 @@ def _give(
         missed = look(vm, step.click, aimed, start)
         done.append("click")
         told = replace(step.wait, doubt=doubt) if step.wait else None
-        step = replace(step, wait=told, doubt=doubt, missed=missed)
+        step = replace(step, wait=told, doubt=doubt, missed=missed, place=_clicked(step, aimed))
     if step.wait and before and step.acts:  # not before the click: reading takes a while
         step = replace(step, wait=_knowing_old_failure(vm, step.wait, before, page, dos))
     if before and not step.click and (_only_stable(step.wait) or (step.wait and step.wait.change)):
@@ -278,6 +282,14 @@ def _hover(vm: Vm, step: Step, before: RgbImage | None, sleep: Sleep) -> Hover |
     if step.wait is not None and step.wait.has_condition and not step.wait.change:
         return None
     return Hover(vm, sleep, step.wait.region if step.wait else None)
+
+
+def _clicked(step: Step, aimed: Aimed) -> Place | None:
+    """Return where the click went, if that is the last of the input and no drag or mere move."""
+    after = step.wheel or step.text or step.keys
+    if step.click is None or step.click.button == NO_BUTTON or aimed.drop or after:
+        return None
+    return aimed.targets[0].place if aimed.targets else None
 
 
 def _with_layout(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> RgbImage:
@@ -317,7 +329,8 @@ def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str
             message = f"NOTHING CHANGED on the screen in {change.timeout:g} s after the input"
             return spec is None, message, None
         if spec is None:
-            return True, _settle(vm, sleep) + doubted, None
+            rest, frame = _settle(vm, sleep)
+            return True, rest + told_rest(step, before, frame) + doubted, frame
         left = max(0.0, spec.timeout - reaction.elapsed)
         spec = replace(spec, timeout=left, old_failures=reaction.old_failures)
     if spec is None:
@@ -329,9 +342,11 @@ def _wait(vm: Vm, step: Step, before: RgbImage, sleep: Sleep) -> tuple[bool, str
     return True, f"{spec.describe()}: seen{place} after {result.elapsed:.1f} s{sure}", result.frame
 
 
-def come_to_rest(vm: Vm, step: Step, before: RgbImage, sleep: Sleep = time.sleep) -> str:
-    """Wait for what an input does, and until it has done it; tell how it went."""
-    return _wait(vm, replace(step, wait=None), before, sleep)[1]
+def come_to_rest(
+    vm: Vm, step: Step, before: RgbImage, sleep: Sleep = time.sleep
+) -> tuple[str, RgbImage | None]:
+    """Wait for what an input does, and for rest; tell how it went, with the picture it is about."""
+    return _wait(vm, replace(step, wait=None), before, sleep)[1:]
 
 
 def _only_stable(spec: WaitSpec | None) -> bool:
@@ -349,14 +364,14 @@ def _reaction(vm: Vm, before: RgbImage, change: WaitSpec, sleep: Sleep) -> WaitR
         return None
 
 
-def _settle(vm: Vm, sleep: Sleep) -> str:
-    """Wait for the screen to come to rest; tell how it went."""
+def _settle(vm: Vm, sleep: Sleep) -> tuple[str, RgbImage | None]:
+    """Wait for the screen to come to rest; tell how it went, with the last look at it."""
     try:
-        vm.wait(WaitSpec(stable=SETTLE_S, timeout=SETTLE_LIMIT_S), None, sleep)
+        rested = vm.wait(WaitSpec(stable=SETTLE_S, timeout=SETTLE_LIMIT_S), None, sleep)
     except WaitTimeoutError as error:
         rest = f"the screen changed and has not come to rest in {SETTLE_LIMIT_S:g} s"
-        return f"{rest}{error.moved}"
-    return "the screen changed and came to rest"
+        return f"{rest}{error.moved}", error.frame
+    return "the screen changed and came to rest", rested.frame
 
 
 def _dead(vm: Vm, before: RgbImage, message: str) -> Outcome:

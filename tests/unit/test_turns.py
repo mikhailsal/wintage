@@ -426,14 +426,23 @@ def test_other_commands_let_it_run_meanwhile_and_show_where_it_stands(
     assert cli.main(words) == 0
     assert quick.log[3:] == ["cont 0.00", "ret while running", "stop 0.00"]  # no game goes on
     assert times((read_png(shot),)) == [0]
+    told = capsys.readouterr().out.splitlines()
+    assert len(told) == 3  # the first one is of the command with no picture
+    assert told[0] == told[1]
+    assert told[0].startswith("the keys are pressed: do not repeat it. The machine stands still")
+    assert "`turn m :0.3`" in told[0]
     assert cli.main([*words, "--change"]) == 0
-    assert "stands still again" in capsys.readouterr().out
+    told = capsys.readouterr().out.splitlines()
+    assert told[-1] == "the machine stands still again"
+    assert not any("do not repeat" in line for line in told)  # the wait has seen to it
     assert times((read_png(shot),)) == [100]
     assert quick.log[-1] == "stop 1.00"
     assert quick.state == "paused"
     quick.state = "running"
     assert cli.main(words) == 0  # what the key does is waited for, and then that it is done
-    assert "came to rest" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "came to rest" in out
+    assert "stands still" not in out
     assert times((read_png(shot),)) == [300]
 
 

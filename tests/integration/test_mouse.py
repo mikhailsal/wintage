@@ -15,6 +15,7 @@ from startmenu import open_start
 from windows import start_windows
 
 from wintage.acting import Step
+from wintage.answers import DONE
 from wintage.clicking import Click, Drop
 from wintage.farvm import FarVm
 from wintage.pointer import KNOWN, NotClickedError
@@ -178,3 +179,14 @@ def test_a_click_on_the_label_of_a_button_says_where_the_button_is(vm: Vm) -> No
     button = Click(at=(int(place[1]), int(place[2])))
     opened = vm.perform(Step(click=button, wait=WaitSpec(text="^Другой", stable=1)))
     assert opened.ok, opened.message  # the colours to choose from
+
+
+def test_a_small_change_where_the_click_went_is_not_told_as_the_answer(vm: Vm) -> None:
+    """An icon that is chosen looks like a button drawn pressed: nobody can tell them apart."""
+    vm.wait(WaitSpec(stable=2))
+    chosen = vm.perform(Step(click=Click("^Корзина$")))
+    assert "only where the click went" in chosen.message
+    assert DONE in chosen.message
+    menu = vm.perform(Step(click=Click(at=(431, 257), button="right")))
+    assert menu.message.startswith("the screen changed and came to rest; it differs in ")
+    assert DONE not in menu.message

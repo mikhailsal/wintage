@@ -111,7 +111,8 @@ def add_wait_options(parser: argparse.ArgumentParser, *, after_action: bool) -> 
         "--shot",
         type=Path,
         metavar="PNG",
-        help="save the screen at the end; with no wait, once the input has shown and all is still"
+        help="save the screen at the end; with no wait, once the input has shown and all is still, "
+        "or at once if the machine stands still between turns"
         if after_action
         else "save the screen at the end",
     )
@@ -178,12 +179,9 @@ def _report(spec: WaitSpec, result: WaitResult) -> None:
 
 
 def run_wait(
-    vm: Vm, spec: WaitSpec | None, args: argparse.Namespace, reference: RgbImage | None = None
+    vm: Vm, spec: WaitSpec, args: argparse.Namespace, reference: RgbImage | None = None
 ) -> int:
-    """Wait (if there is anything to wait for), print the outcome, save --shot."""
-    if spec is None:
-        save_shot(vm, args.shot, None)
-        return 0
+    """Wait, print the outcome, save --shot."""
     try:
         with telling_loss():
             still = stands_still(vm)
@@ -214,28 +212,37 @@ def before_input(vm: Vm, step: Step, shot: Path | None) -> RgbImage | None:
     return vm.frame()
 
 
-def rest_for_shot(vm: Vm, step: Step, shot: Path | None, before: RgbImage | None) -> None:
+def rest_for_shot(
+    vm: Vm, step: Step, shot: Path | None, before: RgbImage | None
+) -> RgbImage | None:
     """After an input with no wait of its own: a picture taken at once shows nothing of it yet.
 
-    A machine that stands still between turns does not run on for it: a game would go on alone.
+    Return the picture that what is printed is about. A machine that stands still between turns
+    does not run on for it: a game would go on alone.
     """
     if step.wait is not None or shot is None or before is None:
-        return
+        return None
     try:
         with telling_loss():
             if stands_still(vm):
-                return
-            print(come_to_rest(vm, step, before))
+                return None
+            told, frame = come_to_rest(vm, step, before)
     except MachineStateError:
         save_failure(vm, shot, None)
         raise
+    print(told)
+    return frame
 
 
 def after_input(vm: Vm, step: Step, args: argparse.Namespace, before: RgbImage | None) -> int:
     """Wait as asked after an input; say at the end if a click hit only the label of a button."""
     try:
-        rest_for_shot(vm, step, args.shot, before)
-        code = run_wait(vm, step.wait, args, before)
+        rested = rest_for_shot(vm, step, args.shot, before)
+        if step.wait is not None:
+            code = run_wait(vm, step.wait, args, before)
+        else:
+            save_shot(vm, args.shot, rested)
+            code = 0
     except (WaitTimeoutError, FailureSeenError, UnwatchedError) as error:
         if told := tell(vm, unless_came(step.missed, step.wait if error.came else None)):
             error.add_note(told)
