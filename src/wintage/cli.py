@@ -49,37 +49,29 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Callable
-from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from wintage.acting import Step, give_input
 from wintage.carried import here
 from wintage.cli_build import add_build_command
 from wintage.cli_fonts import add_fonts_command
 from wintage.cli_host import add_host_option, add_tunnel_command, cmd_there, goes_away
+from wintage.cli_input import add_input_commands
 from wintage.cli_proxy import add_page_command, add_proxy_command
 from wintage.cli_put import add_put_command
 from wintage.cli_recipe import add_recipe_commands
 from wintage.cli_text import checked_pattern, print_front, print_places, print_text
-from wintage.cli_turn import add_turn_command
 from wintage.cli_wait import (
     EXIT_FAILED,
     EXIT_MACHINE,
     EXIT_TIMEOUT,
     EXIT_USAGE,
-    add_wait_options,
-    after_input,
-    before_input,
     health,
     region,
     say_failure,
-    spec_from_args,
     watch_time,
 )
-from wintage.clicking import NO_BUTTON, Click
-from wintage.journal import recording, step_fields
 from wintage.mcp_carried import serve_far_agent
 from wintage.mcp_tools import serve_stdio
 from wintage.qemu import LaunchError
@@ -97,7 +89,6 @@ from wintage.targets import (
     running,
     take_down,
 )
-from wintage.turns import awake, stands_still
 from wintage.vm import boot_order
 from wintage.waiting import FailureSeenError, MachineStateError, WaitTimeoutError
 from wintage.workspace import Workspace, default_root
@@ -200,92 +191,6 @@ def cmd_shot(workspace: Workspace, args: argparse.Namespace) -> int:
     return _with_vm(workspace, args.machine, shoot)
 
 
-def _do(workspace: Workspace, args: argparse.Namespace, step: Step) -> int:
-    """Click, type, press, then wait; a change counts from before the input."""
-
-    def run(vm: Vm) -> int:
-        done = step
-        reference = before_input(vm, step, args.shot)  # if it fails, the journal has no entry
-        with recording(vm, step_fields(step)) as result:
-            if step.acts:
-                with awake(vm, still=stands_still(vm)):  # between turns it runs only for this
-                    done, reference = give_input(vm, step, reference)
-            code = after_input(vm, done, args, reference)
-            result.ok, result.message = True, "done"
-        return code
-
-    return _with_vm(workspace, args.machine, run)
-
-
-def cmd_key(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Press key combinations, one after another; then wait if asked."""
-    try:
-        step = Step(keys=tuple(args.combos), wait=spec_from_args(args), hold_seconds=args.hold)
-    except ValueError as error:
-        raise UsageError(str(error)) from error
-    return _do(workspace, args, step)
-
-
-def cmd_type(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Type text, Latin or Russian; then wait if asked."""
-    return _do(workspace, args, Step(args.text, wait=spec_from_args(args)))
-
-
-def cmd_click(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Click on a text or at a place; then wait if asked."""
-    said = {
-        "click": args.what,
-        "click_at": args.at,
-        "button": "right" if args.right else None,
-        "double": args.double,
-        "drop": args.drop,
-        "drop_at": args.drop_at,
-        "hold": args.hold,
-    }
-    try:
-        click = Click.of(said)
-    except ValueError as error:
-        raise UsageError(str(error)) from error
-    if click is None:
-        raise UsageError("click on what? Give a text, or --at X,Y")
-    return _do(workspace, args, Step(wait=spec_from_args(args), click=click))
-
-
-def cmd_move(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Bring the pointer to a text or a place and press nothing; then wait if asked."""
-    try:
-        click = Click.of({"click": args.what, "click_at": args.at})
-        if click is None:
-            raise UsageError("move where? Give a text, or --at X,Y")
-    except ValueError as error:
-        raise UsageError(str(error)) from error
-    click = replace(click, button=NO_BUTTON)
-    return _do(workspace, args, Step(wait=spec_from_args(args), click=click))
-
-
-def cmd_wheel(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Turn the mouse wheel; then wait if asked."""
-    if not args.notches:
-        raise UsageError("turn the wheel by how much? 3 is down, -3 is up")
-    try:
-        step = Step(wait=spec_from_args(args), wheel=args.notches)
-    except ValueError as error:
-        raise UsageError(str(error)) from error
-    return _do(workspace, args, step)
-
-
-def cmd_wait(workspace: Workspace, args: argparse.Namespace) -> int:
-    """Wait for text, a window, a highlighted line, a picture, a change or stillness."""
-    spec = spec_from_args(args)
-    if spec is None:
-        print(
-            "wintage wait: give a pattern, --window, --highlighted, --image, --change or --stable",
-            file=sys.stderr,
-        )
-        return 2
-    return _do(workspace, args, Step(wait=spec))
-
-
 def cmd_health(workspace: Workspace, args: argparse.Namespace) -> int:
     """Say whether the machine runs, idles or hangs."""
     return _with_vm(workspace, args.machine, lambda vm: health(vm, args.seconds))
@@ -371,7 +276,7 @@ def build_parser() -> argparse.ArgumentParser:
         "drives", type=boot_order, help="in this order: a floppy, c disk, d CD, n network"
     )
     boot.set_defaults(handler=cmd_boot)
-    _add_input_commands(sub)
+    add_input_commands(sub)
     add_recipe_commands(sub)
     add_put_command(sub)
     add_proxy_command(sub)
@@ -400,51 +305,6 @@ def _add_upkeep_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser
     monitor.add_argument("machine")
     monitor.add_argument("words", nargs="+", help='such as "info registers"')
     monitor.set_defaults(handler=cmd_monitor)
-
-
-def _add_input_commands(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    key = sub.add_parser("key", help="press key combinations (ret, ctrl-alt-delete, ...)")
-    key.add_argument("machine")
-    key.add_argument("combos", nargs="+")
-    key.add_argument(
-        "--hold", type=float, default=0.0, metavar="S", help="keep each down for S seconds"
-    )
-    add_wait_options(key, after_action=True)
-    key.set_defaults(handler=cmd_key)
-    typing = sub.add_parser("type", help="type Latin or Russian text")
-    typing.add_argument("machine")
-    typing.add_argument("text")
-    add_wait_options(typing, after_action=True)
-    typing.set_defaults(handler=cmd_type)
-    click = sub.add_parser("click", help="click on a text of the screen, or at a place")
-    click.add_argument("machine")
-    click.add_argument("what", nargs="?", help="regular expression for the text to click on")
-    click.add_argument("--at", metavar="X,Y", help="click here, in pixels")
-    click.add_argument("--right", action="store_true", help="with the right button")
-    click.add_argument("--double", action="store_true", help="twice")
-    click.add_argument("--drop", metavar="REGEX", help="drag it to this text")
-    click.add_argument(
-        "--drop-at", metavar="X,Y", help="drag it here, or so far: --drop-at=+100,-20"
-    )
-    click.add_argument("--hold", metavar="KEYS", help="with ctrl, shift or ctrl-shift held")
-    add_wait_options(click, after_action=True)
-    click.set_defaults(handler=cmd_click)
-    move = sub.add_parser("move", help="point at a text or a place, and press nothing")
-    move.add_argument("machine")
-    move.add_argument("what", nargs="?", help="regular expression for the text to point at")
-    move.add_argument("--at", metavar="X,Y", help="point here, in pixels")
-    add_wait_options(move, after_action=True)
-    move.set_defaults(handler=cmd_move)
-    wheel = sub.add_parser("wheel", help="turn the mouse wheel: scrolls what has the focus")
-    wheel.add_argument("machine")
-    wheel.add_argument("notches", type=int, help="3 is down, -3 is up")
-    add_wait_options(wheel, after_action=True)
-    wheel.set_defaults(handler=cmd_wheel)
-    add_turn_command(sub)
-    wait = sub.add_parser("wait", help="wait for text, a window, a picture, a change, ...")
-    wait.add_argument("machine")
-    add_wait_options(wait, after_action=False)
-    wait.set_defaults(handler=cmd_wait)
     for name, handler, text in (("save", cmd_save, "save state"), ("load", cmd_load, "load")):
         parser = sub.add_parser(name, help=text)
         parser.add_argument("machine")

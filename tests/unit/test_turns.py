@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Self, cast
 
 import pytest
 
-from wintage import cli, cli_turn, mcp_tools
+from wintage import cli, cli_input, cli_turn, mcp_tools
 from wintage.acting import Step, perform
 from wintage.clicking import Click
 from wintage.draft import write_draft
@@ -22,16 +22,19 @@ from wintage.mcp_turn import turn_step
 from wintage.moves import Move
 from wintage.png import RgbImage, read_png
 from wintage.qemu import MachinePaths
-from wintage.qmp import QmpClosedError
+from wintage.qmp import QmpClosedError, QmpError
 from wintage.recipe import parse_recipe
 from wintage.shownwords import Words
 from wintage.tables import DefinitionError
-from wintage.turns import Turn, awake
+from wintage.turns import Turn, awake, runs_on
 from wintage.waiting import WaitResult, WaitSpec
 from wintage.workspace import Workspace
 
 if TYPE_CHECKING:
     from wintage.vm import Vm
+
+
+LOOSE = "THE MACHINE DOES NOT STAND STILL (running): a `turn` with no moves stops it"
 
 
 class Game:
@@ -268,6 +271,33 @@ def test_a_wait_lets_a_machine_that_stands_still_run_meanwhile(game: Game, still
     assert game.log == []
 
 
+def test_a_machine_that_refuses_to_stop_is_not_told_to_stand_still(
+    game: Game, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    execute = game.execute
+
+    def refuse(command: str, events: list[dict[str, object]] | None = None) -> object:
+        if command == "stop":
+            raise QmpError("refused")
+        return execute(command, events)
+
+    monkeypatch.setattr(game, "execute", refuse)
+    game.state = "paused"
+    outcome = perform(cast("Vm", game), Step(wait=WaitSpec(stable=1)), game.sleep)
+    assert outcome.message.endswith(f"; {LOOSE}")
+    assert "stands still again" not in outcome.message
+
+
+def test_a_machine_that_gives_no_answer_is_not_told_to_stand_still(
+    game: Game, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def gone() -> str:
+        raise QmpClosedError("gone")
+
+    monkeypatch.setattr(game, "status", gone)
+    assert runs_on(cast("Vm", game)) == "NOT KNOWN if the machine stands still again: gone"
+
+
 def test_a_cancelled_turn_lets_the_keys_go_and_stops(game: Game) -> None:
     game.cancelled_after = 0
     with pytest.raises(CancelledCallError):
@@ -416,8 +446,8 @@ def test_other_commands_let_it_run_meanwhile_and_show_where_it_stands(
     monkeypatch.setattr(
         quick, "wait", lambda spec, reference, _sleep=0: Game.wait(quick, spec, reference, 0)
     )
-    monkeypatch.setattr(cli, "running", _Running(quick))
-    monkeypatch.setattr(cli, "recording", lambda _vm, _fields: _Recorded())
+    monkeypatch.setattr(cli_input, "running", _Running(quick))
+    monkeypatch.setattr(cli_input, "recording", lambda _vm, _fields: _Recorded())
     quick.state, shot = "paused", tmp_path / "s.png"
     words = ["--root", str(tmp_path), "key", "m", "ret"]
     assert cli.main(words) == 0
@@ -426,14 +456,34 @@ def test_other_commands_let_it_run_meanwhile_and_show_where_it_stands(
     assert cli.main(words) == 0
     assert quick.log[3:] == ["cont 0.00", "ret while running", "stop 0.00"]  # no game goes on
     assert times((read_png(shot),)) == [0]
+    told = capsys.readouterr().out.splitlines()
+    assert len(told) == 3  # the first one is of the command with no picture
+    assert told[0] == told[1]
+    assert told[0].startswith("the keys are pressed: do not repeat it. The machine stands still")
+    assert "`turn m :0.3`" in told[0]
     assert cli.main([*words, "--change"]) == 0
-    assert "stands still again" in capsys.readouterr().out
+    told = capsys.readouterr().out.splitlines()
+    assert told[-1] == "the machine stands still again"
+    assert not any("do not repeat" in line for line in told)  # the wait has seen to it
     assert times((read_png(shot),)) == [100]
     assert quick.log[-1] == "stop 1.00"
     assert quick.state == "paused"
     quick.state = "running"
     assert cli.main(words) == 0  # what the key does is waited for, and then that it is done
-    assert "came to rest" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "came to rest" in out
+    assert "stands still" not in out
+    monkeypatch.setattr(quick, "execute", lambda *_: {})  # `cont` was taken, no `stop` is
+    for more, states in (
+        ([], ["paused", "running"]),
+        (["--change"], ["paused", "running", "running"]),  # refused after the key
+        (["--change"], ["paused", "paused", "paused", "running"]),  # and after the wait
+    ):
+        monkeypatch.setattr(quick, "status", iter(states).__next__)
+        assert cli.main([*words[:5], *more]) == 0
+        out = capsys.readouterr().out
+        assert LOOSE in out
+        assert "stands still again" not in out
     assert times((read_png(shot),)) == [300]
 
 

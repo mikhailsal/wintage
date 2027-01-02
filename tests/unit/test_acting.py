@@ -109,6 +109,7 @@ def act(vm: FakeVm, step: Step) -> Outcome:
 
 SEEN = WaitResult(SPOT, None, None, 1.25)
 LATE = WaitTimeoutError("not seen", "", SPOT)
+SAME = WaitTimeoutError("not seen", "", BLACK)  # its last look shows no change
 
 
 def test_types_first_then_presses_then_waits() -> None:
@@ -140,7 +141,7 @@ def test_an_input_waits_for_a_window_or_a_line_at_once(spec: WaitSpec) -> None:
     ("ends", "after", "words", "waits"),
     [
         ([SEEN, SEEN], SPOT, "came to rest", 2),
-        ([LATE], BLACK, "NOTHING CHANGED", 1),
+        ([SAME], BLACK, "NOTHING CHANGED", 1),
         ([SEEN, LATE], SPOT, "has not come to rest", 2),
     ],
 )

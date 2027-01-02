@@ -8,11 +8,12 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from wintage import cli
+from wintage import cli, cli_input
 from wintage.acting import Step
 from wintage.cli_wait import (
     EXIT_MACHINE,
     EXIT_USAGE,
+    after_input,
     health,
     rest_for_shot,
     run_wait,
@@ -102,7 +103,7 @@ def test_main_maps_failures_to_exit_codes(
     def fail(_workspace: object, _args: argparse.Namespace) -> int:
         raise error
 
-    monkeypatch.setattr(cli, "cmd_wait", fail)
+    monkeypatch.setattr(cli_input, "cmd_wait", fail)
     assert cli.main(["wait", "m", "--stable", "1"]) == code
     assert words in capsys.readouterr().err
 
@@ -172,7 +173,7 @@ def test_run_wait_saves_the_screen_and_reports(
     assert decode_png((tmp_path / "late.png").read_bytes()) == WHITE
 
     args.shot = tmp_path / "none.png"
-    assert run_wait(as_vm(FakeVm(frames=[BLACK])), None, args) == 0
+    assert after_input(as_vm(FakeVm(frames=[BLACK])), Step(), args, None) == 0
     assert decode_png((tmp_path / "none.png").read_bytes()) == BLACK
 
 
@@ -326,3 +327,12 @@ def test_a_machine_that_stops_before_its_picture_is_told_with_the_picture_there_
         rest_for_shot(as_vm(off), Step(keys=("ret",)), shot, BLACK)
     assert decode_png(shot.read_bytes()) == WHITE
     rest_for_shot(as_vm(off), Step(keys=("ret",)), None, BLACK)  # else the wait would raise
+
+
+def test_the_picture_saved_is_the_one_that_is_told_about(tmp_path: Path) -> None:
+    """A moment later the next screen may be there, and the words would be about the old one."""
+    args = argparse.Namespace(shot=tmp_path / "s.png")
+    seen = WaitResult(WHITE, None, None, 1.0)
+    vm = FakeVm(seen, frames=[BLACK])
+    assert after_input(as_vm(vm), Step(keys=("ret",)), args, BLACK) == 0
+    assert decode_png((tmp_path / "s.png").read_bytes()) == WHITE

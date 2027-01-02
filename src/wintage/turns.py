@@ -105,6 +105,20 @@ def stand_still(qmp: QmpClient) -> None:
         qmp.execute("stop")
 
 
+def runs_on(vm: Vm) -> str:
+    """Say so if a machine that should stand still again does not; "" if it does.
+
+    ``stand_still`` passes over a refused ``stop``, and a game would go on with nobody looking.
+    """
+    try:
+        state = vm.status()
+    except (OSError, QmpError) as error:
+        return f"NOT KNOWN if the machine stands still again: {error}"
+    if state == STILL:
+        return ""
+    return f"THE MACHINE DOES NOT STAND STILL ({state}): a `turn` with no moves stops it"
+
+
 class BrokenOffError(Exception):
     """The mouse could not do its part of a turn: the moves after it were not made."""
 
