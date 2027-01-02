@@ -30,7 +30,8 @@ class TextPlace(NamedTuple):
 
     image: RgbImage  # the shapes alone, with room around them
     shapes: Counter[Shape]  # moved to 0, 0
-    ink: Counter[bytes]  # pixels by their colour
+    ink: Counter[bytes]  # pixels by their colour; in that of the ground, the holes of letters
+    ground: bytes  # the colour that most of the place has
 
 
 def place_of(frame: RgbImage, place: Region) -> TextPlace:
@@ -59,7 +60,8 @@ def place_of(frame: RgbImage, place: Region) -> TextPlace:
         shapes[_moved(runs)] += 1
         ink[colour] += sum(end - start for _y, start, end in runs)
         inside.append((colour, runs))
-    return TextPlace(_painted(len(rows[0]), len(rows), inside), shapes, ink)
+    ground = Counter(pixel for row in rows for pixel in row).most_common(1)[0][0]
+    return TextPlace(_painted(len(rows[0]), len(rows), inside), shapes, ink, ground)
 
 
 def _places(frame: RgbImage, y: int, start: int, end: int) -> range:

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from wintage.carried import here
 from wintage.cells import text_mode
 from wintage.cli_wait import region
-from wintage.facelook import look, read_with, reads_all, winner
+from wintage.facelook import is_read_already, look, read_with, winner
 from wintage.faces import (
     SIZES,
     Face,
@@ -191,7 +191,7 @@ def _look(
             raise LaunchError("a text mode: that is read without fonts")
     place = place_of(frame, args.look)
     known = read_with([*load_fonts(paths.fonts, machine.codepage), *load_faces(paths.faces)], place)
-    if reads_all(known, place):
+    if is_read_already(known, place):
         print(f"no other face is needed, this is read there already:\n{known.text}")
         return 0
     found, tried = look(place, fonts, letters_for(machine.windows_codepage))

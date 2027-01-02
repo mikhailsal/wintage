@@ -46,12 +46,16 @@ uv run wintage fonts win98se@try1 --look 40,90,300,20
 It tries every font of the machine in all sizes that fit, 10 to 60 s, tells the face and the text that it reads,
 and keeps the face. From then on all runs of this machine read with it, those that run already too, and so do
 a wait, a test and an MCP server that are going on.
-The place should hold one font and one size, a dozen letters or more, not underlined, and nothing over it. It may be as tight as the
+The place should hold one font, one size and one colour, a dozen letters or more, not underlined, and nothing over it. It may be as tight as the
 letters are. What only reaches into it from outside is left out, and so are lines and frames over 96 pixels long.
 
 A wrong face would read wrong letters from then on, so a face is kept only beyond doubt: it reads five letters or
 more, they make up at least 95 of 100 pixels that the text has in its colour, and no other face comes near that.
 Else nothing is kept, and the answer says what came nearest and how much of the text it explains. Give another place then.
+
+Of a place with texts in several colours only one is judged: the one of which a face explains the most pixels. So look at
+each text by itself. "No other face is needed" is said for five letters or more, and not where another colour has more
+text that is not read.
 
 **Two faces may read the same there** and still differ in letters that this text does not have: Arial and a game's own
 version of it. Then both are named and neither is kept. Give a place with more letters, or say which one it is

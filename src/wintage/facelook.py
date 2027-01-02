@@ -115,6 +115,23 @@ def reads_all(read: Read, place: TextPlace) -> bool:
     return read.share(place) >= SURE
 
 
+def is_read_already(read: Read, place: TextPlace) -> bool:
+    """Tell whether no other face is needed there.
+
+    A few letters do not tell that, nor does a text beside which another colour has more that is
+    not read: that is the text to look for. The holes of letters are no text, but of the ground.
+    """
+    best = read.colour
+    if read.letters.get(best, 0) < ENOUGH or not reads_all(read, place):
+        return False
+    left = (
+        ink - read.ink.get(colour, 0)
+        for colour, ink in place.ink.items()
+        if colour not in (best, place.ground)
+    )
+    return max(left, default=0) <= read.ink[best]
+
+
 def winner(found: Sequence[Looked], place: TextPlace) -> Looked | None:
     """Return the best face if it is beyond doubt.
 

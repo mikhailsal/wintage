@@ -11,11 +11,13 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
-from letters import Canvas
-from tinyscreen import TINY, WORDS, painted
+from letters import BLACK, GREY, Canvas
+from tinyscreen import LATIN, TINY, WORDS, painted
 
 from wintage import cli, cli_fonts
 from wintage.fontfiles import Fetched
+from wintage.sfnt import TrueTypeFile
+from wintage.truetype import draw
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -88,6 +90,28 @@ def test_a_font_is_added_and_found_on_the_screen(
     assert "a text mode" in capsys.readouterr().err
     kept = [path.name for path in (root / "var/bios-only/faces").iterdir()]
     assert sorted(kept) == ["game-13.letters", "game.ttf"]
+
+
+# Value: protects=the text that --look is asked about, where a face that is kept reads another one
+# Value: fails_when="no other face is needed" is said for a few letters in another colour
+def test_a_short_text_that_is_read_already_does_not_hide_another(
+    root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    font = TrueTypeFile(TINY.file())
+    canvas = Canvas(400, 60)
+    canvas.write((8, 4), "LOL", draw(font, 13, LATIN), GREY)
+    canvas.write((8, 30), WORDS, draw(font, 15, LATIN), BLACK)
+
+    @contextmanager
+    def running(*_: object) -> Iterator[Screen]:
+        yield Screen(canvas.image())
+
+    monkeypatch.setattr("wintage.cli_fonts.running", running)
+    assert fonts_of(root, "--add", "Game.TTF", "--size", "13") == 0
+    assert fonts_of(root, "--look", "0,0,400,60") == 0
+    out = capsys.readouterr().out
+    assert "no other face is needed" not in out
+    assert "Tiny 15 (game.ttf): kept" in out
 
 
 def test_a_face_is_kept_by_its_name(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
