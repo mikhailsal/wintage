@@ -137,6 +137,9 @@ class Guest:
     def pointer_place(self) -> None:
         return None
 
+    def pointer_places(self) -> list[tuple[int, int]]:
+        return []
+
     def _act(self, what: str) -> None:
         self.acted = self.t
         self.did.append(what)

@@ -258,7 +258,8 @@ Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` 
   pointer, and once a run. In a run where nobody has clicked yet the pointer is looked for first, through two corners of the
   screen, 4-7 s: `click` once before the game.
 - A click that is told as done went down at its pixel, also in a guest that moves the pointer as late as 0.5 s after it has read
-  the mouse (0.05 s was the most seen, with the computer as busy as could be). Later than that is not promised.
+  the mouse (0.05 s was the most seen, with the computer as busy as could be). Later than that is not promised, nor what a
+  program does to the pointer within the few milliseconds of the press, or while a copy of its place still says that pixel.
 - The button goes down as soon as the pointer is there. If a program must see it there first: `move@300,200 click`. Two clicks
   at one place within 0.5 s are a double click: put `:0.5` between. No button stays down from one turn to the next, and there is no wheel.
 - `TURN BROKEN OFF` (exit 1): the pointer could not be led, or was not at its place when the button was down; the message names

@@ -45,6 +45,7 @@ AT_ONCE = (
     "type_text",
     "move_to",
     "pointer_place",
+    "pointer_places",
     "press_button",
     "roll",
     "drag_to",

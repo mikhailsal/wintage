@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import contextlib
 import json
+import time
 from dataclasses import dataclass, field
+from functools import partial
 from random import Random
 from typing import TYPE_CHECKING, cast
 
 import pytest
 from crowd import COPIES, HEIGHT, OWN, WIDTH, Copy, Crowd
 
+from wintage.acting import Outcome, Step, perform
+from wintage.mcp_server import CancelledCallError
 from wintage.mouse import BUTTON_HOLD_S, DOUBLE_PAUSE_S, DROP_S, drag, press_at
 from wintage.pointer import (
     KNOWN,
@@ -22,7 +26,9 @@ from wintage.pointer import (
     PressedError,
 )
 from wintage.qemu import machine_paths
+from wintage.qmp import QmpError
 from wintage.textscreen import TextScreen, VideoState
+from wintage.turns import Turn
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -54,6 +60,17 @@ def drag_it(guest: Crowd, start: Place, end: Place) -> bool:
     except NotClickedError:
         return False
     return True
+
+
+def play(guest: Crowd, *moves: str) -> Outcome:
+    """Play a turn; the machine stands still before and after it."""
+    return perform(cast("Vm", guest), Step(turn=Turn(moves)), guest.sleep)
+
+
+def finish(guest: Crowd) -> None:
+    """Let it do what a turn has sent at its end."""
+    guest.state = "running"
+    guest.rest()
 
 
 def stir(guest: Crowd) -> None:
@@ -187,6 +204,7 @@ def crowd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Crowd:
     paths.folder.mkdir()
     guest = Crowd(paths, Random(0))  # noqa: S311 - no secret
     monkeypatch.setattr("wintage.pointer.monotonic", guest.monotonic)
+    monkeypatch.setattr(time, "monotonic", guest.monotonic)
     assert click(guest, (400, 300))
     guest.rest()
     assert noted(guest) == {OWN, *COPIES}
@@ -379,6 +397,64 @@ def test_a_guest_that_stops_reading_after_the_press_is_not_told_as_not_clicked(
     assert PressedError.begins != NOT_CLICKED
 
 
+@pytest.mark.parametrize("error", [QmpError("no memory"), OSError("no memory")])
+@pytest.mark.parametrize("dragged", [True, False])
+def test_memory_that_cannot_be_read_after_the_press_does_not_hide_it(
+    crowd: Crowd,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    dragged: bool,  # noqa: FBT001
+) -> None:
+    Pointer(crowd, crowd.sleep).move_to((90, 60))
+    read = crowd.read_memory
+
+    def fails(address: int, size: int) -> bytes:
+        if crowd.events:
+            raise error
+        return read(address, size)
+
+    crowd.events.clear()
+    monkeypatch.setattr(crowd, "read_memory", fails)
+    vm = cast("Vm", crowd)
+    acts = (
+        partial(press_at, vm, "left", crowd.sleep, double=False, at=(90, 60)),
+        partial(drag, vm, ((90, 60), (400, 300)), "left", crowd.sleep, ()),
+    )
+    with pytest.raises(NotClickedError, match="the button went down, but no memory") as told:
+        acts[dragged]()
+    assert isinstance(told.value, PressedError) != dragged
+    crowd.rest()
+    assert [what for what, _ in crowd.buttons] == (
+        ["down", "esc", "esc", "up"] if dragged else ["down", "up"]
+    )
+
+
+@pytest.mark.parametrize("presses", [0, 1])
+def test_a_call_cancelled_at_the_last_look_presses_nothing(
+    crowd: Crowd, monkeypatch: pytest.MonkeyPatch, presses: int
+) -> None:
+    """Nor does it press again if that look was the one before the second press."""
+    Pointer(crowd, crowd.sleep).move_to((90, 60))
+    crowd.events.clear()
+    read, cancelled = crowd.read_memory, False
+
+    def last_look(address: int, size: int) -> bytes:
+        nonlocal cancelled
+        cancelled = len(crowd.events) == 2 * presses
+        return read(address, size)
+
+    def sleep(seconds: float) -> None:
+        if cancelled:
+            raise CancelledCallError("cancelled")
+        crowd.sleep(seconds)
+
+    monkeypatch.setattr(crowd, "read_memory", last_look)
+    with pytest.raises(CancelledCallError):
+        press_at(cast("Vm", crowd), "left", sleep, double=True, at=(90, 60))
+    crowd.rest()
+    assert crowd.buttons == [("down", (90, 60)), ("up", (90, 60))] * presses
+
+
 def test_no_button_goes_down_at_a_place_where_nothing_tells_of_the_pointer(crowd: Crowd) -> None:
     (crowd.paths.folder / KNOWN).unlink()
     press_at(cast("Vm", crowd), "left", crowd.sleep, double=False, at=(90, 60))  # it is looked for
@@ -401,6 +477,23 @@ def test_in_a_text_mode_the_button_goes_down_wherever_the_pointer_is(crowd: Crow
     press_at(cast("Vm", crowd), "left", crowd.sleep, double=True, at=(90, 60))
     crowd.rest()
     assert crowd.buttons == [("down", (400, 300)), ("up", (400, 300))] * 2
+
+
+def test_nothing_is_dragged_in_a_text_mode(crowd: Crowd) -> None:
+    crowd.dos = TextScreen(VideoState(3, 100, 30, 0, 0, 0), (), ())
+    reports = crowd.reports
+    with pytest.raises(NotClickedError, match="in a text mode: nothing can be dragged"):
+        drag(cast("Vm", crowd), ((400, 300), (500, 100)), "left", crowd.sleep, ())
+    assert (crowd.buttons, crowd.reports) == ([], reports)
+
+
+def test_all_places_that_are_named_are_told(crowd: Crowd) -> None:
+    for copy in crowd.copies[:3]:
+        copy.at = (2, 0)
+    crowd.copies[3].at = (5, 5)
+    places = Pointer(crowd, crowd.sleep).places()
+    assert sorted(places) == [(2, 0), (5, 5), (400, 300)]
+    assert places[-1] == (5, 5)
 
 
 def test_one_limit_holds_for_a_whole_drag(crowd: Crowd) -> None:
@@ -547,3 +640,68 @@ def test_a_note_of_an_earlier_version_is_read_unless_it_may_be_a_copy(crowd: Cro
         file.write_text(json.dumps([[address, 0] for address in addresses]), encoding="utf-8")
         spots = Pointer(crowd, crowd.sleep).spots((WIDTH, HEIGHT)).spots
         assert [spot.address for spot in spots] == known
+
+
+@pytest.mark.parametrize("chosen", [0, 3])
+def test_a_turn_is_not_misled_by_a_chosen_copy_that_gets_late(crowd: Crowd, chosen: int) -> None:
+    """It shows a move of before just when the next one is made, which looks like the goal."""
+    pointer = Pointer(crowd, crowd.sleep)
+    spots = pointer.spots((WIDTH, HEIGHT)).spots
+    pointer.note(spots, next(spot for spot in spots if spot.address == COPIES[chosen]))
+    crowd.copies[chosen].late = 0.2
+    outcome = play(crowd, "aim@+40,0:0.15", "click@480,300")
+    assert outcome.ok, outcome.message
+    finish(crowd)
+    assert crowd.buttons == [("down", (480, 300)), ("up", (480, 300))]
+    assert OWN in noted(crowd)
+
+
+def test_a_turn_that_has_chosen_scratch_memory_goes_on(crowd: Crowd) -> None:
+    """A button puts something else there, and that tells nothing of the pointer."""
+    pointer = Pointer(crowd, crowd.sleep)
+    spots = pointer.spots((WIDTH, HEIGHT)).spots
+    pointer.note(spots, next(spot for spot in spots if spot.address == COPIES[0]))
+    crowd.copies[0].scratch = crowd.copies[3].scratch = True
+    places = [(100, 100), (101, 100), (101, 100), (700, 30)]
+    for place in places:
+        outcome = play(crowd, "click@{},{}".format(*place))
+        assert outcome.ok, outcome.message
+        assert "not stayed" not in outcome.message
+        finish(crowd)
+    assert crowd.buttons == [(what, place) for place in places for what in ("down", "up")]
+    now = crowd.now  # and it does not cost anything any more
+    assert play(crowd, *("click@{},{}".format(*place) for place in places)).ok
+    assert crowd.now - now < 4 * 0.2
+
+
+@pytest.mark.parametrize("copies", [0, 6])
+def test_to_ask_all_places_costs_the_guest_no_time(crowd: Crowd, copies: int) -> None:
+    pointer = Pointer(crowd, crowd.sleep)
+    spots = pointer.spots((WIDTH, HEIGHT)).spots
+    own = next(spot for spot in spots if spot.address == OWN)
+    pointer.note([own, *(spot for spot in spots if spot != own)][: 1 + copies], own)
+    now = crowd.now
+    assert play(crowd, "click@90,60").ok
+    assert crowd.now - now < 0.2
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_what_is_told_of_a_turn_is_true(crowd: Crowd, seed: int) -> None:
+    """The copies are late or do not move, and no program moves the pointer."""
+    crowd.rnd = rnd = Random(seed)  # noqa: S311 - no secret
+    done = 0
+    for _ in range(12):
+        stir(crowd)
+        crowd.home, crowd.jumps = None, 0
+        place = anywhere(rnd, crowd.pointer)
+        crowd.buttons.clear()
+        aim = (
+            f"aim@{rnd.randrange(-60, 60):+},{rnd.randrange(-60, 60):+}:{rnd.choice((0.02, 0.15))}"
+        )
+        outcome = play(crowd, *[aim] * rnd.randrange(2), "click@{},{}".format(*place))
+        finish(crowd)
+        right = crowd.buttons == [("down", place), ("up", place)]
+        assert outcome.ok == right, (outcome.message, crowd.buttons, place)
+        assert OWN in noted(crowd)
+        done += right
+    assert done >= 4

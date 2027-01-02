@@ -383,11 +383,11 @@ def test_late_copies_of_the_place_mislead_nobody(desk: Desk) -> None:
         assert "not stayed" not in outcome.message
     assert desk.pressed == clicks_at(*places)
     known = json.loads((desk.paths.folder / KNOWN).read_text())
-    # The next turns look only there. The others stay noted: this one might be a quick copy.
-    assert known == note(LATE, PLACE, STALE, quickest=1)
+    # The next turns are led by that one. What never followed is proven to be no pointer, once.
+    assert known == note(LATE, PLACE, quickest=1)
     lived = desk.lived
     assert play(desk, *(f"click@{x},{y}" for x, y in places)).ok
-    assert desk.lived - lived < 5 * 0.14
+    assert desk.lived - lived < 5 * (0.14 + LATE_S)  # before a button the late one has to agree
 
 
 def test_a_copy_that_an_earlier_turn_has_chosen_may_stand_still_now(desk: Desk) -> None:
@@ -395,7 +395,7 @@ def test_a_copy_that_an_earlier_turn_has_chosen_may_stand_still_now(desk: Desk) 
     outcome = play(desk, "click@700,30", "click@33,555")
     assert outcome.ok, outcome.message
     assert desk.pressed == clicks_at((700, 30), (33, 555))
-    assert json.loads((desk.paths.folder / KNOWN).read_text()) == note(STALE, PLACE, quickest=1)
+    assert json.loads((desk.paths.folder / KNOWN).read_text()) == note(PLACE, quickest=0)
     assert desk.searches == 0
 
 
@@ -424,7 +424,8 @@ def test_whatever_gets_lost_nothing_is_pressed_beside_its_place(
 ) -> None:
     """Each time a new turn that knows nothing but the file, as another command.
 
-    The guest may be late with each report by all of the 0.5 s that the docs promise.
+    The guest may be late with each report by all of the 0.5 s that the docs promise. Then a
+    place that stands still in a corner may not be proven to be a copy: no button goes down.
     """
     chance = Random(f"{known} {gain} {slow_s}")  # noqa: S311 - no secret
     desk.gain, desk.slow_s = gain, slow_s
@@ -439,6 +440,10 @@ def test_whatever_gets_lost_nothing_is_pressed_beside_its_place(
         else:
             outcome = play(desk, "drag@{},{}..{},{}".format(*start, *end))
             expected = [clicks_at(start)[0], clicks_at(end)[1]]
+        if slow_s > 0.25 and STALE in known and not outcome.ok:
+            assert "is not known to be anywhere" in outcome.message
+            assert desk.pressed == []
+            continue
         assert outcome.ok, outcome.message
         assert desk.pressed == expected, number
         assert "not stayed" not in outcome.message

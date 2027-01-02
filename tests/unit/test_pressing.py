@@ -470,6 +470,8 @@ class Way:
 def way(keyboard: Keyboard, monkeypatch: pytest.MonkeyPatch) -> Way:
     way = Way(keyboard)
     monkeypatch.setattr("wintage.mouse.Pointer", way)
+    monkeypatch.setattr("wintage.mouse.text_mode", lambda _vm, _frame: None)
+    monkeypatch.setattr(Vm, "frame", lambda _vm: None)
     return way
 
 
@@ -500,7 +502,7 @@ def test_a_drag_is_called_off_over_a_new_connection_after_a_silence(
 ) -> None:
     keyboard.unanswered = True
     way.error = TimeoutError("silent")
-    with pytest.raises(TimeoutError, match="silent"):
+    with pytest.raises(NotClickedError, match="the button went down, but silent"):
         vm.drag_to((3, 4), "left", keyboard.sleep)
     assert keyboard.log == [*PICKED, "+esc", "-esc", "-left"]
     assert keyboard.closed == 1

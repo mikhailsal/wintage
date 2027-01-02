@@ -28,7 +28,7 @@ from wintage.keys import (
 from wintage.labels import log, look
 from wintage.layouts import check_text
 from wintage.memoryfile import go_on, save_memory
-from wintage.mouse import drag, holding, move_to, pointer_place, press_at, roll
+from wintage.mouse import drag, holding, move_to, pointer_place, pointer_places, press_at, roll
 from wintage.pagelink import PageView, look_at_page
 from wintage.playing import RecipeFailedError, play, words_on_screen
 from wintage.png import RgbImage, parse_ppm, save_png
@@ -285,6 +285,10 @@ class Vm:
     def pointer_place(self) -> tuple[int, int] | None:
         """Return where the mouse pointer is; None if that is not known, as in a text mode."""
         return pointer_place(self)
+
+    def pointer_places(self) -> list[tuple[int, int]]:
+        """Return all places where it may be, the likeliest first: what holds it may differ."""
+        return pointer_places(self)
 
     def press_button(
         self,

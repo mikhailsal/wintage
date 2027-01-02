@@ -58,6 +58,7 @@ class Crowd:
         self.paths = paths
         self.rnd = rnd
         self.now = 0.0
+        self.state, self.stood = "running", 0.0  # so long: time that went by for us alone
         self.pointer = (400, 300)
         self.copies = [Copy(self.pointer) for _ in COPIES]
         self.sent: list[tuple[int, int] | str] = []  # by the mouse, and not read yet
@@ -85,10 +86,16 @@ class Crowd:
     def qmp(self) -> Crowd:
         return self
 
+    def status(self) -> str:
+        return self.state
+
     def monotonic(self) -> float:
-        return self.now
+        return self.now + self.stood
 
     def sleep(self, seconds: float) -> None:
+        if self.state == "paused":
+            self.stood += seconds
+            return
         end = self.now + seconds
         while self.now < end:
             self.now = min(end, max(self.now + STEP_S, self._next()))
@@ -176,8 +183,13 @@ class Crowd:
     def _pixels(self, units: int) -> int:
         return units if abs(units) < 3 else 2 * max(-127, min(127, units))
 
-    def execute(self, _command: str, arguments: dict[str, list[dict[str, Any]]]) -> object:
+    def execute(
+        self, command: str, arguments: dict[str, list[dict[str, Any]]] | None = None
+    ) -> object:
         self.sleep(ASK_S)
+        if arguments is None:
+            self.state = "running" if command == "cont" else "paused"
+            return {}
         for event in arguments["events"]:
             if event["type"] == "btn":
                 what = "down" if event["data"]["down"] else "up"

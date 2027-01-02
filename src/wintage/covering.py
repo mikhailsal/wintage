@@ -23,9 +23,9 @@ GAP = 8  # pixels between a text and a pointer that was put beside it
 DRAWN_S = 0.15  # the pointer is drawn at its new place
 
 
-def texts_under(screen: AnyScreen | None, pointer: Place | None) -> list[TextLine]:
+def texts_under(screen: AnyScreen | None, pointer: Place) -> list[TextLine]:
     """Return the lines of a graphics screen with a letter that a pointer there may hide."""
-    if not isinstance(screen, ScreenText) or pointer is None:
+    if not isinstance(screen, ScreenText):
         return []
     x, y = pointer
     found = []
@@ -42,10 +42,11 @@ def texts_under(screen: AnyScreen | None, pointer: Place | None) -> list[TextLin
 
 
 def covered(source: Screen, screen: AnyScreen | None) -> list[TextLine]:
-    """Return the lines the pointer may hide a letter of, as it lies now."""
+    """Return the lines the pointer may hide a letter of, wherever it may lie now."""
     if not isinstance(screen, ScreenText) or UNKNOWN not in screen.text():
         return []  # nobody needs to ask for the pointer
-    return texts_under(screen, source.pointer_place())
+    places = source.pointer_places()
+    return [line for line in screen.lines if any(line in texts_under(screen, at) for at in places)]
 
 
 def uncover(vm: Vm, frame: RgbImage, screen: AnyScreen, sleep: Sleep) -> RgbImage | None:
@@ -56,9 +57,11 @@ def uncover(vm: Vm, frame: RgbImage, screen: AnyScreen, sleep: Sleep) -> RgbImag
     just that one, such as the next tab of a sheet. None if nobody knows where the pointer is, or
     if it does not go there; a guest too busy for it is told.
     """
-    pointer = vm.pointer_place()
-    if pointer is None or not (0 <= pointer[0] < frame.width and 0 <= pointer[1] < frame.height):
+    width, height = frame.width, frame.height
+    places = [(x, y) for x, y in vm.pointer_places() if 0 <= x < width and 0 <= y < height]
+    if not places:
         return None
+    pointer = next((at for at in places if texts_under(screen, at)), places[0])
     under = [line.region for line in texts_under(screen, pointer)]
     # A short text may be hidden as a whole: so what the pointer may cover counts too.
     left = min(pointer[0] - LEFT, *(each.x for each in under), pointer[0])

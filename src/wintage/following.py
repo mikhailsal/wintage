@@ -16,7 +16,6 @@ place, it is not known where the pointer is.
 from __future__ import annotations
 
 import struct
-from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
@@ -166,8 +165,3 @@ def agreed(places: Iterable[Place]) -> Place | None:
     """Return the place that all of them say; None if they do not, or if there is none."""
     said = set(places)
     return said.pop() if len(said) == 1 else None
-
-
-def most_named(places: Iterable[Place]) -> Place:
-    """Return the place that most of them say: a guess, and nothing for a button to rely on."""
-    return Counter(places).most_common(1)[0][0]

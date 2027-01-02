@@ -20,11 +20,12 @@ import json
 import math
 import re
 import struct
+from collections import Counter
 from dataclasses import dataclass, field
 from time import monotonic
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
-from wintage.following import PROOF, Spot, Trails, agreed, most_named
+from wintage.following import PROOF, Spot, Trails, agreed
 from wintage.uptake import READ_S, unread
 
 if TYPE_CHECKING:
@@ -183,8 +184,12 @@ class Pointer:
 
         None if it is not known where in the memory that is.
         """
-        known = self._load().spots
-        return most_named(spot.read(self.guest) for spot in known) if known else None
+        return next(iter(self.places()), None)
+
+    def places(self) -> list[Place]:
+        """Return all places that are named, for one of them is right: what most say first."""
+        named = Counter(spot.read(self.guest) for spot in self._load().spots)
+        return [place for place, _ in named.most_common()]
 
     def spots(self, size: Place) -> Known:
         """Return what is known, without what says a place outside of the screen now."""

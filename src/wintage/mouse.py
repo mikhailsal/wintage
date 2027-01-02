@@ -6,10 +6,11 @@ import contextlib
 import time
 from typing import TYPE_CHECKING
 
-from wintage.cells import CellPointer, text_mode
+from wintage.cells import NO_DRAG, CellPointer, text_mode
 from wintage.holding import COMBO_HOLD_S, held_down
 from wintage.keys import button_events, call_off_events, key_events, wheel_events
 from wintage.pointer import NotClickedError, Pointer, PressedError, check_inside
+from wintage.qmp import QmpError
 from wintage.uptake import Uptake, wait_seen
 
 if TYPE_CHECKING:
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
 BUTTON_HOLD_S = 0.1
 DOUBLE_PAUSE_S = 0.08  # Windows takes two clicks within 0.5 s as a double one
 DROP_S = 0.3  # what lies under the thing dragged has lit up
+FAILURES = (NotClickedError, QmpError, OSError)  # of a look at the pointer
 NOTCH_S = 0.1  # between two notches of the wheel, where the guest does not tell of them
 
 
@@ -43,6 +45,11 @@ def move_to(vm: Vm, place: Place, sleep: Sleep) -> float:
 def pointer_place(vm: Vm) -> Place | None:
     """Return where the pointer is, in pixels; None if it is not known, as in a text mode."""
     return None if text_mode(vm, vm.frame()) else Pointer(vm, time.sleep).place()
+
+
+def pointer_places(vm: Vm) -> list[Place]:
+    """Return all places where the pointer may be, the likeliest first; none as above."""
+    return [] if text_mode(vm, vm.frame()) else Pointer(vm, time.sleep).places()
 
 
 def roll(vm: Vm, notches: int, sleep: Sleep) -> None:
@@ -95,12 +102,15 @@ def press_at(vm: Vm, button: str, sleep: Sleep, *, double: bool, at: Place | Non
             if pressed:
                 sleep(DOUBLE_PAUSE_S)
                 _look(pointer, at)
+            sleep(0)  # the last chance to give it up
             with held_down(
                 vm.qmp, button_events(button, down=True), button_events(button, down=False)
             ):
                 pressed += 1
                 _hold(pointer, at, sleep)
-    except NotClickedError as error:
+    except FAILURES as error:
+        if not pressed:
+            raise
         raise PressedError(_pressed(error, " once, not twice" if pressed < due else "")) from error
 
 
@@ -123,7 +133,7 @@ def _look(pointer: Pointer, place: Place | None) -> None:
         raise NotClickedError(f"a program has moved the pointer away from {place[0]},{place[1]}")
 
 
-def _pressed(error: NotClickedError, times: str = "") -> str:
+def _pressed(error: Exception, times: str = "") -> str:
     """Say what went wrong once the button was down, so that nobody just does it again."""
     return f"the button went down{times}, but {error}. Look what came of it before you repeat it"
 
@@ -138,6 +148,8 @@ def drag(
     ``held`` are the keys that are down meanwhile.
     """
     start, place = way
+    if text_mode(vm, vm.frame()):  # nothing would tell where the pointer is on its way
+        raise NotClickedError(NO_DRAG)
     pointer = Pointer(vm, sleep, search=False)
     if pointer.place() is None:
         raise NotClickedError("nothing tells where the pointer is")
@@ -150,5 +162,5 @@ def drag(
             try:
                 _hold(pointer, start, sleep)
                 pointer.hold_at(place, DROP_S)
-            except NotClickedError as error:
+            except FAILURES as error:
                 raise NotClickedError(f"the drag was called off: {_pressed(error)}") from error

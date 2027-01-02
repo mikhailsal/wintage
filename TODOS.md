@@ -115,16 +115,16 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P3
 **Depends on:** None
 
-### A turn may follow a copy of the pointer's place
+### Rare cases of the pointer that are left
 
-**What:** In `leading.py`, lead by the place in the memory that is the pointer's own, not by a copy that a program makes of it.
+**What:** Close them if one is ever seen in a real guest: all were found by reading and by a simulation.
 
-**Why:** A program that puts the pointer back may leave a copy at the place asked for. A turn that is led by this copy tells a click as done that went beside.
+**Why:** Each is a click beside its place, or a message that is not quite right.
 
-**Context:** Measured on 2027-01-02, 8 turns each on a quiet desktop: Windows 95 chose a copy each time, Windows 98 in 7 of 8. `pointer.py` waits until all noted places agree, and has each move proven (`following.py`). In a turn that would cost the guest's time: copies come 0.2 s late, and a way takes 0.02-0.1 s in all. Two things were cheap and are done: a turn notes its choice beside the others and drops none, so the clicks after it are not harmed, and if the chosen place stands still in a later turn, another one is chosen (1.5 s, once). What is left: after a turn, when time is cheap, compare all places and tell if they disagree; but by then the copies have caught up as a rule, and the button is up.
+**Context:** In a turn the place that leads is proven by one move only, not by three as in a click: with a copy more than 0.5 s late and reports that get lost, 3 of 9,600 simulated turns went beside and were told as done (0 of 19,200 with copies up to 0.4 s late, the most ever measured). A turn gives up, and presses nothing, if a dead copy stands in a corner of the screen and the guest takes 0.5 s for a move. Left as they are: a `pointer.json` that fits a loaded state by chance (`Vm.load` only), limits of time that are overrun by 0.3-4 s, and a turn whose last `stop` QEMU refuses.
 
 **Effort:** S
-**Priority:** P3
+**Priority:** P4
 **Depends on:** None
 
 ### A window dragged in a turn ends a pixel short now and then
@@ -666,7 +666,7 @@ Not known: whether a button that lights up or is pressed changes only the colour
 ## Completed
 
 ### The pointer that did not come to its place on Windows 95
-**Completed:** 2027-01-02. The guest was not busy: programs keep copies of the pointer's place, and with another window in front they stood still and outvoted the right one. Now a place is forgotten only when three moves in a row have proven it a copy, and the pointer has come only when all others agree (`following.py`). Of 120 moves over control panel sheets in Windows 95, 9 were refused and 43 took more than 5 s; now none, 1.8 s at most. A guest that does not read its mouse is waited for, 10 s, a whole way has 30 s, and the message tells that from a pointer that is held. The place is proven before a button goes down, and only read after that: if nothing says it any more, the message says that the button went down all the same (`CLICK IN DOUBT`). A pointer put aside to read what it covers no longer comes to lie on the next text (`covering.py`).
+**Completed:** 2027-01-02. The guest was not busy: programs keep copies of the pointer's place, and with another window in front they stood still and outvoted the right one. Now a place is forgotten only when three moves in a row have proven it a copy, and the pointer has come only when all others agree (`following.py`). Of 120 moves over control panel sheets in Windows 95, 9 were refused and 43 took more than 5 s; now none, 1.8 s at most. A guest that does not read its mouse is waited for, 10 s, a whole way has 30 s, and the message tells that from a pointer that is held. The place is proven before a button goes down, and only read after that: if nothing says it any more, the message says that the button went down all the same (`CLICK IN DOUBT`). A pointer put aside to read what it covers no longer comes to lie on the next text (`covering.py`). A turn is led by one place as before, but all must agree before its button goes down.
 
 ### A picture too early for the answer of the program
 **Completed:** 2027-01-02. After a click with `--shot` and no wait, or `act` with none, the picture often showed the old screen, and an agent clicked everything twice. Now the message says what differs, that the click is done, and how to see more (`answers.py`), if only a little of the screen has changed, if something moved by itself or if all is as it was. Between turns `click`, `key`, `type`, `move` and `wheel` say that the program may not have answered yet and which `turn` shows it; the game does not go on for that.

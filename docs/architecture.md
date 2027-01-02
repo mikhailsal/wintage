@@ -127,10 +127,12 @@
     program may move the pointer all the time, and the place may be that of an earlier start. The report of 86 units
     to the left and none up or down is never taken by Windows 98 (its bytes end in AA 00, as when a mouse was just
     plugged in), so it goes out in two halves. Of the places in the memory that follow the pointer, some are copies
-    that are 0.2 s late or more: the first turn waits 0.5 s for them, goes two pixels aside and back, and keeps to the
-    one place that shows it first. That may be a quick copy, for to wait until all agree would cost the guest's time: so
-    the others stay noted for the clicks, and if it stands still in a later turn, one of them is chosen anew. A button comes to the guest after the moves before it, so the place is looked at
-    once more while the button is down: if it is another one, the turn is broken off, and a drag called off;
+    that are 0.2 s late or more: the first turn waits 0.5 s for them, goes two pixels aside and back, and is led by the
+    one place that shows it first. That may be a quick copy, so the others stay noted, and before a button all of them must
+    say the goal. They are read while the guest stands still, which costs it no time, and looked at again for 0.25 s if one is late. If
+    they do not agree then, the pointer is brought there as by a `click` (`pointer.py`), which forgets what is proven to be a
+    copy: 0.5-2 s, once. A button comes to the guest after the moves before it, so the place is looked at
+    once more while the button is down: if none of them says it any more, the turn is broken off, and a drag called off;
   - saved states: HMP `savevm`/`loadvm` inside the qcow2 disk.
 - **Throwaway runs** (`throwaway.py`): `var/<name>/runs/<run>/` holds a machine whose disk is a
   qcow2 overlay, so the base disk is only read. A ready point, `var/<name>/ready/<tag>/`, is a

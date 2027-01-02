@@ -40,6 +40,7 @@ class Menu:
 
     def __init__(self, at: tuple[int, int] | None, *lines: TextLine) -> None:
         self.at = at
+        self.also: list[tuple[int, int]] = []  # places that are named before the right one
         self.lines = lines
         self.paths = MachinePaths(Path("none"))
         self.did: list[str] = []
@@ -53,7 +54,10 @@ class Menu:
         return FRAME
 
     def pointer_place(self) -> tuple[int, int] | None:
-        return self.at
+        return next(iter(self.pointer_places()), None)
+
+    def pointer_places(self) -> list[tuple[int, int]]:
+        return [*self.also, self.at] if self.at else []
 
     def move_to(self, place: tuple[int, int], _sleep: object) -> float:
         self.tried += 1
@@ -133,6 +137,15 @@ def test_a_covered_text_is_not_taken_for_another_one_that_can_be_read() -> None:
     assert menu.did == ["to 69,52", "to 32,52", "left"]
 
 
+def test_a_text_is_covered_if_one_of_several_places_says_so() -> None:
+    """Scratch memory may name another place first, and just as many times."""
+    menu = Menu((29, 52), line("Open", 20, 40), line("Open with", 120, 10))
+    menu.also = [(2, 0), (5000, 9)]
+    assert click(menu, Click("Open")) == "clicked"
+    assert menu.did[0] == "to 69,52"
+    assert menu.did[-2:] == ["to 32,52", "left"]
+
+
 def test_the_pointer_is_not_put_on_the_very_text_that_is_to_be_clicked() -> None:
     """The next tab of a sheet, after a click on the one before."""
     menu = Menu((112, 52), line("Look", 100, 40), line("Sound", 140, 40))
@@ -209,7 +222,7 @@ def test_a_wait_tells_of_a_pointer_over_a_text(at: tuple[int, int] | None, told:
 
 def test_a_machine_that_has_gone_does_not_hide_the_timeout() -> None:
     class Gone(Menu):
-        def pointer_place(self) -> tuple[int, int] | None:
+        def pointer_places(self) -> list[tuple[int, int]]:
             raise QmpError("gone")
 
     gone = Gone((29, 52), RUN)

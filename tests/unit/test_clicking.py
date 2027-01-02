@@ -92,6 +92,9 @@ class FakeVm:
     def pointer_place(self) -> tuple[int, int] | None:
         return self.at
 
+    def pointer_places(self) -> list[tuple[int, int]]:
+        return [self.at] if self.at else []
+
     def press_button(
         self, button: str, *, double: bool, sleep: Callable[[float], None], at: object
     ) -> None:

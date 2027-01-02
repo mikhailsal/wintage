@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from wintage.textscreen import TextScreen
 
 COLUMN, ROW = 8, 16  # units of the mouse from one cell to the next, as every driver begins with
+NO_DRAG = "the screen is in a text mode: nothing can be dragged there"
 UNIT = 8  # units of one move at first: a driver may speed a faster mouse up
 COLOURS = 0x77  # the driver turns these bits of the colours over; the brightness may be lost
 STANDS_S = 0.2  # a move that comes late has come by then

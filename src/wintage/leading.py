@@ -28,6 +28,7 @@ from itertools import zip_longest
 from typing import TYPE_CHECKING
 
 from wintage.cells import text_mode
+from wintage.following import agreed
 from wintage.pointer import WAY_S, NotClickedError, Pointer, check_inside
 from wintage.uptake import READ_S, unread
 
@@ -52,6 +53,7 @@ SIDES = (1, 1, -1, 1)  # towards the goal, for it may be at an edge; the other w
 LOOK_S = 0.001
 LATE_S = 0.5  # from when a report is read until the pointer moves; 0.05 is the most ever seen
 REST_S = 2.0  # then it must have come to rest: a program may move it all the time
+AGREES, AGREE_S = 25, 0.01  # looks for a copy that is late; 0.08 s was the most ever seen
 LEAD_S = 20.0  # for one place, however busy the guest is
 STAYS_S = 0.03  # to see a program put the pointer elsewhere while the button goes down
 HIDDEN = "If a game hides the pointer or puts it back, move the mouse itself: aim@+40,0"
@@ -118,9 +120,11 @@ class Leader:
         if len(self._spots) > 1:
             self._choose(place)
         now, stuck = self.place(), 0
+        # What a button has put something else over holds the place again after a move.
+        self._follows = now == place and self._follows and self._all_say(place)
         for attempt in range(ROUNDS):
             if now == place and self._follows:
-                return
+                break
             # It may lie there by chance, and be no pointer: one pixel aside, and back.
             way = (place[0] - now[0], place[1] - now[1]) if now != place else (_aside(place), 0)
             reports = _reports(way, self.gain if attempt < FAST_ROUNDS else 0)
@@ -146,6 +150,32 @@ class Leader:
                 f"the pointer is at {now[0]},{now[1]} and does not come to "
                 f"{place[0]},{place[1]}. {HELP}"
             )
+        self._prove(place)
+
+    def _all_say(self, place: Place, looks: int = 1) -> bool:
+        """Tell whether all that is noted says the place: the quickest alone may be a late copy."""
+        for _ in range(looks):
+            with self.standing():  # to read them all takes longer than the way
+                if agreed(spot.read(self.vm) for spot in self._all) == place:
+                    return True
+            self.sleep(AGREE_S)
+        return False
+
+    def _prove(self, place: Place) -> None:
+        """See that all agree, or else bring it there as a `click` does. That forgets the copies."""
+        if self._all_say(place, AGREES):
+            return
+        left = max(0.0, self._end - time.monotonic())
+        pointer = Pointer(self.vm, self.sleep, search=False, seconds=left)
+        self._note(pointer)
+        try:
+            pointer.move_to(place)
+        except NotClickedError as error:
+            raise NotClickedError(f"{error}. {HIDDEN}") from error
+        self.prepare(())
+
+    def _note(self, pointer: Pointer) -> None:
+        pointer.note(self._all, self._spots[0] if len(self._spots) == 1 else None)
 
     def check_pressed(self) -> None:
         """Raise NotClickedError if the button that has just gone down did so beside the goal.
@@ -164,11 +194,15 @@ class Leader:
     def check_there(self, what: str) -> None:
         """Raise NotClickedError if the pointer is not at its goal."""
         now = self.place()
-        if self.goal is not None and now != self.goal:
+        if self.goal is None or now == self.goal:
+            return
+        if self.goal not in (said := {spot: spot.read(self.vm) for spot in self._all}).values():
             raise NotClickedError(
                 f"{what} the pointer is at {now[0]},{now[1]}, not at {self.goal[0]},{self.goal[1]}:"
                 f" a move came late, or something has put it there. {HIDDEN}"
             )
+        # The button has written over what was followed, it seems: the next way chooses another one.
+        self._spots = self._all = sorted(said, key=lambda spot: said[spot] != self.goal)
 
     def move_by(self, way: Place) -> None:
         """Move the mouse by its own units, and look at nothing."""
@@ -187,10 +221,11 @@ class Leader:
 
     def settle(self) -> str:
         """Note what was learned, now that time is cheap; say so if the pointer has not stayed."""
-        if self._follows and (self._chosen or self.searched):
-            Pointer(self.vm, self.sleep).note(self._all, self._spots[0])
-        if self.goal is None or (now := self.place()) == self.goal:
+        if self._chosen or self.searched or len(self._spots) > 1:
+            self._note(Pointer(self.vm, self.sleep))
+        if self.goal is None or self.goal in (spot.read(self.vm) for spot in self._all):
             return ""
+        now = self.place()
         return (
             f"; the pointer has not stayed at {self.goal[0]},{self.goal[1]}, it is at "
             f"{now[0]},{now[1]}. {HIDDEN}"
