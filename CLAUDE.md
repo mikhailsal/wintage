@@ -22,7 +22,7 @@ interface.
   `waiting.py` (waits on the screen and on the active window), `stillness.py` (changes, stillness, blinking cursors),
   `hover.py` (what lights up under the pointer before a click), `image.py` (picture templates),
   `health.py` (hang check),
-  `pointer.py` (the mouse to a pixel), `cells.py` (to a cell of a text mode), `clicking.py` (what to click), `covering.py` (a text under the pointer),
+  `pointer.py` (the mouse to a pixel), `following.py` (which places in the memory are the pointer's, which are copies), `cells.py` (to a cell of a text mode), `clicking.py` (what to click), `covering.py` (a text under the pointer),
   `labels.py` (a click on a mere label: where its button is),
   `win9x.py` (the active window and the focus, out of Windows' memory), `front.py` (what it
   tells), `uptake.py` (whether the guest has taken the keys), `holding.py` (keys and buttons kept down), `mouse.py` (drag, wheel, keys held meanwhile), `turns.py` (a machine that stands still between moves), `moves.py` (how a move is written), `leading.py` (the pointer in a turn: its way computed), `pagetables.py`,
@@ -173,8 +173,11 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `drop`, `drop_at`, 
   lines, and either will do.
 - The first click takes about 5 s more: it looks for the pointer in the guest's memory. A ready
   point keeps what was found: click once before `ready`, and its runs click at once.
-- A guest too busy to read its mouse is waited for, 10 s (`has not read its mouse for 10 s`: look what it does, then click
-  again). `a program holds` it is no matter of time: a game that wants `turn` and `aim@`.
+- A busy guest is waited for: 10 s if it reads no mouse at all, 30 s for a whole way, the first search included
+  (`has not read its mouse for 10 s`, `did not come to X,Y within 30 s`: look what it does, then click again; a drag has as
+  long again with the button down). `a program holds` it is no matter of time: a game that wants `turn` and `aim@`.
+- `NOT CLICKED: the button went down, but the pointer has not stayed at X,Y` (or `went up`): a program put it elsewhere at that
+  moment. Something may have been clicked, perhaps the right thing: look before you click again.
 - After a click the pointer stays there: a tooltip may come up, and a menu item under it lights up. A letter under it
   cannot be read (`Выпо�нить`). `click` moves it aside and looks again; `find` and `wait` do not, a timeout of `wait` tells of it.
   A tip that covers what is to be clicked is waited out: a text that is really gone is told some 7 s later for it.

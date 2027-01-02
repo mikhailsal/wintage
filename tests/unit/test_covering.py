@@ -13,7 +13,7 @@ from wintage.clicking import Click, Drop
 from wintage.covering import told_cover, uncover
 from wintage.image import Region
 from wintage.png import RgbImage
-from wintage.pointer import NotClickedError
+from wintage.pointer import BusyGuestError, NotClickedError
 from wintage.qemu import MachinePaths
 from wintage.qmp import QmpError
 from wintage.screentext import ScreenText, TextLine
@@ -43,7 +43,8 @@ class Menu:
         self.lines = lines
         self.paths = MachinePaths(Path("none"))
         self.did: list[str] = []
-        self.stuck = False
+        self.tried = 0
+        self.stuck: NotClickedError | None = None
 
     def status(self) -> str:
         return "running"
@@ -55,8 +56,9 @@ class Menu:
         return self.at
 
     def move_to(self, place: tuple[int, int], _sleep: object) -> float:
+        self.tried += 1
         if self.stuck:
-            raise NotClickedError("the pointer does not come there")
+            raise self.stuck
         self.at = place
         self.did.append(f"to {place[0]},{place[1]}")
         return 0.1
@@ -73,8 +75,7 @@ class Menu:
             if set(text) != {"�"}:
                 yield TextLine(text, area, each.starts)
 
-    def press_button(self, button: str, *, double: bool, sleep: object) -> None:
-        del double, sleep
+    def press_button(self, button: str, **_how: object) -> None:
         self.did.append(button)
 
     def drag_to(self, place: tuple[int, int], *_how: object) -> None:
@@ -173,8 +174,16 @@ def test_a_pointer_nobody_knows_is_left_alone(at: tuple[int, int] | None) -> Non
 
 def test_a_pointer_that_cannot_be_moved_does_not_hide_the_reason() -> None:
     menu = Menu((29, 52), RUN)
-    menu.stuck = True
+    menu.stuck = NotClickedError("the pointer does not come there")
     assert click(menu, Click("Run")).startswith("NOT CLICKED: 'Run' is not on the screen")
+
+
+def test_a_guest_too_busy_to_move_the_pointer_aside_is_told_at_once() -> None:
+    """The text is there: "is not on the screen" would be wrong, and a second try 10 s more."""
+    menu = Menu((29, 52), RUN)
+    menu.stuck = BusyGuestError("the guest has not read its mouse for 10 s")
+    assert click(menu, Click("Run")).startswith("NOT CLICKED: the guest has not read its mouse")
+    assert menu.tried == 1
 
 
 def test_on_a_tiny_screen_there_is_no_place_beside_a_text() -> None:

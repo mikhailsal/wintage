@@ -19,6 +19,8 @@ if TYPE_CHECKING:
     from wintage.vm import Vm
 
 BUTTON_HOLD_S = 0.1
+DONE_S = 0.05  # the longest that was seen from a report read to what the guest made of it
+DOUBLE_PAUSE_S = 0.08  # Windows takes two clicks within 0.5 s as a double one
 DROP_S = 0.3  # what lies under the thing dragged has lit up
 NOTCH_S = 0.1  # between two notches of the wheel, where the guest does not tell of them
 
@@ -76,20 +78,73 @@ def holding(vm: Vm, keys: tuple[str, ...], sleep: Sleep) -> Iterator[None]:
         sleep(COMBO_HOLD_S)  # the program looks at them when it gets to the button
 
 
-def drag(vm: Vm, place: Place, button: str, sleep: Sleep, held: tuple[str, ...]) -> None:
+def press_at(vm: Vm, button: str, sleep: Sleep, *, double: bool, at: Place | None) -> None:
+    """Press a mouse button where the pointer is, once or twice, and release it.
+
+    ``at`` is where that must be, in a graphics mode. A program may put the pointer elsewhere at any
+    time: so it is looked at just before, and told if it was not there while the button was down.
+    """
+    pointer = Pointer(vm, sleep)
+    if at is not None:
+        _back_to(pointer, at)
+    for pause in (0, DOUBLE_PAUSE_S) if double else (0,):
+        sleep(pause)
+        with held_down(vm.qmp, button_events(button, down=True), button_events(button, down=False)):
+            _hold(pointer, at, sleep)
+        if at is not None:
+            _check_up(pointer, at, sleep)
+
+
+def _back_to(pointer: Pointer, place: Place) -> None:
+    """Bring it there once more, if it is not there any more."""
+    if not pointer.is_at(place):
+        pointer.move_to(place)
+
+
+def _hold(pointer: Pointer, place: Place | None, sleep: Sleep) -> None:
+    """Keep the button down for a while, and see that it went down where it should."""
+    if place is not None:
+        pointer.wait_read()  # a busy guest takes the button late, and things may have changed
+    sleep(BUTTON_HOLD_S)
+    if place is not None:
+        _check(pointer, place, "down")
+
+
+def _check_up(pointer: Pointer, place: Place, sleep: Sleep) -> None:
+    pointer.wait_read()
+    sleep(DONE_S)
+    _check(pointer, place, "up")
+
+
+def _check(pointer: Pointer, place: Place, went: str) -> None:
+    if not pointer.is_at(place):
+        raise NotClickedError(
+            f"the button went {went}, but the pointer has not stayed at {place[0]},{place[1]}: a "
+            "program has put it elsewhere. Look what has come of it before you click again"
+        )
+
+
+def drag(
+    vm: Vm, way: tuple[Place | None, Place], button: str, sleep: Sleep, held: tuple[str, ...]
+) -> None:
     """Press a mouse button where the pointer is, and release it at another place.
 
+    ``way`` is from where to where; None if it is to begin where the pointer is, wherever that be.
     Given up on the way, it is called off with ``esc``: nothing is dropped where it came to.
     ``held`` are the keys that are down meanwhile.
     """
+    start, place = way
     pointer = Pointer(vm, sleep, search=False)
     if pointer.place() is None:
         raise NotClickedError("nothing tells where the pointer is")
+    if start is not None:
+        _back_to(pointer, start)
     sleep(0)
     down, up = button_events(button, down=True), button_events(button, down=False)
     with held_down(vm.qmp, down, up, call_off_events(button, held)):
-        sleep(BUTTON_HOLD_S)
         try:
+            _hold(pointer, start, sleep)
             pointer.hold_at(place, DROP_S)
         except NotClickedError as error:
             raise NotClickedError(f"the drag was called off: {error}") from error
+    _check_up(pointer, place, sleep)

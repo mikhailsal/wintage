@@ -73,6 +73,7 @@ class Desk:
         self.slowness = Random(0)  # noqa: S311 - no secret
         self.read_s = READ_S
         self.slow_s = 0.0  # so much longer, at most, until it does what it has read
+        self.slams = False  # moves only go to corners: then it is no matter if one gets lost
         self.follows = True
         self.reads = True  # the mouse's reports
         self.pulls_to: tuple[int, int] | None = None  # a game puts the pointer back there
@@ -90,7 +91,7 @@ class Desk:
         self.holds = 0
         self.owed: list[object] = []
         if known:
-            (folder / KNOWN).write_text(json.dumps([[PLACE, 0]]), encoding="utf-8")
+            knows(self, PLACE)
 
     @property
     def qmp(self) -> Desk:
@@ -179,7 +180,7 @@ class Desk:
         if self.reports >= self.dies_at:
             self.dies_at = 10**9
             raise QmpClosedError("gone")
-        assert not self._unread(), "two reports that come together may lose one"
+        assert self.slams or not self._unread(), "two reports that come together may lose one"
         lost = self.reports in self.loses or (dx, dy) == (-86, 0)  # Windows 98 never takes that one
         self._comes((0, 0) if lost else (dx, dy))
 
@@ -237,8 +238,12 @@ class Desk:
         return [float(each.rpartition(" ")[2]) for each in self.log if each[0] in "+-"]
 
 
+def note(*places: int, quickest: int | None = None) -> dict[str, object]:
+    return {"spots": [[each, 0] for each in places], "quickest": quickest}
+
+
 def knows(desk: Desk, *places: int) -> None:
-    (desk.paths.folder / KNOWN).write_text(json.dumps([[each, 0] for each in places]))
+    (desk.paths.folder / KNOWN).write_text(json.dumps(note(*places)))
 
 
 def clicks_at(*places: tuple[int, int]) -> list[str]:
@@ -249,6 +254,7 @@ def clicks_at(*places: tuple[int, int]) -> list[str]:
 def desk(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Desk:
     desk = Desk(tmp_path)
     monkeypatch.setattr(time, "monotonic", desk.monotonic)
+    monkeypatch.setattr("wintage.pointer.monotonic", desk.monotonic)
     return desk
 
 
@@ -377,10 +383,20 @@ def test_late_copies_of_the_place_mislead_nobody(desk: Desk) -> None:
         assert "not stayed" not in outcome.message
     assert desk.pressed == clicks_at(*places)
     known = json.loads((desk.paths.folder / KNOWN).read_text())
-    assert known == [[PLACE, 0]]  # the next turns look only there
+    # The next turns look only there. The others stay noted: this one might be a quick copy.
+    assert known == note(LATE, PLACE, STALE, quickest=1)
     lived = desk.lived
     assert play(desk, *(f"click@{x},{y}" for x, y in places)).ok
     assert desk.lived - lived < 5 * 0.14
+
+
+def test_a_copy_that_an_earlier_turn_has_chosen_may_stand_still_now(desk: Desk) -> None:
+    (desk.paths.folder / KNOWN).write_text(json.dumps(note(STALE, PLACE, quickest=0)))
+    outcome = play(desk, "click@700,30", "click@33,555")
+    assert outcome.ok, outcome.message
+    assert desk.pressed == clicks_at((700, 30), (33, 555))
+    assert json.loads((desk.paths.folder / KNOWN).read_text()) == note(STALE, PLACE, quickest=1)
+    assert desk.searches == 0
 
 
 def test_a_copy_that_still_catches_up_is_not_taken_for_the_pointer(desk: Desk) -> None:
@@ -389,7 +405,7 @@ def test_a_copy_that_still_catches_up_is_not_taken_for_the_pointer(desk: Desk) -
     desk.pointer, desk.copy = (401, 300), (400, 300)
     desk.loses = {1}
     assert play(desk, "click@700,30").ok
-    assert json.loads((desk.paths.folder / KNOWN).read_text()) == [[PLACE, 0]]
+    assert json.loads((desk.paths.folder / KNOWN).read_text()) == note(LATE, PLACE, quickest=1)
 
 
 @pytest.mark.parametrize("loses", [{1}, {2}, {3}, {1, 2}, {2, 3}, {1, 4}])
@@ -503,9 +519,20 @@ def test_a_pointer_not_known_yet_is_found_first(desk: Desk) -> None:
     outcome = play(desk, "click@10,20")
     assert outcome.ok, outcome.message
     assert "which had to be found first" in outcome.message
-    assert desk.searches == 1
-    assert desk.lived < 2.5  # it stood still while its memory was copied
+    assert desk.searches == 2  # once for what a program might have moved away the first time
+    assert desk.lived < 3.5  # it stood still while its memory was copied
     assert "found first" not in play(desk, "click@30,20").message
+
+
+def test_a_guest_that_reads_slowly_does_not_stretch_the_search(desk: Desk) -> None:
+    """A report every 2 s is no silence of 10 s, and the corners take some hundred of them."""
+    (desk.paths.folder / KNOWN).unlink()
+    desk.read_s, desk.slams = 2, True
+    outcome = play(desk, "click@10,20")
+    assert outcome.message.startswith("TURN BROKEN OFF before its first move: the pointer was not ")
+    assert "found within 30 s: the guest is too busy" in outcome.message
+    assert desk.lived < 32
+    assert desk.pressed == []
 
 
 @pytest.mark.parametrize("known", [True, False])

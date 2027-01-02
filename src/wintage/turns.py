@@ -190,7 +190,7 @@ class _Clock:
             try:
                 if places and not self.leader.knows:
                     with self._leading():
-                        self.leader.find()
+                        self.leader.find(LONGEST_TURN_S - self.led)
                 for move in moves:
                     self._number += 1
                     self._make(move)

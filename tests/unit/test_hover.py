@@ -141,14 +141,13 @@ class Guest:
         self.acted = self.t
         self.did.append(what)
 
-    def press_button(self, button: str, *, double: bool, sleep: Sleep) -> None:
+    def press_button(self, button: str, *, double: bool, sleep: Sleep, at: object) -> None:
+        del at
         self.down = self.t
         sleep(0.1)
         self._act(f"{button}{' twice' if double else ''}")
 
-    def drag_to(
-        self, place: tuple[int, int], button: str, _sleep: Sleep, _held: tuple[str, ...]
-    ) -> None:
+    def drag_to(self, place: tuple[int, int], button: str, _sleep: Sleep, *_how: object) -> None:
         self.down = self.t
         self._act(f"{button} to {place[0]},{place[1]}")
 

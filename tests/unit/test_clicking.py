@@ -91,8 +91,11 @@ class FakeVm:
     def pointer_place(self) -> tuple[int, int] | None:
         return self.at
 
-    def press_button(self, button: str, *, double: bool, sleep: Callable[[float], None]) -> None:
+    def press_button(
+        self, button: str, *, double: bool, sleep: Callable[[float], None], at: object
+    ) -> None:
         sleep(0)
+        self.pressed_at = at
         self.did.append(f"{button} {double}")
 
     def roll(self, notches: int, _sleep: object) -> None:
@@ -105,8 +108,9 @@ class FakeVm:
         self.did += [f"-{key}" for key in keys]
 
     def drag_to(
-        self, place: tuple[int, int], button: str, _sleep: object, _held: tuple[str, ...]
+        self, place: tuple[int, int], button: str, _sleep: object, _held: object, at: object
     ) -> None:
+        self.pressed_at = at
         self.did.append(f"{button} down to {place[0]},{place[1]}")
 
     def type_text(self, text: str, _sleep: object) -> None:

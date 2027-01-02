@@ -127,8 +127,9 @@
     program may move the pointer all the time, and the place may be that of an earlier start. The report of 86 units
     to the left and none up or down is never taken by Windows 98 (its bytes end in AA 00, as when a mouse was just
     plugged in), so it goes out in two halves. Of the places in the memory that follow the pointer, some are copies
-    that are 0.2 s late or more: the first turn waits 0.5 s for them, goes two pixels aside and back, and keeps the
-    one place that shows it first. A button comes to the guest after the moves before it, so the place is looked at
+    that are 0.2 s late or more: the first turn waits 0.5 s for them, goes two pixels aside and back, and keeps to the
+    one place that shows it first. That may be a quick copy, for to wait until all agree would cost the guest's time: so
+    the others stay noted for the clicks, and if it stands still in a later turn, one of them is chosen anew. A button comes to the guest after the moves before it, so the place is looked at
     once more while the button is down: if it is another one, the turn is broken off, and a drag called off;
   - saved states: HMP `savevm`/`loadvm` inside the qcow2 disk.
 - **Throwaway runs** (`throwaway.py`): `var/<name>/runs/<run>/` holds a machine whose disk is a
@@ -195,17 +196,28 @@
     for and corrected until it is there. The guest itself tells where it is: Windows keeps the
     place in its memory. The address is found by going to three corners of the screen (about 5 s,
     once for each start) and kept in `pointer.json` of the run; a ready point hands it on to its
-    runs, whose memory is the same. An address is believed only after
-    it has followed a move, so one of an earlier start does no harm. No driver, no guest agent.
+    runs, whose memory is the same. No driver, no guest agent.
     Of the 4 to 9 addresses found so, one is the pointer's in Windows 95 and 98: it showed 175 of 176
     moves, about 10 ms after they were sent. The others are copies, which a program makes when it
     hears of a move. On a quiet desktop they are as quick, but with the sheet of a control panel in front
-    most of them stood still for good. So they are not counted: an address that stands still while another one
-    follows is forgotten, and where those left do not agree, a move of one pixel tells them apart. The
-    pointer has arrived only when all that are left say so. Nor is more sent than the guest has read: QEMU keeps
-    four reports of the mouse and adds up the rest, and Windows goes twice as far for a large one. A guest that
-    is busy is waited for, 10 s; then the message says that it has not read its mouse. One that reads it while
-    the pointer does not follow is refused as before;
+    most of them stood still for good. So they are not counted, and the pointer has arrived only when all
+    addresses that are noted say so. Which ones are copies is proven (`following.py`), not guessed: a copy that catches up
+    with an earlier move looks as if it had made the last one, and one may keep a place that a program has taken the
+    pointer back from. So small moves are made, each another way, and none is the sum of some before it. What
+    makes three of them in a row exactly was told of the pointer at each of these places, so the pointer was there; an
+    address that has made none of the same three is forgotten. To arrive takes two such moves, the last one to the place itself.
+    A search through the corners may have met a program that puts the pointer back, and found copies only. But what makes
+    the moves exactly tells where the pointer is all the same: so it is brought to a place in the middle, the memory is
+    searched for that place, and all that says it is taken, if the next move shows that the pointer was still there.
+    Nothing is noted before it is proven, and in doubt nothing is pressed;
+  - just before a button goes down, while it is down, and once it is up, all addresses must still say the place. If they do
+    not any more, the message says that the button went down. `tests/unit/crowd.py` is a guest with copies of every kind, lost
+    reports, a slow mouse and programs that take the pointer away. One case is left, once in 128,000 clicks there: a program puts the
+    pointer back to the very place asked for while the last move is still on its way, in a guest that makes a move 0.3 s after it has
+    read it (0.05 s was the most seen). Then all addresses are right when they are looked at, and the move comes with the button;
+  - no more is sent than the guest has read: QEMU keeps four reports of the mouse and adds up the rest, and Windows goes
+    twice as far for a large one. A guest that reads none for 10 s is told. A whole way has 30 s, with the search if there is
+    one, however slowly the guest reads; each corner of a search waits for it too;
   - `cells.py` does the same in a text mode, for a DOS program on the full screen. There each driver
     keeps the place in its own way, but the screen shows it: the driver exchanges the colours of the
     pointer's cell and puts them back when it leaves. So the pointer is sent to the corner, where it

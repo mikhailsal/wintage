@@ -229,10 +229,11 @@ def press(vm: Vm, click: Click, aimed: Aimed, sleep: Sleep) -> None:
     """Click where the pointer is, or drag from there; with no button leave it at that."""
     if click.button == NO_BUTTON:
         return
+    at = None if (start := aimed.targets[0]).in_cells else start.place
     if aimed.drop is None:
-        vm.press_button(click.button, double=click.double, sleep=sleep)
+        vm.press_button(click.button, double=click.double, sleep=sleep, at=at)
     else:
-        vm.drag_to(aimed.drop, click.button, sleep, click.hold)
+        vm.drag_to(aimed.drop, click.button, sleep, click.hold, at)
 
 
 def _look_again(vm: Vm, aimed: Aimed, held: str, sleep: Sleep) -> Aimed:

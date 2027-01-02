@@ -119,12 +119,13 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 **What:** In `leading.py`, lead by the place in the memory that is the pointer's own, not by a copy that a program makes of it.
 
-**Why:** A copy stands still as soon as another window is in front. Then `turn` says "the pointer does not follow the mouse", though it does, and the next click takes 5 s more to look for the place again: a turn notes only the one place that it has chosen.
+**Why:** A program that puts the pointer back may leave a copy at the place asked for. A turn that is led by this copy tells a click as done that went beside. A click outside a turn cannot do so any more.
 
-**Context:** Measured on 2027-01-02, 8 turns each on a quiet desktop: Windows 95 chose a copy each time, Windows 98 in 7 of 8. `_choose` takes the first in the list of those that show three small moves at once, and with nothing else going on a copy is as quick as the pointer's own place. Only where a copy stands still can the two be told apart, so a turn would have to keep several and drop one when it stops, as `pointer.py` does. Each place costs 3 ms of the guest's time at every look.
+**Context:** Measured on 2027-01-02, 8 turns each on a quiet desktop: Windows 95 chose a copy each time, Windows 98 in 7 of 8. `pointer.py` waits until all noted places agree, and has each move proven (`following.py`). In a turn that would cost the guest's time: copies come 0.2 s late, and a way takes 0.02-0.1 s in all. Two things were cheap and are done: a turn notes its choice beside the others and drops none, so the clicks after it are not harmed, and if the chosen place stands still in a later turn, another one is chosen (1.5 s, once). What is left: after a turn, when time is cheap, compare all places and tell if they disagree; but by then the copies have caught up as a rule, and the button is up.
 
 **Effort:** S
 **Priority:** P3
+**Depends on:** None
 
 ### A window dragged in a turn ends a pixel short now and then
 
@@ -665,7 +666,7 @@ Not known: whether a button that lights up or is pressed changes only the colour
 ## Completed
 
 ### The pointer that did not come to its place on Windows 95
-**Completed:** 2027-01-02. The guest was not busy: programs keep copies of the pointer's place, and with another window in front they stood still and outvoted the right one. Now a place that stands still while another one follows is forgotten (`pointer.py`). Of 120 moves over control panel sheets in Windows 95, 9 were refused and 43 took more than 5 s; now none, 1.3 s at most. A guest that does not read its mouse is waited for, 10 s, and the message tells that from a pointer that is held. A pointer put aside to read what it covers no longer comes to lie on the next text (`covering.py`).
+**Completed:** 2027-01-02. The guest was not busy: programs keep copies of the pointer's place, and with another window in front they stood still and outvoted the right one. Now a place is forgotten only when three moves in a row have proven it a copy, and the pointer has come only when all others agree (`following.py`). Of 120 moves over control panel sheets in Windows 95, 9 were refused and 43 took more than 5 s; now none, 1.3 s at most. A guest that does not read its mouse is waited for, 10 s, a whole way has 30 s, and the message tells that from a pointer that is held. The place is looked at once more before, under and after the button. A pointer put aside to read what it covers no longer comes to lie on the next text (`covering.py`).
 
 ### A picture too early for the answer of the program
 **Completed:** 2027-01-02. After a click with `--shot` and no wait, or `act` with none, the picture often showed the old screen, and an agent clicked everything twice. Now the message says what differs, that the click is done, and how to see more (`answers.py`), if only a little of the screen has changed, if something moved by itself or if all is as it was. Between turns `click`, `key`, `type`, `move` and `wheel` say that the program may not have answered yet and which `turn` shows it; the game does not go on for that.

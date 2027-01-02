@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 from typing import TYPE_CHECKING
 
-from wintage.pointer import NotClickedError
+from wintage.pointer import BusyGuestError, NotClickedError
 from wintage.qmp import QmpError
 from wintage.screentext import UNKNOWN, ScreenText
 
@@ -54,7 +54,7 @@ def uncover(vm: Vm, frame: RgbImage, screen: AnyScreen, sleep: Sleep) -> RgbImag
     It stays in the same item of a menu so: another one might open a menu of its own. It goes to
     the right, or to the left if only there it lies on no other text: what is to be clicked may be
     just that one, such as the next tab of a sheet. None if nobody knows where the pointer is, or
-    if it does not go there.
+    if it does not go there; a guest too busy for it is told.
     """
     pointer = vm.pointer_place()
     if pointer is None or not (0 <= pointer[0] < frame.width and 0 <= pointer[1] < frame.height):
@@ -66,10 +66,14 @@ def uncover(vm: Vm, frame: RgbImage, screen: AnyScreen, sleep: Sleep) -> RgbImag
     sides = (right + GAP + LEFT, left - GAP - RIGHT)
     for x in sorted(sides, key=lambda x: _on_text(screen, (x, pointer[1]))):
         if 0 <= x < frame.width:
-            with contextlib.suppress(NotClickedError):
+            try:
                 vm.move_to((x, pointer[1]), sleep)
-                sleep(DRAWN_S)
-                return vm.frame()
+            except BusyGuestError:  # else a text that is there would be told as gone
+                raise
+            except NotClickedError:
+                continue
+            sleep(DRAWN_S)
+            return vm.frame()
     return None
 
 

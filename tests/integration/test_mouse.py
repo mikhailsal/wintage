@@ -7,7 +7,6 @@ It needs the owner's Windows, so it runs only where there is a ready point ``des
 from __future__ import annotations
 
 import re
-import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -103,11 +102,12 @@ def test_the_pointer_comes_with_another_window_in_front(
     sheet = WaitSpec(window="^Свойства: Экран$", stable=1)
     assert vm.perform(Step("control desk.cpl\n", wait=sheet)).ok
     places = [(x, y) for y in (80, 300, 82, 420) for x in (70, 390, 150, 300)]
+    vm.move_to((400, 300))  # from here on it is known where in the memory the place is
     for place in places:
-        began = time.monotonic()
-        vm.move_to(place)
+        # With a button down it is never looked for in the whole memory: it comes, or is refused.
+        # Windows makes nothing of the middle one.
+        vm.drag_to(place, "middle")
         assert vm.pointer_place() == place
-        assert time.monotonic() < began + 5  # not looked for again in the whole memory
     for tab, shows in (("Фон", "Рисунок"), ("Оформление", "^Элемент:$"), ("Фон", "Рисунок")):
         shown = vm.perform(Step(click=Click(f"^{tab}$"), wait=WaitSpec(text=shows, stable=1)))
         assert shown.ok, shown.message

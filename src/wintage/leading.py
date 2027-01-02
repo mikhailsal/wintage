@@ -28,15 +28,16 @@ from itertools import zip_longest
 from typing import TYPE_CHECKING
 
 from wintage.cells import text_mode
-from wintage.pointer import NotClickedError, Pointer, check_inside
+from wintage.pointer import WAY_S, NotClickedError, Pointer, check_inside
 from wintage.uptake import READ_S, unread
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from contextlib import AbstractContextManager
 
+    from wintage.following import Spot
     from wintage.png import RgbImage
-    from wintage.pointer import Place, Spot
+    from wintage.pointer import Place
     from wintage.qemu import MachinePaths
     from wintage.uptake import Sleep
     from wintage.vm import Vm
@@ -76,7 +77,8 @@ class Leader:
     goal: Place | None = None  # where it was brought to last
     searched: bool = False  # it was not known where in the memory the place is
     _spots: list[Spot] = field(default_factory=list)
-    _pruned: bool = False  # fewer than are in the file
+    _all: list[Spot] = field(default_factory=list)  # that are noted to hold the place, copies too
+    _chosen: bool = False  # in this turn: nobody has noted yet which one is the quickest
     _sure: bool = False  # what the guest makes of a unit was seen in this turn
     _end: float = math.inf  # of the time for the place that it goes to now
     _follows: bool = False  # it has followed a move of this turn: the place is the pointer's
@@ -92,20 +94,22 @@ class Leader:
             )
         for place in places:
             check_inside(place, size)
-        self._spots = Pointer(self.vm, self.sleep).spots(size)
+        self._all, quickest = Pointer(self.vm, self.sleep).spots(size)
+        self._spots = [quickest] if quickest else self._all
 
     @property
     def knows(self) -> bool:
         """Tell whether it is known where in the memory the pointer's place is."""
         return bool(self._spots)
 
-    def find(self) -> None:
+    def find(self, seconds: float) -> None:
         """Look for it: the pointer goes to three corners, which takes seconds."""
         self.searched = True
         frame = self.vm.frame()
         guest = _Standing(self.vm, self.standing)
         try:
-            self._spots = Pointer(guest, self.sleep).find((frame.width, frame.height))
+            pointer = Pointer(guest, self.sleep, seconds=min(WAY_S, seconds))
+            self._spots = self._all = pointer.find((frame.width, frame.height))
         except NotClickedError as error:
             raise NotClickedError(f"{error}. {HIDDEN}") from error
 
@@ -128,7 +132,12 @@ class Leader:
             if came is None:
                 stuck += 1
                 if stuck == TRIES:
-                    raise NotClickedError(f"the pointer does not follow the mouse. {HELP}")
+                    if self._chosen or len(self._all) == 1:
+                        raise NotClickedError(f"the pointer does not follow the mouse. {HELP}")
+                    # An earlier turn may have chosen a copy, and it has stopped since.
+                    self._spots = self._all
+                    self._choose(place)
+                    now, stuck = self.place(), 0
                 continue
             self._follows, stuck = True, 0
             if alone:
@@ -180,8 +189,8 @@ class Leader:
 
     def settle(self) -> str:
         """Note what was learned, now that time is cheap; say so if the pointer has not stayed."""
-        if self._pruned:
-            Pointer(self.vm, self.sleep).keep(self._spots)
+        if self._follows and (self._chosen or self.searched):
+            Pointer(self.vm, self.sleep).note(self._all, self._spots[0])
         if self.goal is None or (now := self.place()) == self.goal:
             return ""
         return (
@@ -247,7 +256,7 @@ class Leader:
                 if quick:
                     quick = self._followers(quick, way * side * turned)
             if quick:
-                self._spots, self._pruned, self._follows = quick[:1], True, True
+                self._spots, self._chosen, self._follows = quick[:1], True, True
                 return
         raise NotClickedError(f"the pointer does not follow the mouse. {HELP}")
 

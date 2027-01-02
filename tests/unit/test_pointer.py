@@ -29,13 +29,18 @@ class Guest:
         self.gain = gain
         self.loses = loses  # every so many-th move
         self.moves = 0
-        self.searches = 0
+        self.looked = 0  # through the whole memory
         self.dead = False
         self.hole = -1  # a column it jumps over
         self.unread = False  # what the mouse has sent
         self.memory = bytearray(400)
         self.memory[STALE : STALE + 4] = struct.pack("<HH", WIDTH - 1, HEIGHT - 1)
         self.put(WIDTH // 2, HEIGHT // 2)
+
+    @property
+    def searches(self) -> int:
+        """A search looks through the memory twice, or once if nothing follows."""
+        return (self.looked + 1) // 2
 
     @property
     def place(self) -> tuple[int, int]:
@@ -54,7 +59,7 @@ class Guest:
         return bytes(self.memory[address : address + size])
 
     def whole_memory(self) -> bytes:
-        self.searches += 1
+        self.looked += 1
         return bytes(self.memory)
 
     def monitor(self, command: str) -> str:
@@ -78,6 +83,10 @@ def paths(tmp_path: Path) -> MachinePaths:
     paths = machine_paths(tmp_path, "m")
     paths.folder.mkdir()
     return paths
+
+
+def note(address: int, form: int) -> str:
+    return json.dumps({"spots": [[address, form]], "quickest": None})
 
 
 def go(guest: Guest, x: int, y: int) -> None:
@@ -114,7 +123,7 @@ def test_it_tells_how_long_ago_the_last_move_was(
 def test_a_guest_started_anew_is_searched_again(paths: MachinePaths) -> None:
     """The old address holds just the place that is asked for: it must not be believed."""
     guest = Guest(paths)
-    (paths.folder / KNOWN).write_text(json.dumps([[STALE, 0]]), encoding="utf-8")
+    (paths.folder / KNOWN).write_text(note(STALE, 0), encoding="utf-8")
     guest.memory[STALE : STALE + 4] = struct.pack("<HH", 40, 50)
     go(guest, 40, 50)
     assert guest.place == (40, 50)
@@ -159,7 +168,7 @@ def test_a_place_outside_the_screen_moves_nothing(paths: MachinePaths) -> None:
 def test_a_pointer_that_cannot_get_there_is_said_so(paths: MachinePaths) -> None:
     guest = Guest(paths)
     guest.hole = 300
-    with pytest.raises(NotClickedError, match="is at 301,10 and does not come to 300,10"):
+    with pytest.raises(NotClickedError, match=r"is at \d+,\d+ and does not come to 300,10"):
         go(guest, 300, 10)
     assert not (paths.folder / KNOWN).exists()
 
@@ -192,7 +201,7 @@ def test_a_known_address_that_turns_into_nonsense_is_not_followed(
             return super().read_memory(address, size)
 
     guest = Misled(paths)
-    (paths.folder / KNOWN).write_text(json.dumps([[STALE, 1]]), encoding="utf-8")
+    (paths.folder / KNOWN).write_text(note(STALE, 1), encoding="utf-8")
     go(guest, 0, 0)
     assert guest.place == (0, 0)
     assert guest.moves < 500
@@ -281,7 +290,8 @@ class Copying(Guest):
 
 
 def noted(paths: MachinePaths) -> set[int]:
-    return {address for address, _ in json.loads((paths.folder / KNOWN).read_text("utf-8"))}
+    known = json.loads((paths.folder / KNOWN).read_text("utf-8"))
+    return {address for address, _ in known["spots"]}
 
 
 def test_copies_that_stand_still_do_not_outvote_the_pointer(paths: MachinePaths) -> None:
@@ -342,10 +352,10 @@ def test_a_first_move_that_gets_lost_sends_nobody_to_the_corners(paths: MachineP
 
 
 def test_a_copy_that_has_stopped_at_the_very_place_is_not_believed(paths: MachinePaths) -> None:
-    """It may be all that is known, for a turn notes one place only."""
+    """It may be all that is known, if it was noted in another way."""
     guest = Copying(paths, lambda _move: False)
     guest.memory[COPIES[0] : COPIES[0] + 4] = struct.pack("<HH", 40, 50)
-    (paths.folder / KNOWN).write_text(json.dumps([[COPIES[0], 0]]), encoding="utf-8")
+    (paths.folder / KNOWN).write_text(note(COPIES[0], 0), encoding="utf-8")
     go(guest, 40, 50)
     assert guest.place == (40, 50)
     assert guest.searches == 1

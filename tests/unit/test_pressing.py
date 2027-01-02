@@ -12,7 +12,7 @@ from wintage.clicking import Click
 from wintage.covering import DRAWN_S
 from wintage.holding import COMBO_HOLD_S, REPEAT_AFTER_S, REPEAT_S
 from wintage.machine import parse_machine
-from wintage.mouse import BUTTON_HOLD_S, DROP_S, NOTCH_S
+from wintage.mouse import BUTTON_HOLD_S, DONE_S, DOUBLE_PAUSE_S, DROP_S, NOTCH_S
 from wintage.png import RgbImage
 from wintage.pointer import NotClickedError
 from wintage.qemu import machine_paths
@@ -20,7 +20,6 @@ from wintage.qmp import QmpError
 from wintage.typist import HalfTypedError, NotTypedError
 from wintage.uptake import READ_S, SEEN_S
 from wintage.vm import (
-    DOUBLE_PAUSE_S,
     PRESS_HOLD_S,
     TYPE_HOLD_S,
     Vm,
@@ -430,7 +429,7 @@ def test_a_click_presses_where_the_pointer_was_brought(
     monkeypatch.setattr(Vm, "frame", lambda _vm: frame)
     monkeypatch.setattr(Vm, "move_to", lambda _vm, place, _sleep: keyboard.log.append(str(place)))
     vm.click(at=(5, 6), button="right")
-    assert keyboard.log == ["(5, 6)", DRAWN_S, "+right", BUTTON_HOLD_S, "-right"]
+    assert keyboard.log == ["(5, 6)", DRAWN_S, "+right", BUTTON_HOLD_S, "-right", DONE_S]
 
 
 class Way:
@@ -447,6 +446,12 @@ class Way:
 
     def place(self) -> tuple[int, int] | None:
         return self.known
+
+    def is_at(self, _place: tuple[int, int]) -> bool:
+        return True
+
+    def wait_read(self) -> None:
+        pass
 
     def hold_at(self, place: tuple[int, int], pause: float) -> None:
         self.keyboard.log += [f"to {place[0]},{place[1]}", pause]
@@ -467,7 +472,7 @@ PICKED = ["+left", BUTTON_HOLD_S, "to 3,4", DROP_S]
 @pytest.mark.usefixtures("way")
 def test_a_drag_keeps_the_button_down_on_its_way(vm: Vm, keyboard: Keyboard) -> None:
     vm.drag_to((3, 4), "left", keyboard.sleep)
-    assert keyboard.log == [*PICKED, "-left"]
+    assert keyboard.log == [*PICKED, "-left", DONE_S]
 
 
 @pytest.mark.parametrize("error", [NotClickedError("stuck"), KeyboardInterrupt()])
