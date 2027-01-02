@@ -1,0 +1,35 @@
+"""TrueType instructions by their names in the specification, for programs in the tests."""
+
+from __future__ import annotations
+
+import struct
+
+NAMES = {
+    "SVTCA_Y": 0x00, "SVTCA_X": 0x01, "SPVTCA_Y": 0x02, "SFVTCA_X": 0x05, "SPVTL": 0x06,
+    "SPVTL_ACROSS": 0x07, "SFVTL": 0x08, "SPVFS": 0x0A, "SFVFS": 0x0B, "GPV": 0x0C, "GFV": 0x0D,
+    "SFVTPV": 0x0E, "ISECT": 0x0F, "SRP0": 0x10, "SRP1": 0x11, "SRP2": 0x12, "SZP0": 0x13,
+    "SZPS": 0x16, "SLOOP": 0x17, "RTG": 0x18, "RTHG": 0x19, "SMD": 0x1A, "ELSE": 0x1B,
+    "JMPR": 0x1C, "SSWCI": 0x1E, "SSW": 0x1F, "DUP": 0x20, "POP": 0x21, "CLEAR": 0x22,
+    "SWAP": 0x23, "DEPTH": 0x24, "CINDEX": 0x25, "MINDEX": 0x26, "ALIGNPTS": 0x27, "UTP": 0x29,
+    "LOOPCALL": 0x2A, "CALL": 0x2B, "FDEF": 0x2C, "ENDF": 0x2D, "MDAP": 0x2E, "MDAP_R": 0x2F,
+    "IUP_Y": 0x30, "IUP_X": 0x31, "SHP": 0x32, "SHP_RP1": 0x33, "SHC": 0x34, "SHZ": 0x36,
+    "SHPIX": 0x38, "IP": 0x39, "MSIRP": 0x3A, "ALIGNRP": 0x3C, "RTDG": 0x3D, "MIAP": 0x3E,
+    "IDEF": 0x89,
+    "MIAP_R": 0x3F, "WS": 0x42, "RS": 0x43, "WCVTP": 0x44, "RCVT": 0x45, "GC": 0x46,
+    "GC_SCALED": 0x47, "SCFS": 0x48, "MD_SCALED": 0x49, "MPPEM": 0x4B, "FLIPOFF": 0x4E,
+    "LT": 0x50, "LTEQ": 0x51, "GT": 0x52, "GTEQ": 0x53, "EQ": 0x54, "NEQ": 0x55, "ODD": 0x56,
+    "EVEN": 0x57, "IF": 0x58, "EIF": 0x59, "AND": 0x5A, "OR": 0x5B, "NOT": 0x5C, "DELTAP1": 0x5D,
+    "ADD": 0x60, "SUB": 0x61, "DIV": 0x62, "MUL": 0x63, "ABS": 0x64, "NEG": 0x65, "FLOOR": 0x66,
+    "CEILING": 0x67, "ROUND": 0x68, "WCVTF": 0x70, "DELTAC1": 0x73, "SROUND": 0x76,
+    "JROT": 0x78, "JROF": 0x79, "ROFF": 0x7A, "RUTG": 0x7C, "RDTG": 0x7D, "FLIPPT": 0x80,
+    "FLIPRGOFF": 0x82, "GETINFO": 0x88, "ROLL": 0x8A, "MAX": 0x8B, "MIN": 0x8C,
+    "INSTCTRL": 0x8E, "MDRP": 0xC0, "MDRP_MIN_RND": 0xCC, "MIRP_RP0_MIN_RND": 0xFC,
+}  # fmt: skip
+
+
+def code(*steps: str | int) -> bytes:
+    """Return the bytes of a program; a number stands for putting it on the stack."""
+    return b"".join(
+        bytes([NAMES[step]]) if isinstance(step, str) else b"\xb8" + struct.pack(">h", step)
+        for step in steps
+    )

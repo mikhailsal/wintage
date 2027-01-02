@@ -46,6 +46,14 @@
     `wintage fonts` from the machine's own disk to `var/<name>/fonts/`; runs use them too. The
     disk is only read: `qemu-img convert` to a temporary raw file, then mtools. It refuses while the
     machine runs, and when `var/<name>/fonts` holds anything but plain `.fon` files;
+  - TrueType letters (`truetype.py`, `sfnt.py`, `ttoutline.py`, `ttmachine.py`, `ttstate.py`, `ttmoves.py`,
+    `ttpoints.py`, `ttfill.py`, `ttbudget.py`): `draw(font, size, chars)` gives a face at a size as a `Font`, each letter pixel
+    for pixel as Windows 95 and 98 draw it without smoothing. An outline is scaled, fitted to the pixels by the
+    font's own instructions, and filled. Nothing uses it yet but the tests. What goes wrong with a
+    font is a `FontError`; a damaged letter is left out. A font is data from a disk that we do not
+    control: every offset is checked, a letter has limits, and all letters of a size share one budget
+    of work (`ttbudget.py`): instructions, points, crossings, pixels. A font that spends it is refused
+    as a whole: with the later letters missing it would look like a good one;
   - keyboard (`uptake.py`): QMP `input-send-event` with QEMU qcodes. QEMU keeps 16 bytes for the
     guest and drops what comes after them, so nothing is sent before the keyboard controller's status
     (port 0x64, bit 0) says that all was read. Windows 9x looks whether ctrl, alt or the Windows key is
@@ -269,6 +277,12 @@
   library. The price: it reads bitmap fonts only, so web pages in TrueType need another way
   (the browser tells their text, see below). The fonts are Microsoft's: they stay in `var/`, and the tests
   draw letters of their own (`tests/unit/letters.py`).
+- **TrueType letters are drawn here, in plain Python.** FreeType would be a dependency, and with it
+  (2.11.1) 4 letters in 100 came out other than in the guests. The drawing is slow (0.3-1 s for a face at one size), but it is
+  done once. It was written from the published TrueType specification, and from
+  pictures of what both guests draw where the specification leaves a choice: how a half is rounded, which pixel
+  stands for a thin part, how a line's height is found. Of 16 faces of Windows 98 at 18 sizes each 99.5% of the letters are the
+  same pixel for pixel; none of the others is the picture of another letter.
 - **Standard library only in the core.** No Pillow, no VNC library, no MCP package: the core is small and runs
   wherever Python 3.11.4 runs. Dev tools are pinned in `pyproject.toml`, `uv.lock`.
 - **Software CPU (TCG).** Windows 9x often breaks under KVM, and the host may have no KVM. TCG
