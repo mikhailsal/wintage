@@ -127,8 +127,8 @@ class Screen(Protocol):
         """Return the active window and the focus; WindowsUnreadError if there are none."""
         ...
 
-    def pointer_place(self) -> tuple[int, int] | None:
-        """Return where the mouse pointer is; None if that is not known."""
+    def pointer_places(self) -> list[tuple[int, int]]:
+        """Return all places where the mouse pointer may be; none if nothing is known of it."""
         ...
 
     def probe(self) -> Probe:

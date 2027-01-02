@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 from typing import TYPE_CHECKING
 
-from wintage.pointer import NotClickedError
+from wintage.pointer import BusyGuestError, NotClickedError
 from wintage.qmp import QmpError
 from wintage.screentext import UNKNOWN, ScreenText
 
@@ -23,9 +23,9 @@ GAP = 8  # pixels between a text and a pointer that was put beside it
 DRAWN_S = 0.15  # the pointer is drawn at its new place
 
 
-def texts_under(screen: AnyScreen | None, pointer: Place | None) -> list[TextLine]:
+def texts_under(screen: AnyScreen | None, pointer: Place) -> list[TextLine]:
     """Return the lines of a graphics screen with a letter that a pointer there may hide."""
-    if not isinstance(screen, ScreenText) or pointer is None:
+    if not isinstance(screen, ScreenText):
         return []
     x, y = pointer
     found = []
@@ -42,32 +42,56 @@ def texts_under(screen: AnyScreen | None, pointer: Place | None) -> list[TextLin
 
 
 def covered(source: Screen, screen: AnyScreen | None) -> list[TextLine]:
-    """Return the lines the pointer may hide a letter of, as it lies now."""
+    """Return the lines the pointer may hide a letter of, wherever it may lie now."""
     if not isinstance(screen, ScreenText) or UNKNOWN not in screen.text():
         return []  # nobody needs to ask for the pointer
-    return texts_under(screen, source.pointer_place())
+    places = source.pointer_places()
+    return [line for line in screen.lines if any(line in texts_under(screen, at) for at in places)]
 
 
 def uncover(vm: Vm, frame: RgbImage, screen: AnyScreen, sleep: Sleep) -> RgbImage | None:
     """Put the pointer beside what it may hide, at the same height; return the screen then.
 
-    It stays in the same item of a menu so: another one might open a menu of its own. None if
-    nobody knows where the pointer is, or if it does not go there.
+    It stays in the same item of a menu so: another one might open a menu of its own. It goes to
+    the right, or to the left if only there it lies on no other text: what is to be clicked may be
+    just that one, such as the next tab of a sheet. None if nobody knows where the pointer is, or
+    if it does not go there; a guest too busy for it is told.
     """
-    pointer = vm.pointer_place()
-    if pointer is None or not (0 <= pointer[0] < frame.width and 0 <= pointer[1] < frame.height):
+    width, height = frame.width, frame.height
+    places = [(x, y) for x, y in vm.pointer_places() if 0 <= x < width and 0 <= y < height]
+    if not places:
         return None
+    pointer = next((at for at in places if texts_under(screen, at)), places[0])
     under = [line.region for line in texts_under(screen, pointer)]
     # A short text may be hidden as a whole: so what the pointer may cover counts too.
     left = min(pointer[0] - LEFT, *(each.x for each in under), pointer[0])
     right = max(pointer[0] + RIGHT, *(each.x + each.width for each in under), pointer[0])
-    for x in (right + GAP + LEFT, left - GAP - RIGHT):
+    sides = (right + GAP + LEFT, left - GAP - RIGHT)
+    for x in sorted(sides, key=lambda x: _on_text(screen, (x, pointer[1]))):
         if 0 <= x < frame.width:
-            with contextlib.suppress(NotClickedError):
+            try:
                 vm.move_to((x, pointer[1]), sleep)
-                sleep(DRAWN_S)
-                return vm.frame()
+            except BusyGuestError:  # else a text that is there would be told as gone
+                raise
+            except NotClickedError:
+                continue
+            sleep(DRAWN_S)
+            return vm.frame()
     return None
+
+
+def _on_text(screen: AnyScreen, pointer: Place) -> bool:
+    """Tell whether a pointer there would lie on a text."""
+    if not isinstance(screen, ScreenText):
+        return False
+    x, y = pointer
+    return any(
+        area.x < x + RIGHT
+        and x - LEFT < area.x + area.width
+        and area.y < y + DOWN
+        and y - UP < area.y + area.height
+        for area in (line.region for line in screen.lines)
+    )
 
 
 def told_cover(source: Screen, screen: AnyScreen | None) -> str:

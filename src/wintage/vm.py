@@ -21,7 +21,6 @@ from wintage.health import BIOS_TICKS, Probe, fpu_loop, parse_registers
 from wintage.holding import COMBO_HOLD_S, held_down, keep_down
 from wintage.image import Region, crop
 from wintage.keys import (
-    button_events,
     key_events,
     move_events,
     parse_combo,
@@ -29,7 +28,7 @@ from wintage.keys import (
 from wintage.labels import log, look
 from wintage.layouts import check_text
 from wintage.memoryfile import go_on, save_memory
-from wintage.mouse import BUTTON_HOLD_S, drag, holding, move_to, pointer_place, roll
+from wintage.mouse import drag, holding, move_to, pointer_place, pointer_places, press_at, roll
 from wintage.pagelink import PageView, look_at_page
 from wintage.playing import RecipeFailedError, play, words_on_screen
 from wintage.png import RgbImage, parse_ppm, save_png
@@ -69,7 +68,6 @@ PRESS_HOLD_S = 0.1
 PRESS_PAUSE_S = 0.04
 TYPE_HOLD_S = 0.04
 MEMORY_PART = 16 << 20
-DOUBLE_PAUSE_S = 0.08  # Windows takes two clicks within 0.5 s as a double one
 _STATE_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")  # it goes into a command line
 _BOOT_ORDER = re.compile(r"(?!.*(.).*\1)[acdn]{1,3}")
 _HMP_ERROR = re.compile(r"^(Error|error):|Could not|does not", re.MULTILINE)
@@ -288,17 +286,23 @@ class Vm:
         """Return where the mouse pointer is; None if that is not known, as in a text mode."""
         return pointer_place(self)
 
+    def pointer_places(self) -> list[tuple[int, int]]:
+        """Return all places where it may be, the likeliest first: what holds it may differ."""
+        return pointer_places(self)
+
     def press_button(
-        self, button: str = "left", *, double: bool = False, sleep: Sleep | None = None
+        self,
+        button: str = "left",
+        *,
+        double: bool = False,
+        sleep: Sleep | None = None,
+        at: tuple[int, int] | None = None,
     ) -> None:
-        """Press a mouse button where the pointer is, once or twice, and release it."""
-        sleep = sleep or time.sleep
-        for pause in (0, DOUBLE_PAUSE_S) if double else (0,):
-            sleep(pause)
-            with held_down(
-                self.qmp, button_events(button, down=True), button_events(button, down=False)
-            ):
-                sleep(BUTTON_HOLD_S)
+        """Press a mouse button where the pointer is, once or twice, and release it.
+
+        If that is not ``at``, a NotClickedError says so; a PressedError once the button went down.
+        """
+        press_at(self, button, sleep or time.sleep, double=double, at=at)
 
     def roll(self, notches: int, sleep: Sleep | None = None) -> None:
         """Turn the mouse wheel: down with a number above 0, up with one below."""
@@ -314,9 +318,10 @@ class Vm:
         button: str = "left",
         sleep: Sleep | None = None,
         held: tuple[str, ...] = (),
+        at: tuple[int, int] | None = None,
     ) -> None:
-        """Press a mouse button where the pointer is, and release it at another place."""
-        drag(self, place, button, sleep or time.sleep, held)
+        """Press a mouse button where the pointer is, which must be ``at``; release it elsewhere."""
+        drag(self, (at, place), button, sleep or time.sleep, held)
 
     def click(
         self,

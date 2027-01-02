@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
+from unittest.mock import Mock
 
 import pytest
 
@@ -20,7 +21,7 @@ from wintage.image import Region
 from wintage.journal import Entry, step_fields
 from wintage.pagelink import PageView
 from wintage.png import RgbImage
-from wintage.pointer import NotClickedError
+from wintage.pointer import NotClickedError, PressedError
 from wintage.qemu import MachinePaths
 from wintage.recipe import parse_recipe
 from wintage.screentext import ScreenText, TextLine
@@ -91,8 +92,14 @@ class FakeVm:
     def pointer_place(self) -> tuple[int, int] | None:
         return self.at
 
-    def press_button(self, button: str, *, double: bool, sleep: Callable[[float], None]) -> None:
+    def pointer_places(self) -> list[tuple[int, int]]:
+        return [self.at] if self.at else []
+
+    def press_button(
+        self, button: str, *, double: bool, sleep: Callable[[float], None], at: object
+    ) -> None:
         sleep(0)
+        assert at == self.at
         self.did.append(f"{button} {double}")
 
     def roll(self, notches: int, _sleep: object) -> None:
@@ -105,8 +112,9 @@ class FakeVm:
         self.did += [f"-{key}" for key in keys]
 
     def drag_to(
-        self, place: tuple[int, int], button: str, _sleep: object, _held: tuple[str, ...]
+        self, place: tuple[int, int], button: str, _sleep: object, _held: object, at: object
     ) -> None:
+        assert at == self.at
         self.did.append(f"{button} down to {place[0]},{place[1]}")
 
     def type_text(self, text: str, _sleep: object) -> None:
@@ -251,6 +259,19 @@ def test_a_text_that_left_while_the_pointer_was_on_its_way_is_not_clicked(
     assert vm.did == did
     assert message in outcome.message
     assert outcome.message.startswith("NOT CLICKED") == bool(message)
+
+
+def test_a_click_that_went_down_is_not_told_as_if_nothing_was_clicked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One would click again, and a draft would leave it out."""
+    vm = FakeVm()
+    error = PressedError("the button went down, but the guest is busy")
+    monkeypatch.setattr(vm, "press_button", Mock(side_effect=error))
+    step = Step("x", click=Click(at=(5, 6)))
+    outcome = perform(cast("Vm", vm), step, lambda _seconds: None)
+    assert not outcome.ok
+    assert outcome.message == f"CLICK IN DOUBT: {error}"
 
 
 def painted(*places: tuple[int, int]) -> RgbImage:

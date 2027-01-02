@@ -86,7 +86,7 @@ def _possible(vm: Vm, step: Step) -> bool:
 def words_on_screen(vm: Vm, outcome: Outcome) -> str:
     """Return the text of a step's last screen, or why there is none."""
     if outcome.frame is None:
-        return "(the machine is gone)"
+        return "(no last screen)"
     try:
         with telling_loss():
             screen = outcome.screen or vm.read_screen(outcome.frame)

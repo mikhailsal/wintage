@@ -60,15 +60,19 @@ _VALUE = re.compile(r"=\s*0x([0-9a-fA-F]+)")
 _FOR_WINDOWS = {"ctrl", "alt", "delete"}  # no program gets this one
 
 
-class Keyboard(Guest, Protocol):
+class Monitored(Protocol):
+    """What it takes to see whether the guest has read its keyboard and mouse."""
+
+    def monitor(self, command: str) -> str:
+        """Return the answer to a command of QEMU's monitor."""
+        ...
+
+
+class Keyboard(Guest, Monitored, Protocol):
     """What it takes to follow the keys (:class:`wintage.vm.Vm` has it)."""
 
     def read_memory(self, address: int, size: int) -> bytes:
         """Return bytes of the physical memory."""
-        ...
-
-    def monitor(self, command: str) -> str:
-        """Return the answer to a command of QEMU's monitor."""
         ...
 
     def front(self) -> Front:
@@ -126,8 +130,8 @@ def wait_read(guest: Keyboard, sleep: Sleep) -> float:
     return time.monotonic() - start
 
 
-def unread(guest: Keyboard) -> bool:
-    """Tell whether something sent still waits in the keyboard."""
+def unread(guest: Monitored) -> bool:
+    """Tell whether something that the keyboard or the mouse has sent still waits there."""
     answer = guest.monitor(_STATUS)
     value = _VALUE.search(answer)
     if value is None:

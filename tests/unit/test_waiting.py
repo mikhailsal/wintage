@@ -102,8 +102,8 @@ class Machine:
             raise WindowsUnreadError("this is not Windows 95 or 98")
         return Front(Window("dialog", title, None) if title else None, None)
 
-    def pointer_place(self) -> tuple[int, int] | None:
-        return None
+    def pointer_places(self) -> list[tuple[int, int]]:
+        return []
 
     def probe(self) -> Probe:
         return Probe(self.t, self.status, self.ticks(self.t), parse_registers(self.dump))

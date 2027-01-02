@@ -18,8 +18,9 @@ from wintage.layouts import RUSSIAN, US
 from wintage.machine import parse_machine
 from wintage.matching import SlowPatternError
 from wintage.png import RgbImage
+from wintage.pointer import NotClickedError, PressedError
 from wintage.qemu import MachinePaths, machine_paths
-from wintage.qmp import QmpClosedError
+from wintage.qmp import QmpClosedError, QmpError
 from wintage.textscreen import TextScreen, VideoState
 from wintage.typist import NOTHING_DONE, HalfTypedError, NotTypedError
 from wintage.waiting import (
@@ -223,6 +224,30 @@ def test_what_was_seen_before_the_machine_died_is_told() -> None:
     assert outcome.ok
     assert "safe to turn off" in outcome.message
     assert "then MACHINE STOPPED" in outcome.message
+
+
+@pytest.mark.parametrize(
+    ("cause", "after", "then"),
+    [
+        (QmpClosedError("gone"), QmpError("not connected"), "MACHINE STOPPED OR HUNG: gone"),
+        (TimeoutError("silent"), QmpError("not connected"), "MACHINE STOPPED OR HUNG: silent"),
+        (NotClickedError("moved"), QmpClosedError("gone"), "MACHINE STOPPED OR HUNG: gone"),
+        (OSError("disk full"), OSError("disk full"), "NO PICTURE: disk full"),
+    ],
+)
+def test_a_press_is_told_even_if_no_picture_can_be_taken_after_it(
+    monkeypatch: pytest.MonkeyPatch, cause: Exception, after: Exception, then: str
+) -> None:
+    """Else somebody would just press again."""
+
+    def pressed(vm: FakeVm, *_: object) -> None:
+        vm.did.append("down")
+        raise PressedError("the button went down, but") from cause
+
+    monkeypatch.setattr("wintage.acting.give_input", pressed)
+    outcome = act(FakeVm(after=after), Step(keys=("ret",)))
+    assert (outcome.ok, outcome.frame) == (False, None)
+    assert outcome.message == f"CLICK IN DOUBT: the button went down, but; then {then}"
 
 
 def test_a_step_with_an_unknown_key_cannot_be_made() -> None:

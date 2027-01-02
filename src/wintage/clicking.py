@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
-from wintage.cells import on_pixels, text_mode
+from wintage.cells import NO_DRAG, on_pixels, text_mode
 from wintage.covering import DRAWN_S, covered, uncover
 from wintage.fontfiles import FontsMissingError
 from wintage.image import Region, crop, diff_box
@@ -184,7 +184,7 @@ def aim(
         now, start = _aim(vm, click, frame, sleep, hover)
         return Aimed(now, targets=(start,))
     if text_mode(vm, frame):  # nothing would tell where the pointer is on its way
-        raise NotClickedError("the screen is in a text mode: nothing can be dragged there")
+        raise NotClickedError(NO_DRAG)
     for _ in range(AIMS):
         # Looked for first, for the last thing before the button is a look at the start.
         end = None
@@ -229,10 +229,11 @@ def press(vm: Vm, click: Click, aimed: Aimed, sleep: Sleep) -> None:
     """Click where the pointer is, or drag from there; with no button leave it at that."""
     if click.button == NO_BUTTON:
         return
+    at = aimed.targets[0].place
     if aimed.drop is None:
-        vm.press_button(click.button, double=click.double, sleep=sleep)
+        vm.press_button(click.button, double=click.double, sleep=sleep, at=at)
     else:
-        vm.drag_to(aimed.drop, click.button, sleep, click.hold)
+        vm.drag_to(aimed.drop, click.button, sleep, click.hold, at)
 
 
 def _look_again(vm: Vm, aimed: Aimed, held: str, sleep: Sleep) -> Aimed:

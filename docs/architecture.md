@@ -127,9 +127,14 @@
     program may move the pointer all the time, and the place may be that of an earlier start. The report of 86 units
     to the left and none up or down is never taken by Windows 98 (its bytes end in AA 00, as when a mouse was just
     plugged in), so it goes out in two halves. Of the places in the memory that follow the pointer, some are copies
-    that are 0.2 s late or more: the first turn waits 0.5 s for them, goes two pixels aside and back, and keeps the
-    one place that shows it first. A button comes to the guest after the moves before it, so the place is looked at
-    once more while the button is down: if it is another one, the turn is broken off, and a drag called off;
+    that are 0.2 s late or more: the first turn waits 0.5 s for them, goes two pixels aside and back, and is led by the
+    one place that shows it first. That may be a quick copy, so the others stay noted, and before a button all of them must
+    say the goal. They are read while the guest stands still, which costs it no time, and looked at again for 0.25 s if one is late. After an
+    `aim@`, or a move that was sent again, they may agree on the place of an earlier move with the last one read and not
+    done yet: the guest runs on for 0.1 s then, twice the most that was seen, and all must still say the goal. A
+    place that has made none of the moves by which the quickest was chosen is dropped then. If the rest do not agree, the pointer is brought there as by a `click` (`pointer.py`), which forgets what is proven to be a
+    copy: 0.5-2 s, once. A button comes to the guest after the moves before it, so the place is looked at
+    once more while the button is down: if none of them says it any more, the turn is broken off, and a drag called off;
   - saved states: HMP `savevm`/`loadvm` inside the qcow2 disk.
 - **Throwaway runs** (`throwaway.py`): `var/<name>/runs/<run>/` holds a machine whose disk is a
   qcow2 overlay, so the base disk is only read. A ready point, `var/<name>/ready/<tag>/`, is a
@@ -193,10 +198,37 @@
   - `pointer.py` brings the pointer to a pixel. The guest has a plain PS/2 mouse, which can only
     be moved by so much, and Windows makes of that what it likes. So the pointer is moved, looked
     for and corrected until it is there. The guest itself tells where it is: Windows keeps the
-    place in its memory. The address is found by going to three corners of the screen (about 5 s,
-    once for each start) and kept in `pointer.json` of the run; a ready point hands it on to its
-    runs, whose memory is the same. An address is believed only after
-    it has followed a move, so one of an earlier start does no harm. No driver, no guest agent;
+    place in its memory. The address is found by going to two corners of the screen (6 s with Windows 95,
+    9-12 s with 98, once for each start) and kept in `pointer.json` of the run; a ready point hands it on to its
+    runs, whose memory is the same. No driver, no guest agent.
+    Of the 4 to 9 addresses found so, one is the pointer's in Windows 95 and 98: it showed 175 of 176
+    moves, about 10 ms after they were sent. The others are copies, which a program makes when it
+    hears of a move. On a quiet desktop they are as quick, but with the sheet of a control panel in front
+    most of them stood still for good. So they are not counted, and the pointer has arrived only when all
+    addresses that are noted say so. Which ones are copies is proven (`following.py`), not guessed: a copy that catches up
+    with an earlier move looks as if it had made the last one, and one may keep a place that a program has taken the
+    pointer back from. So small moves are made, each another way, and none is the sum of some before it. What
+    makes three of them in a row exactly was told of the pointer at each of these places, so the pointer was there; an
+    address that has made none of the same three is forgotten. To arrive takes two such moves, the last one to the place itself.
+    A search through the corners may have met a program that puts the pointer back, and found copies only. But what makes
+    the moves exactly tells where the pointer is all the same: so it is brought to a place beside the last corner, the memory is
+    searched for that place, and all that says it is taken, if the next move shows that the pointer was still there.
+    Half of what is found so is scratch memory: Windows writes the place there at each move, and something else with the
+    next button (`272,0`, `63644,89`);
+  - nothing is noted before it is proven, and in doubt nothing is pressed. All proof by moves stands before the button: just
+    before it goes down all addresses must still say the place. After that they are only read, for a click must not become a
+    drag. If none of them says the place any more, a program has taken the pointer away: a double click is not finished, and the
+    message begins with `CLICK IN DOUBT` and says that the button went down. If only some say another place, nobody can know
+    which are right, for a button overwrites scratch memory: the click counts as done, and nothing is forgotten for it. What a
+    program does to the pointer within the few milliseconds of a press, or while a copy still says the place, cannot be ruled
+    out. Everything that fails once a button went down is told so (`PressedError`, made in `mouse.py` alone), and a draft keeps
+    the click; only a drag is called off with `esc`, drops nothing, and is `NOT CLICKED`. `tests/unit/crowd.py` is a guest with
+    copies of every kind, lost reports, a slow mouse and programs that move the pointer, also around a button;
+  - a button goes down with no such proof in three cases, where there is none to be had or nobody has named a place: in a text
+    mode, for `press_button` and `drag_to` of a test with no `at`, and for `click:0.5` with no place in a turn;
+  - no more is sent than the guest has read: QEMU keeps four reports of the mouse and adds up the rest, and Windows goes
+    twice as far for a large one. A guest that reads none for 10 s is told. A whole way has 30 s, with the search if there is
+    one, however slowly the guest reads, and a drag has one such limit from the last proof of its start to the drop;
   - `cells.py` does the same in a text mode, for a DOS program on the full screen. There each driver
     keeps the place in its own way, but the screen shows it: the driver exchanges the colours of the
     pointer's cell and puts them back when it leaves. So the pointer is sent to the corner, where it
@@ -249,7 +281,8 @@
     of the step itself comes first on stderr. A machine that stands still between turns runs for that
     first look, but stands still again before the note is made;
   - a text that is not found may have the pointer on it, left there by the last click: `covering.py`
-    puts it beside the text, at the same height (in the same item of a menu), for one more look.
+    puts it beside the text, at the same height (in the same item of a menu), for one more look: to the left
+    if it would lie on another text on the right only, such as the next tab of a sheet.
   - a drag (`Drop` in `clicking.py`) looks for its end before the button goes down, and once more if
     the end has changed while the pointer was on its way to the start. With the button down the
     pointer is only corrected, never sent to the corners, and it must have come to rest at the end.

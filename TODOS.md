@@ -30,17 +30,6 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Effort:** S
 **Priority:** P4
 
-### The pointer does not come to its place now and then on Windows 95
-
-**What:** Find out why a click there ends with "the pointer is at 47,96 and does not come to 231,84", and wait it out if the guest was only busy.
-
-**Why:** Nothing is clicked and the step fails, though the next move comes through.
-
-**Context:** Seen 4 times on 2027-01-01, each at a click on a tab of a control panel sheet within 2 s after the last one (`control desk.cpl`, `main.cpl`, `mmsys.cpl`, `appwiz.cpl`), in a script that had opened some dozen of them; never on Windows 98 in the same script. Not looked into: a guess is that Windows 95 loads the page and takes no mouse meanwhile. `src/wintage/pointer.py` gives up after its tries.
-
-**Effort:** S
-**Priority:** P3
-
 ### A greeting of another computer is told now and then as no answer
 
 **What:** In `farvm.Line.ask`, read what has come from there also when the pipe to it is broken already.
@@ -124,6 +113,18 @@ The other side of it, also found with a mock only: after `_look_again` has added
 
 **Effort:** M
 **Priority:** P3
+**Depends on:** None
+
+### Rare cases of the pointer that are left
+
+**What:** Close them if one is ever seen in a real guest: all were found by reading and by a simulation.
+
+**Why:** Each is a click beside its place, or a message that is not quite right.
+
+**Context:** In a turn the place that leads is proven by one move only, not by three as in a click: what the guest and the copy that leads are late counts together, and beyond 0.5 s in all (beyond 0.1 s of the guest alone right after an `aim@` or a move that was sent again) a click may go beside and be told as done: 2 of 9,600 simulated turns with copies up to 2 s late and a guest up to 0.3 s (0 of 19,200 with no more than was ever measured, 0.4 s and 0.05 s). A turn gives up, and presses nothing, if a dead copy stands in a corner of the screen and the guest takes 0.5 s for a move. If the copy that leads stops after another window came up, in the same turn or now and then in the one before, the turn is broken off and presses nothing, and the message blames a game. An unreadable letter elsewhere on the screen can make `uncover` move the pointer over the very text that is to be clicked, and another text with the same words is clicked then. Left as they are: a `pointer.json` that fits a loaded state by chance (`Vm.load` only), limits of time that are overrun by 0.3-4 s, and a turn whose last `stop` QEMU refuses.
+
+**Effort:** S
+**Priority:** P4
 **Depends on:** None
 
 ### A window dragged in a turn ends a pixel short now and then
@@ -663,6 +664,9 @@ Not known: whether a button that lights up or is pressed changes only the colour
 **Depends on:** None
 
 ## Completed
+
+### The pointer that did not come to its place on Windows 95
+**Completed:** 2027-01-02. The guest was not busy: programs keep copies of the pointer's place, and with another window in front they stood still and outvoted the right one. Now a place is forgotten only when three moves in a row have proven it a copy, and the pointer has come only when all others agree (`following.py`). Of 120 moves over control panel sheets in Windows 95, 9 were refused and 43 took more than 5 s; now none, 1.8 s at most. A guest that does not read its mouse is waited for, 10 s, a whole way has 30 s, and the message tells that from a pointer that is held. The place is proven before a button goes down, and only read after that: if nothing says it any more, the message says that the button went down all the same (`CLICK IN DOUBT`). A pointer put aside to read what it covers no longer comes to lie on the next text (`covering.py`). A turn is led by one place as before, but all must agree before its button goes down.
 
 ### A picture too early for the answer of the program
 **Completed:** 2027-01-02. After a click with `--shot` and no wait, or `act` with none, the picture often showed the old screen, and an agent clicked everything twice. Now the message says what differs, that the click is done, and how to see more (`answers.py`), if only a little of the screen has changed, if something moved by itself or if all is as it was. Between turns `click`, `key`, `type`, `move` and `wheel` say that the program may not have answered yet and which `turn` shows it; the game does not go on for that.

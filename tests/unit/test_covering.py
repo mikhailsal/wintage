@@ -13,7 +13,7 @@ from wintage.clicking import Click, Drop
 from wintage.covering import told_cover, uncover
 from wintage.image import Region
 from wintage.png import RgbImage
-from wintage.pointer import NotClickedError
+from wintage.pointer import BusyGuestError, NotClickedError
 from wintage.qemu import MachinePaths
 from wintage.qmp import QmpError
 from wintage.screentext import ScreenText, TextLine
@@ -40,10 +40,12 @@ class Menu:
 
     def __init__(self, at: tuple[int, int] | None, *lines: TextLine) -> None:
         self.at = at
+        self.also: list[tuple[int, int]] = []  # places that are named before the right one
         self.lines = lines
         self.paths = MachinePaths(Path("none"))
         self.did: list[str] = []
-        self.stuck = False
+        self.tried = 0
+        self.stuck: NotClickedError | None = None
 
     def status(self) -> str:
         return "running"
@@ -52,11 +54,15 @@ class Menu:
         return FRAME
 
     def pointer_place(self) -> tuple[int, int] | None:
-        return self.at
+        return next(iter(self.pointer_places()), None)
+
+    def pointer_places(self) -> list[tuple[int, int]]:
+        return [*self.also, self.at] if self.at else []
 
     def move_to(self, place: tuple[int, int], _sleep: object) -> float:
+        self.tried += 1
         if self.stuck:
-            raise NotClickedError("the pointer does not come there")
+            raise self.stuck
         self.at = place
         self.did.append(f"to {place[0]},{place[1]}")
         return 0.1
@@ -73,8 +79,7 @@ class Menu:
             if set(text) != {"�"}:
                 yield TextLine(text, area, each.starts)
 
-    def press_button(self, button: str, *, double: bool, sleep: object) -> None:
-        del double, sleep
+    def press_button(self, button: str, **_how: object) -> None:
         self.did.append(button)
 
     def drag_to(self, place: tuple[int, int], *_how: object) -> None:
@@ -132,6 +137,22 @@ def test_a_covered_text_is_not_taken_for_another_one_that_can_be_read() -> None:
     assert menu.did == ["to 69,52", "to 32,52", "left"]
 
 
+def test_a_text_is_covered_if_one_of_several_places_says_so() -> None:
+    """Scratch memory may name another place first, and just as many times."""
+    menu = Menu((29, 52), line("Open", 20, 40), line("Open with", 120, 10))
+    menu.also = [(2, 0), (5000, 9)]
+    assert click(menu, Click("Open")) == "clicked"
+    assert menu.did[0] == "to 69,52"
+    assert menu.did[-2:] == ["to 32,52", "left"]
+
+
+def test_the_pointer_is_not_put_on_the_very_text_that_is_to_be_clicked() -> None:
+    """The next tab of a sheet, after a click on the one before."""
+    menu = Menu((112, 52), line("Look", 100, 40), line("Sound", 140, 40))
+    assert click(menu, Click("^Sound$")) == "clicked"
+    assert menu.did == ["to 68,52", "to 155,52", "left"]
+
+
 def test_a_text_that_was_found_is_clicked_though_the_pointer_has_nowhere_to_go() -> None:
     menu = Menu((29, 52), line("x" * 50, 0, 40), line("OK", 200, 80))
     assert click(menu, Click("OK")) == "clicked"
@@ -166,8 +187,16 @@ def test_a_pointer_nobody_knows_is_left_alone(at: tuple[int, int] | None) -> Non
 
 def test_a_pointer_that_cannot_be_moved_does_not_hide_the_reason() -> None:
     menu = Menu((29, 52), RUN)
-    menu.stuck = True
+    menu.stuck = NotClickedError("the pointer does not come there")
     assert click(menu, Click("Run")).startswith("NOT CLICKED: 'Run' is not on the screen")
+
+
+def test_a_guest_too_busy_to_move_the_pointer_aside_is_told_at_once() -> None:
+    """The text is there: "is not on the screen" would be wrong, and a second try 10 s more."""
+    menu = Menu((29, 52), RUN)
+    menu.stuck = BusyGuestError("the guest has not read all of its mouse")
+    assert click(menu, Click("Run")).startswith("NOT CLICKED: the guest has not read all of its")
+    assert menu.tried == 1
 
 
 def test_on_a_tiny_screen_there_is_no_place_beside_a_text() -> None:
@@ -193,7 +222,7 @@ def test_a_wait_tells_of_a_pointer_over_a_text(at: tuple[int, int] | None, told:
 
 def test_a_machine_that_has_gone_does_not_hide_the_timeout() -> None:
     class Gone(Menu):
-        def pointer_place(self) -> tuple[int, int] | None:
+        def pointer_places(self) -> list[tuple[int, int]]:
             raise QmpError("gone")
 
     gone = Gone((29, 52), RUN)

@@ -28,16 +28,17 @@ from itertools import zip_longest
 from typing import TYPE_CHECKING
 
 from wintage.cells import text_mode
-from wintage.pointer import NotClickedError, Pointer, check_inside
+from wintage.following import agreed
+from wintage.pointer import WAY_S, NotClickedError, Pointer, check_inside
 from wintage.uptake import READ_S, unread
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from contextlib import AbstractContextManager
 
+    from wintage.following import Spot
     from wintage.png import RgbImage
-    from wintage.pointer import Place, Spot
-    from wintage.qemu import MachinePaths
+    from wintage.pointer import Place
     from wintage.uptake import Sleep
     from wintage.vm import Vm
 
@@ -52,7 +53,9 @@ TRIES = 3  # with nothing that moves: a report may get lost
 SIDES = (1, 1, -1, 1)  # towards the goal, for it may be at an edge; the other way if that was wrong
 LOOK_S = 0.001
 LATE_S = 0.5  # from when a report is read until the pointer moves; 0.05 is the most ever seen
+SETTLES_S = 0.1  # the same, where an earlier move may pass for the last one: twice the most seen
 REST_S = 2.0  # then it must have come to rest: a program may move it all the time
+AGREES, AGREE_S = 25, 0.01  # looks for a copy that is late; 0.08 s was the most ever seen
 LEAD_S = 20.0  # for one place, however busy the guest is
 STAYS_S = 0.03  # to see a program put the pointer elsewhere while the button goes down
 HIDDEN = "If a game hides the pointer or puts it back, move the mouse itself: aim@+40,0"
@@ -76,9 +79,12 @@ class Leader:
     goal: Place | None = None  # where it was brought to last
     searched: bool = False  # it was not known where in the memory the place is
     _spots: list[Spot] = field(default_factory=list)
-    _pruned: bool = False  # fewer than are in the file
+    _all: list[Spot] = field(default_factory=list)  # that are noted to hold the place, copies too
+    _chosen: bool = False  # in this turn: nobody has noted yet which one is the quickest
     _sure: bool = False  # what the guest makes of a unit was seen in this turn
     _end: float = math.inf  # of the time for the place that it goes to now
+    _still: set[Spot] = field(default_factory=set)  # has made none of the moves of `_choose`
+    _unsure: bool = False  # a move of before may still be on its way, and pass for a later one
     _follows: bool = False  # it has followed a move of this turn: the place is the pointer's
 
     def prepare(self, places: Sequence[Place]) -> None:
@@ -92,20 +98,26 @@ class Leader:
             )
         for place in places:
             check_inside(place, size)
-        self._spots = Pointer(self.vm, self.sleep).spots(size)
+        self._know(Pointer(self.vm, self.sleep), frame)
+
+    def _know(self, pointer: Pointer, frame: RgbImage) -> None:
+        """Take what it knows, with what it could not write down."""
+        self._all, quickest = pointer.spots((frame.width, frame.height))
+        self._spots = [quickest] if quickest else self._all
 
     @property
     def knows(self) -> bool:
         """Tell whether it is known where in the memory the pointer's place is."""
         return bool(self._spots)
 
-    def find(self) -> None:
-        """Look for it: the pointer goes to three corners, which takes seconds."""
+    def find(self, seconds: float) -> None:
+        """Look for it: the pointer goes to two corners, which takes seconds."""
         self.searched = True
         frame = self.vm.frame()
-        guest = _Standing(self.vm, self.standing)
         try:
-            self._spots = Pointer(guest, self.sleep).find((frame.width, frame.height))
+            limit = min(WAY_S, seconds)
+            pointer = Pointer(self.vm, self.sleep, seconds=limit, standing=self.standing)
+            self._spots = self._all = pointer.find((frame.width, frame.height))
         except NotClickedError as error:
             raise NotClickedError(f"{error}. {HIDDEN}") from error
 
@@ -116,9 +128,11 @@ class Leader:
         if len(self._spots) > 1:
             self._choose(place)
         now, stuck = self.place(), 0
+        # What a button has put something else over holds the place again after a move.
+        self._follows = now == place and self._follows and self._all_say(place)
         for attempt in range(ROUNDS):
             if now == place and self._follows:
-                return
+                break
             # It may lie there by chance, and be no pointer: one pixel aside, and back.
             way = (place[0] - now[0], place[1] - now[1]) if now != place else (_aside(place), 0)
             reports = _reports(way, self.gain if attempt < FAST_ROUNDS else 0)
@@ -126,9 +140,15 @@ class Leader:
                 del reports[1:]
             came = self._go(now, reports)
             if came is None:
+                self._unsure = True  # did it get lost, or is it just late?
                 stuck += 1
                 if stuck == TRIES:
-                    raise NotClickedError(f"the pointer does not follow the mouse. {HELP}")
+                    if self._chosen or len(self._all) == 1:
+                        raise NotClickedError(f"the pointer does not follow the mouse. {HELP}")
+                    # An earlier turn may have chosen a copy, and it has stopped since.
+                    self._spots = self._all
+                    self._choose(place)
+                    now, stuck = self.place(), 0
                 continue
             self._follows, stuck = True, 0
             if alone:
@@ -139,6 +159,42 @@ class Leader:
                 f"the pointer is at {now[0]},{now[1]} and does not come to "
                 f"{place[0]},{place[1]}. {HELP}"
             )
+        self._prove(place)
+
+    def _all_say(self, place: Place, looks: int = 1) -> bool:
+        """Tell whether all that is noted says the place: the quickest alone may be a late copy."""
+        for _ in range(looks):
+            with self.standing():  # to read them all takes longer than the way
+                if agreed(spot.read(self.vm) for spot in self._all) == place:
+                    return True
+            self.sleep(AGREE_S)
+        return False
+
+    def _prove(self, place: Place) -> None:
+        """See that all agree, or else bring it there as a `click` does. That forgets the copies."""
+        if self._all_say(place, AGREES):
+            if not self._unsure:
+                return
+            # They may say so for a move of before, with the last one read and not done yet.
+            self._unsure = False
+            self.sleep(SETTLES_S)
+            if self._all_say(place):
+                return
+        # A place that made none of three moves in a row, which another made, is no pointer.
+        self._all = [s for s in self._all if s not in self._still or s.read(self.vm) == place]
+        if self._all_say(place):
+            return
+        left = max(0.0, self._end - time.monotonic())
+        pointer = Pointer(self.vm, self.sleep, search=False, seconds=left)
+        self._note(pointer)
+        try:
+            pointer.move_to(place)
+        except NotClickedError as error:
+            raise NotClickedError(f"{error}. {HIDDEN}") from error
+        self._know(pointer, self.vm.frame())
+
+    def _note(self, pointer: Pointer) -> None:
+        pointer.note(self._all, self._spots[0] if len(self._spots) == 1 else None)
 
     def check_pressed(self) -> None:
         """Raise NotClickedError if the button that has just gone down did so beside the goal.
@@ -157,15 +213,19 @@ class Leader:
     def check_there(self, what: str) -> None:
         """Raise NotClickedError if the pointer is not at its goal."""
         now = self.place()
-        if self.goal is not None and now != self.goal:
+        if self.goal is None or now == self.goal:
+            return
+        if self.goal not in (said := {spot: spot.read(self.vm) for spot in self._all}).values():
             raise NotClickedError(
                 f"{what} the pointer is at {now[0]},{now[1]}, not at {self.goal[0]},{self.goal[1]}:"
                 f" a move came late, or something has put it there. {HIDDEN}"
             )
+        # The button has written over what was followed, it seems: the next way chooses another one.
+        self._spots = self._all = sorted(said, key=lambda spot: said[spot] != self.goal)
 
     def move_by(self, way: Place) -> None:
         """Move the mouse by its own units, and look at nothing."""
-        self.goal, self._end = None, math.inf
+        self.goal, self._end, self._unsure = None, math.inf, True
         for report in _together(*(_split(each, MOST) for each in way)):
             self._send(*report)
         self.taken()  # or a button that goes up at once might come together with it
@@ -175,15 +235,16 @@ class Leader:
         end = time.monotonic() + READ_S
         while unread(self.vm):
             if time.monotonic() > end:
-                raise NotClickedError(f"the guest has not read its mouse for {READ_S:g} s")
+                raise NotClickedError(f"the guest has not read all of its mouse for {READ_S:g} s")
             self.sleep(LOOK_S)
 
     def settle(self) -> str:
         """Note what was learned, now that time is cheap; say so if the pointer has not stayed."""
-        if self._pruned:
-            Pointer(self.vm, self.sleep).keep(self._spots)
-        if self.goal is None or (now := self.place()) == self.goal:
+        if self._chosen or self.searched or len(self._spots) > 1:
+            self._note(Pointer(self.vm, self.sleep))
+        if self.goal is None or self.goal in (spot.read(self.vm) for spot in self._all):
             return ""
+        now = self.place()
         return (
             f"; the pointer has not stayed at {self.goal[0]},{self.goal[1]}, it is at "
             f"{now[0]},{now[1]}. {HIDDEN}"
@@ -242,18 +303,19 @@ class Leader:
         room = sum(PROBE[:2])  # on that side of the goal, if the pointer is there already
         side = 1 if way >= room or (abs(way) < room and place[0] < room) else -1
         for turned in SIDES:
-            quick = self._spots
+            quick, self._still = self._spots, set(self._all)
             for way in PROBE:
                 if quick:
                     quick = self._followers(quick, way * side * turned)
             if quick:
-                self._spots, self._pruned, self._follows = quick[:1], True, True
+                self._spots, self._chosen, self._follows = quick[:1], True, True
                 return
         raise NotClickedError(f"the pointer does not follow the mouse. {HELP}")
 
     def _followers(self, spots: list[Spot], way: int) -> list[Spot]:
         """Return the spots that are the first to go this way; none if nothing does."""
-        before = [spot.read(self.vm) for spot in spots]
+        stood = {spot: spot.read(self.vm) for spot in self._all}
+        before = [stood[spot] for spot in spots]
         self._send(way, 0)
         self.taken()
         end = time.monotonic() + LATE_S
@@ -261,6 +323,7 @@ class Leader:
             now = [spot.read(self.vm) for spot in spots]
             seen = zip(spots, before, now, strict=True)
             if quick := [spot for spot, old, at in seen if at == (old[0] + way, old[1])]:
+                self._still = {spot for spot in self._still if spot.read(self.vm) == stood[spot]}
                 return quick
             self.sleep(LOOK_S)
         return []
@@ -271,31 +334,6 @@ class Leader:
         if not self._sure:
             longer = max((0, 1), key=lambda axis: abs(report[axis]))
             self.gain = max(1, round(abs((came[longer] - start[longer]) / report[longer])))
-
-
-@dataclass(frozen=True)
-class _Standing:
-    """The guest for a search: it stands still while its whole memory is copied."""
-
-    vm: Vm
-    standing: Callable[[], AbstractContextManager[None]]
-
-    @property
-    def paths(self) -> MachinePaths:
-        return self.vm.paths
-
-    def frame(self) -> RgbImage:
-        return self.vm.frame()
-
-    def read_memory(self, address: int, size: int) -> bytes:
-        return self.vm.read_memory(address, size)
-
-    def whole_memory(self) -> bytes:
-        with self.standing():
-            return self.vm.whole_memory()
-
-    def move_mouse(self, dx: int, dy: int) -> None:
-        self.vm.move_mouse(dx, dy)
 
 
 def _aside(place: Place) -> int:
