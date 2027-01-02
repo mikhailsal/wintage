@@ -171,7 +171,7 @@ Mouse (`click`; in `act` and in recipes `click`, `click_at`, `drop`, `drop_at`, 
   the places in the active window alone. Else nothing is clicked (exit 1; `act` says `NOT CLICKED`)
   and the message lists the places. It is matched line by line: the name of an icon may take two
   lines, and either will do.
-- The first click takes about 5 s more: it looks for the pointer in the guest's memory. A ready
+- The first click takes 6 s more on Windows 95, 13 s on 98: it looks for the pointer in the guest's memory. A ready
   point keeps what was found: click once before `ready`, and its runs click at once.
 - A busy guest is waited for: 10 s if it reads no mouse at all, 30 s for a whole way, the first search included
   (`has not read its mouse for 10 s`, `did not come to X,Y within 30 s`: look what it does, then click again; a drag has as
@@ -255,7 +255,7 @@ Games and anything else that does not wait for you (`turn`; `vm.turn("up:0.5")` 
 - The pointer's way takes 0.02-0.1 s of the guest's time (to 0.3 on a busy computer), and the answer tells how much. Some 0.5 s
   more where a report of the mouse got lost (one in a hundred or fewer), once a turn where Windows has another speed of the
   pointer, and once a run. In a run where nobody has clicked yet the pointer is looked for first, through three corners of the
-  screen, some 3 s: `click` once before the game.
+  screen, 6-9 s: `click` once before the game.
 - A click that is told as done went down at its pixel, also in a guest that moves the pointer as late as 0.5 s after it has read
   the mouse (0.05 s was the most seen, with the computer as busy as could be). Later than that is not promised.
 - The button goes down as soon as the pointer is there. If a program must see it there first: `move@300,200 click`. Two clicks

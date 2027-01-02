@@ -92,7 +92,9 @@ def press_at(vm: Vm, button: str, sleep: Sleep, *, double: bool, at: Place | Non
         with held_down(vm.qmp, button_events(button, down=True), button_events(button, down=False)):
             _hold(pointer, at, sleep)
         if at is not None:
-            _check_up(pointer, at, sleep)
+            _watch_up(pointer, at, sleep)
+    if at is not None:
+        _check(pointer, at, "the button went down")
 
 
 def _back_to(pointer: Pointer, place: Place) -> None:
@@ -107,19 +109,20 @@ def _hold(pointer: Pointer, place: Place | None, sleep: Sleep) -> None:
         pointer.wait_read()  # a busy guest takes the button late, and things may have changed
     sleep(BUTTON_HOLD_S)
     if place is not None:
-        _check(pointer, place, "down")
+        pointer.watch(place)
 
 
-def _check_up(pointer: Pointer, place: Place, sleep: Sleep) -> None:
+def _watch_up(pointer: Pointer, place: Place, sleep: Sleep) -> None:
     pointer.wait_read()
     sleep(DONE_S)
-    _check(pointer, place, "up")
+    pointer.watch(place)
 
 
 def _check(pointer: Pointer, place: Place, went: str) -> None:
-    if not pointer.is_at(place):
+    """Refuse if the pointer was elsewhere. In doubt it is moved for that, but never in a click."""
+    if not pointer.stayed(place):
         raise NotClickedError(
-            f"the button went {went}, but the pointer has not stayed at {place[0]},{place[1]}: a "
+            f"{went}, but the pointer has not stayed at {place[0]},{place[1]}: a "
             "program has put it elsewhere. Look what has come of it before you click again"
         )
 
@@ -144,7 +147,10 @@ def drag(
     with held_down(vm.qmp, down, up, call_off_events(button, held)):
         try:
             _hold(pointer, start, sleep)
+            if start is not None:
+                _check(pointer, start, "the button went down")
             pointer.hold_at(place, DROP_S)
         except NotClickedError as error:
             raise NotClickedError(f"the drag was called off: {error}") from error
-    _check_up(pointer, place, sleep)
+    _watch_up(pointer, place, sleep)
+    _check(pointer, place, "the button went up")

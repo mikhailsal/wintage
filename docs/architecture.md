@@ -194,8 +194,8 @@
   - `pointer.py` brings the pointer to a pixel. The guest has a plain PS/2 mouse, which can only
     be moved by so much, and Windows makes of that what it likes. So the pointer is moved, looked
     for and corrected until it is there. The guest itself tells where it is: Windows keeps the
-    place in its memory. The address is found by going to three corners of the screen (about 5 s,
-    once for each start) and kept in `pointer.json` of the run; a ready point hands it on to its
+    place in its memory. The address is found by going to three corners of the screen (6 s with Windows 95,
+    13 s with 98, once for each start) and kept in `pointer.json` of the run; a ready point hands it on to its
     runs, whose memory is the same. No driver, no guest agent.
     Of the 4 to 9 addresses found so, one is the pointer's in Windows 95 and 98: it showed 175 of 176
     moves, about 10 ms after they were sent. The others are copies, which a program makes when it
@@ -209,10 +209,14 @@
     A search through the corners may have met a program that puts the pointer back, and found copies only. But what makes
     the moves exactly tells where the pointer is all the same: so it is brought to a place in the middle, the memory is
     searched for that place, and all that says it is taken, if the next move shows that the pointer was still there.
-    Nothing is noted before it is proven, and in doubt nothing is pressed;
-  - just before a button goes down, while it is down, and once it is up, all addresses must still say the place. If they do
-    not any more, the message says that the button went down. `tests/unit/crowd.py` is a guest with copies of every kind, lost
-    reports, a slow mouse and programs that take the pointer away. One case is left, once in 128,000 clicks there: a program puts the
+    Half of what is found so is scratch memory: Windows writes the place there at each move, and something else with the
+    next button (`272,0`, `63644,89`);
+  - nothing is noted before it is proven, and in doubt nothing is pressed. Just before a button goes down all addresses must
+    still say the place. They are looked at again while it is down and once it is up. If one says something else then, it is
+    scratch memory, or the pointer was taken away: three small moves, there and back, tell which (after the button, for a click
+    must not become a drag). If an address that never said otherwise makes them exactly, they began at the place, and the rest is
+    forgotten. Else the message says that the button went down, but not at its place for sure. `tests/unit/crowd.py` is a guest with copies of every kind, lost
+    reports, a slow mouse and programs that take the pointer away. One case is left, once in 250,000 clicks there: a program puts the
     pointer back to the very place asked for while the last move is still on its way, in a guest that makes a move 0.3 s after it has
     read it (0.05 s was the most seen). Then all addresses are right when they are looked at, and the move comes with the button;
   - no more is sent than the guest has read: QEMU keeps four reports of the mouse and adds up the rest, and Windows goes

@@ -72,7 +72,7 @@ their own tests.
   in one instruction); `health` reports the same.
 - The mouse in Windows 98: `wintage click win98se@try1 "Пуск"` finds the text and clicks on it;
   `--at x,y`, `--right`, `--double`. It needs no driver in the guest. The first click takes
-  some 5 s more, unless the run comes from a ready point that was clicked in before.
+  6 to 13 s more, unless the run comes from a ready point that was clicked in before.
   `--drop "Корзина"` drags to a text, `--drop-at 400,300` to a place, `--drop-at=+100,-20` so far.
   `--hold ctrl` keeps a key down meanwhile, `wintage move` only points, `wintage wheel win98se@try1 3` turns the wheel.
 - Games in turns: `wintage turn win98se@try1 left-up:0.5 ctrl --shot s.png` lets the machine run only while these keys

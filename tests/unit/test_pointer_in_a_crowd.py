@@ -50,6 +50,7 @@ def stir(guest: Crowd) -> None:
     for copy in guest.copies:
         copy.late = rnd.choice((0, 0, rnd.uniform(0.05, 2)))
         copy.deaf = rnd.random() < 0.4
+        copy.scratch = rnd.random() < 0.3
         copy.wakes = guest.now + rnd.choice((0.1, 0.5, 2, 1e9)) * rnd.random()
     guest.loses = rnd.choice((0, 0.01, 0.05, 0.2))
     guest.read_s = rnd.choice((0.008, 0.008, 0.044, 0.2, 2))
@@ -247,13 +248,15 @@ def test_the_pointer_is_looked_at_just_before_the_button(crowd: Crowd) -> None:
     assert crowd.buttons[2:] == [("down", (19, 39)), ("up", (19, 39))]
 
 
-def test_a_pointer_that_is_taken_away_under_the_button_is_told(crowd: Crowd) -> None:
+@pytest.mark.parametrize("presses", [1, 2])
+def test_a_pointer_that_is_taken_away_under_the_button_is_told(crowd: Crowd, presses: int) -> None:
+    """A double click goes on: to see who is right takes moves, and they would make two of it."""
     Pointer(crowd, crowd.sleep).move_to((90, 60))
     sleep = meddling(crowd, 0.1, (19, 39), 1)
     with pytest.raises(NotClickedError, match="the button went down, but the pointer has not st"):
-        press_at(cast("Vm", crowd), "left", sleep, double=True, at=(90, 60))
+        press_at(cast("Vm", crowd), "left", sleep, double=presses == 2, at=(90, 60))
     crowd.rest()
-    assert [what for what, _ in crowd.buttons] == ["down", "up"]  # and no second click
+    assert [what for what, _ in crowd.buttons] == ["down", "up"] * presses
 
 
 def test_a_copy_that_never_moved_does_not_send_the_pointer_out_of_the_screen(crowd: Crowd) -> None:
@@ -305,6 +308,48 @@ def test_a_turn_gives_the_search_what_it_has_left(crowd: Crowd) -> None:
     with pytest.raises(BusyGuestError, match="was not found within 7 s"):
         Pointer(crowd, crowd.sleep, seconds=7).find((WIDTH, HEIGHT))
     assert 7 <= crowd.now - began < 8
+
+
+@pytest.mark.parametrize("presses", [1, 2])
+def test_scratch_memory_that_a_button_overwrites_is_found_out(crowd: Crowd, presses: int) -> None:
+    """Windows writes the place there at each move: half of what a search finds is of that kind."""
+    for copy in crowd.copies[:3]:
+        copy.scratch = True
+    Pointer(crowd, crowd.sleep).move_to((402, 300))
+    press_at(cast("Vm", crowd), "left", crowd.sleep, double=presses == 2, at=(402, 300))
+    crowd.rest()
+    assert crowd.buttons == [("down", (402, 300)), ("up", (402, 300))] * presses
+    assert crowd.pointer == (402, 300)
+    assert noted(crowd) == {OWN, *COPIES[3:]}
+    assert crowd.searches == 0
+    reports = crowd.reports  # now that they are known, no move is made for them
+    press_at(cast("Vm", crowd), "left", crowd.sleep, double=presses == 2, at=(402, 300))
+    assert crowd.reports == reports
+
+
+def test_scratch_memory_does_not_call_off_a_drag(crowd: Crowd) -> None:
+    for copy in crowd.copies[:3]:
+        copy.scratch = True
+    assert drag_it(crowd, (402, 300), (90, 60))
+    crowd.rest()
+    assert crowd.buttons == [("down", (402, 300)), ("up", (90, 60))]
+
+
+def test_a_pointer_that_was_taken_away_is_not_taken_for_scratch_memory(crowd: Crowd) -> None:
+    """All copies still say the place, and they hear of the moves that are to show who is right."""
+    for copy in crowd.copies[:3]:
+        copy.scratch = True
+    Pointer(crowd, crowd.sleep).move_to((402, 300))
+    sleep = crowd.sleep
+
+    def away(seconds: float) -> None:
+        sleep(seconds)
+        if crowd.buttons == [("down", (402, 300))]:
+            crowd.pointer = (405, 300)
+
+    with pytest.raises(NotClickedError, match="has not stayed at 402,300"):
+        press_at(cast("Vm", crowd), "left", away, double=False, at=(402, 300))
+    assert noted(crowd) == {OWN, *COPIES}
 
 
 def test_a_search_that_has_missed_the_pointer_in_a_corner_finds_it_all_the_same(

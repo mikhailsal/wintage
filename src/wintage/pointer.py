@@ -48,6 +48,7 @@ FAST_ROUNDS = 2  # that end elsewhere: a guest set up otherwise would jump to an
 ROUNDS = 24
 TRIES = 3  # rounds in which nothing follows: a move may get lost
 SEEN = 2  # moves in a row that one must make to have come
+THERE_AND_BACK = ((1, 2), (2, -1), (-3, -1))  # proof without leaving the place for good
 HOLDS = 3
 LOOK_S = 0.03
 # So many looks in a row must show the same: once all are where the move brings them, once only some
@@ -116,6 +117,7 @@ class Pointer:
     _ahead: int = 0  # moves that the guest may not have read yet
     _end: float = math.inf  # of the time for this way
     _trails: Trails = field(default_factory=lambda: Trails((0, 0)))
+    _doubted: set[Spot] = field(default_factory=set)  # said another place while a button was used
 
     def move_to(self, place: Place) -> float:
         """Bring the pointer to a place of the screen, exactly, or raise NotClickedError.
@@ -154,6 +156,35 @@ class Pointer:
         """Tell whether the pointer is there for sure, or nothing is known of it at all."""
         known = self._load().spots
         return not known or agreed(spot.read(self.guest) for spot in known) == place
+
+    def watch(self, place: Place) -> None:
+        """Note who says another place now, while a button is down or has just come up."""
+        self._doubted |= {s for s in self._load().spots if s.read(self.guest) != place}
+
+    def stayed(self, place: Place) -> bool:
+        """Tell whether the pointer has been there for sure, each time that it was watched.
+
+        Those that said another place may be right, or scratch memory: Windows writes the place
+        there at each move, and a button puts something else over it. So the pointer is moved a
+        little and back. If one that never said another place makes all these moves exactly, they
+        began at this place, and what said otherwise is forgotten. The others need not agree: what
+        the button has opened may have stopped them.
+        """
+        if not self._doubted:
+            return True
+        frame = self.guest.frame()
+        size = frame.width, frame.height
+        sure = [spot for spot in self._load().spots if spot not in self._doubted]
+        with self._limited(f"was not seen to stay at {place[0]},{place[1]}"):
+            self._trails = self._begin(sure, size)
+            x, y = (1 if at < length // 2 else -1 for at, length in zip(place, size, strict=True))
+            for way in THERE_AND_BACK:
+                self._make((way[0] * x, way[1] * y))
+        if self._trails.made < len(THERE_AND_BACK):
+            return False
+        self._doubted = set()
+        self.note([spot for spot in sure if spot in self._trails.of])
+        return True
 
     def place(self) -> Place | None:
         """Return where the pointer is, as most say, for what is no matter of a button.
@@ -239,9 +270,12 @@ class Pointer:
         return False
 
     def _step(self, place: Place, proof: int, *, fast: bool = False) -> bool | None:
-        """Make one of these moves, and tell whether it was followed (see `Trails.judge`)."""
+        """Make one of these moves, and tell whether it was followed."""
+        return self._make(self._trails.way(place, proof), fast=fast)
+
+    def _make(self, way: Place, *, fast: bool = False) -> bool | None:
+        """Move, wait until all is at rest, and judge who has followed (see `Trails.judge`)."""
         trails = self._trails
-        way = trails.way(place, proof)
         self._travel(*way, fast=fast)
         now, rests = self._settled(trails.due(way))
         followed = trails.judge(way, now) if rests else trails.forget(now)
@@ -350,6 +384,7 @@ class Pointer:
         for _ in range(TRIES):  # the move that decides may get lost
             if not self._steer((x, y), PROOF - 1):
                 return False
+            self.sleep(CORNER_S[0])  # most of what was written by the way only is gone then
             self._trails.join(_search(self.guest.whole_memory(), (x, y)), (x, y))
             if self._step((x, y), PROOF):  # the last of the proof
                 return self._steer((x, y), PROOF)  # what said so by chance does not follow

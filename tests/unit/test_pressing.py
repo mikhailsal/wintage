@@ -450,6 +450,12 @@ class Way:
     def is_at(self, _place: tuple[int, int]) -> bool:
         return True
 
+    def watch(self, _place: tuple[int, int]) -> None:
+        pass
+
+    def stayed(self, _place: tuple[int, int]) -> bool:
+        return True
+
     def wait_read(self) -> None:
         pass
 

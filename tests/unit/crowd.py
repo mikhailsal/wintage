@@ -19,6 +19,7 @@ WIDTH, HEIGHT = 800, 600
 OWN = 1000  # the address of the pointer's own place; the copies lie around it
 COPIES = (200, 404, 608, 1400, 1804, 2008)
 KEPT = 4  # reports that QEMU keeps; what comes then is added to the last one
+JUNK = ((0, 0), (272, 0), (2, 0), (63644, 89))  # as seen in Windows, where it kept a place before
 STEP_S = 0.0001  # two things that happen one after another are as far apart
 ASK_S = 0.001  # a command takes time, and the guest runs on
 BUTTON_S = 0.05  # from a button read to the program told: the most that was ever seen
@@ -32,6 +33,7 @@ class Copy:
     at: Place
     late: float = 0.0
     deaf: bool = False
+    scratch: bool = False  # written at each move only: a button puts something else there
     wakes: float = float("inf")  # then it hears again, and catches up at once
     coming: list[tuple[float, Place]] = field(default_factory=list)
 
@@ -110,6 +112,9 @@ class Crowd:
     def _do(self, report: tuple[int, int] | str) -> None:
         if isinstance(report, str):
             self.buttons.append((report, self.pointer))
+            for copy in self.copies:
+                if copy.scratch:
+                    copy.at, copy.coming = self.rnd.choice(JUNK), []
         elif self.skips:
             self.skips -= 1
         elif self.rnd.random() >= self.loses:
