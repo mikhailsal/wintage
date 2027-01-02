@@ -126,6 +126,21 @@ The other side of it, also found with a mock only: after `_look_again` has added
 **Priority:** P3
 **Depends on:** None
 
+### A window dragged in a turn ends a pixel short now and then
+
+**What:** Find out why, and make it sure. `test_the_mouse_plays_its_part_of_a_turn` fails of it: the window's y is 206, not 205.
+
+**Why:** The answer says the drag is done, and a program that counts pixels gets another place. And a test fails for no reason of its own.
+
+**Context:** 2027-01-02: 2 times of 59 on a branch that changes only how text is read, never in 57 runs of main before it: too
+few to tell the two apart. Nothing in `turns.py`, `leading.py` or `holding.py` differed. The window went 199 pixels up instead
+of 200, with x right. The pointer itself was at its goal before the button went up (`check_there`). So look first at where
+Windows took the start: a press whose place was noted one pixel off, just after the last slow move, would do it.
+
+**Effort:** S
+**Priority:** P3
+**Depends on:** None
+
 ### Turns that end between two pictures of a game
 
 **What:** Let `turn` end when the program has finished drawing, or say that the picture may be half drawn.
