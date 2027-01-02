@@ -58,10 +58,11 @@ class Taken(NamedTuple):
 
 def take_fonts(machine: Machine, paths: MachinePaths) -> Taken:
     """Copy the fonts from a machine's disk, and draw the letters of the faces that are kept."""
+    asked = kept_in(paths.faces)  # before the letters of a font that has changed are dropped
     fetched = fetch_fonts(machine, paths)
     fonts, wrong = fonts_in(paths.faces)
-    asked = [face for face in kept_in(paths.faces) if face.file.exists()]
-    faces = list(dict.fromkeys([*usual_in(fonts), *asked]))
+    there = [face for face in asked if face.file.exists()]
+    faces = list(dict.fromkeys([*usual_in(fonts), *there]))
     told, bad = _draw_and_keep(faces, machine)
     return Taken(fetched.fonts, told, fetched.wrong + wrong + bad)
 
@@ -69,7 +70,8 @@ def take_fonts(machine: Machine, paths: MachinePaths) -> Taken:
 def _draw_and_keep(faces: Sequence[Face], machine: Machine) -> tuple[list[str], list[str]]:
     """Return the names of the faces that are kept, and what is wrong with the others."""
     told, wrong = [], []
-    for face, font in zip(faces, draw_faces(faces, letters_for(machine.codepage)), strict=True):
+    drawn = draw_faces(faces, letters_for(machine.windows_codepage))
+    for face, font in zip(faces, drawn, strict=True):
         if isinstance(font, FontError):
             wrong.append(f"{face.file.name} at {face.size} pixels: {font}")
         else:
@@ -107,13 +109,15 @@ def cmd_fonts(workspace: Workspace, args: argparse.Namespace) -> int:
 def _add(machine: Machine, paths: MachinePaths, args: argparse.Namespace) -> int:
     if args.add.suffix.lower() != FONT_SUFFIX:
         raise UsageError(f"{args.add}: a TrueType font ends in {FONT_SUFFIX}")
+    asked = kept_in(paths.faces)
     try:
         file = add_font(paths.faces, here(args.add), args.add.name)
     except (FontError, OtherFontError) as error:
         raise LaunchError(f"{args.add}: {error}") from error
     print(f"{file}: added")
-    if args.size:
-        return _keep_sizes(machine, paths, file, args.size)
+    sizes = [face.size for face in asked if face.file == file and not face.letters.exists()]
+    if sizes or args.size:
+        return _keep_sizes(machine, paths, file, [*sizes, *(args.size or ())])
     print("its letters are drawn at the size that --look finds, or that --size says")
     return 0
 
@@ -163,7 +167,7 @@ def _look(workspace: Workspace, target: str, place: Region) -> int:
     picture = crop(frame, place)
     known = [*load_fonts(paths.fonts, machine.codepage), *load_faces(paths.faces)]
     text, letters = read_with(known, picture)
-    found, tried = look(picture, fonts, letters_for(machine.codepage))
+    found, tried = look(picture, fonts, letters_for(machine.windows_codepage))
     if letters and letters >= max((one.letters for one in found), default=0):
         print(f"no other face is needed, this is read there already:\n{text}")
         return 0

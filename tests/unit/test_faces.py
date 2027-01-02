@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[2]
 MACHINE = load_machine(ROOT / "machines", "bios-only")
-LATIN = letters_for("cp437")
+LATIN = letters_for("cp1252")
 TINY = TinyFont().having(
     N=Shape((BAR, STEM, ((400, 0), (400, 600), (500, 600), (500, 0)))),
     S=Shape((BAR, ((0, 300), (0, 400), (500, 400), (500, 300)), FOOT)),
@@ -149,6 +149,22 @@ def test_the_usual_faces_and_those_asked_for_are_drawn(
     assert len(load_faces(paths.faces)) == 4
 
 
+def test_a_font_that_has_changed_on_the_disk_keeps_its_sizes(
+    paths: MachinePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    face = Face(add_font(paths.faces, source(paths, TINY), "tiny.ttf"), 20)
+    keep(face, draw(read_font(face.file), 20, "L"))
+    newer = source(paths, TINY.having(L=Shape((STEM,))))
+
+    def fetch(*_: object) -> Fetched:
+        add_font(paths.faces, newer, "tiny.ttf")
+        return Fetched([], [])
+
+    monkeypatch.setattr("wintage.cli_fonts.fetch_fonts", fetch)
+    assert take_fonts(MACHINE, paths).faces == ["Tiny 20"]
+    assert load_faces(paths.faces) == [draw(read_font(newer), 20, LATIN)]
+
+
 def test_many_faces_are_drawn_by_several_processes_as_by_one(paths: MachinePaths) -> None:
     file = add_font(paths.faces, source(paths, TINY), "tiny.ttf")
     many = [Face(file, size) for size in range(10, 10 + faces.FEW + 1)]
@@ -195,9 +211,9 @@ def test_fonts_have_the_name_in_them_and_that_of_their_file(paths: MachinePaths)
 
 
 def test_letters_are_those_of_windows_in_the_language_of_the_machine() -> None:
-    russian = letters_for("cp866")
+    russian = letters_for("cp1251")
     assert set(" Aя«ЁЩ№—") <= set(russian)
-    assert set("é€") <= set(letters_for("cp850"))
+    assert set("é€") <= set(letters_for("cp1252"))
     assert all(char.isprintable() for char in russian)
 
 
@@ -209,6 +225,12 @@ def test_a_look_finds_the_size_of_a_text(paths: MachinePaths, size: int) -> None
     assert best is not None
     assert (best.face.size, best.text) == (size, WORDS)
     assert tried > len(found)
+
+
+def test_a_look_finds_a_text_of_the_letters_that_are_alike_in_russian(paths: MachinePaths) -> None:
+    file = source(paths, TINY)
+    found, _tried = look(painted(13, "OEEO EOEO"), {"Tiny": file}, LATIN)
+    assert [(one.face.size, one.text) for one in found[:1]] == [(13, "OEEO EOEO")]
 
 
 def test_a_look_at_no_text_tries_nothing(paths: MachinePaths) -> None:
@@ -296,6 +318,9 @@ def test_a_font_is_added_and_found_on_the_screen(
 
 def test_a_face_is_kept_by_its_name(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert fonts_of(root, "--add", "Game.TTF", "--size", "12", "--size", "14") == 0
+    assert "Tiny 12, Tiny 14: kept, one of 2 faces" in capsys.readouterr().out
+    (root / "Game.TTF").write_bytes(dataclasses.replace(TINY, above=900).file())
+    assert fonts_of(root, "--add", "Game.TTF") == 0  # a newer one: the same sizes of it
     assert "Tiny 12, Tiny 14: kept, one of 2 faces" in capsys.readouterr().out
     assert fonts_of(root, "--face", "tiny", "--size", "20") == 0
     assert fonts_of(root, "--face", "Arial", "--size", "20") == 1

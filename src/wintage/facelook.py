@@ -23,9 +23,10 @@ if TYPE_CHECKING:
 
     from wintage.png import RgbImage
 
-# Letters of the first round, in Russian and English; the second part only where the first is not
-# there: a text of capitals or digits.
+# Letters of the first round; the second part only where the first is not there: a text of capitals
+# or digits. In Russian and English, where a Cyrillic "o" stands for the Latin one too.
 FREQUENT = ("оеанитсрлвк tnshrdu", "ОЕАНИТСРЛВКП NSLDU 0123458")
+FREQUENT_LATIN = ("oeaintsrhldu", "OEAINTSRHLDU 0123458")
 BEST = 8  # faces that go on to the second round
 PART = 0.15  # of the pixels that stand in letter-like shapes: those letters are there
 SMALLEST, LARGEST = 5, 72  # pixels: the height of a letter
@@ -53,7 +54,7 @@ def look(image: RgbImage, fonts: Mapping[str, Path], chars: str) -> tuple[list[L
     sizes = sizes_for(shapes)
     faces = [Face(file, size) for file in fonts.values() for size in sizes]
     scores: dict[Face, int] = {}
-    for letters in FREQUENT:
+    for letters in FREQUENT if FREQUENT[0][0] in chars else FREQUENT_LATIN:
         drawn = draw_faces(faces, "".join(char for char in letters if char in chars))
         for face, font in zip(faces, drawn, strict=True):
             if isinstance(font, Font):

@@ -50,21 +50,6 @@ FORMAT = 1
 MAX_FILE = 32 * 1024 * 1024  # bytes; the largest font of Windows 98 has less than one
 SIZES = range(8, 97)  # pixels
 FEW = 4  # faces: for these more processes are not worth their start
-# The code page of DOS -> that of Windows in the same language.
-WINDOWS_PAGES = {
-    "cp437": "cp1252",
-    "cp737": "cp1253",
-    "cp775": "cp1257",
-    "cp850": "cp1252",
-    "cp852": "cp1250",
-    "cp855": "cp1251",
-    "cp857": "cp1254",
-    "cp858": "cp1252",
-    "cp862": "cp1255",
-    "cp864": "cp1256",
-    "cp866": "cp1251",
-    "cp869": "cp1253",
-}
 _NAME = re.compile(r"(.+)-(\d{1,3})")
 
 
@@ -85,9 +70,8 @@ class Face(NamedTuple):
 
 
 def letters_for(codepage: str) -> str:
-    """Return the characters that Windows writes with in the language of a DOS code page."""
-    codec = WINDOWS_PAGES.get(codepage.lower().replace("-", ""), "cp1252")
-    chars = (bytes([code]).decode(codec, errors="ignore") for code in range(0x20, 0x100))
+    """Return the characters that Windows writes with in a code page of its own."""
+    chars = (bytes([code]).decode(codepage, errors="ignore") for code in range(0x20, 0x100))
     return "".join(char for char in chars if char.isprintable())
 
 
